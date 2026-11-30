@@ -1,5 +1,5 @@
 import type { Workbook } from 'exceljs';
-import { DAY_CLOSE_METHODS, METHOD_LABELS, totalOf, type DayCloseReport, type DayCloseRow } from './dayClose.ts';
+import { DAY_CLOSE_METHODS, METHOD_LABELS, changedAfterCount, totalOf, type DayCloseReport, type DayCloseRow } from './dayClose.ts';
 
 // The cashier day close as Excel (Admin → Analytics → Cashier Day Close, and the owner's site):
 // one row per cashier per day (system figures, the latest count, difference, note), then every count.
@@ -23,8 +23,9 @@ export function addDayCloseSheets(workbook: Workbook, report: DayCloseReport) {
   const headers = ['DAY', 'CASHIER', 'STATUS',
     ...DAY_CLOSE_METHODS.map((method) => `SYSTEM ${METHOD_LABELS[method].toUpperCase()}`), 'CHANGE FUND', 'SYSTEM TOTAL (with fund)',
     ...DAY_CLOSE_METHODS.map((method) => `COUNTED ${METHOD_LABELS[method].toUpperCase()}`), 'COUNTED TOTAL', 'DIFFERENCE',
-    'PAYMENTS', 'VOIDED', 'REFUNDS', 'COUNTS', 'AFTER COUNT', 'COUNT NO.', 'COUNTED AT', 'NOTE'];
-  sheet.columns = headers.map((name, index) => ({ width: index === 1 ? 22 : index === headers.length - 1 ? 50 : Math.max(12, Math.min(18, name.length + 2)) }));
+    'PAYMENTS', 'VOIDED', 'REFUNDS', 'COUNTS', 'AFTER COUNT', 'COUNT NO.', 'COUNTED AT', 'NOTE',
+    'EXPENSES FROM DRAWER (already off SYSTEM CASH)'];
+  sheet.columns = headers.map((name, index) => ({ width: index === 1 ? 22 : name === 'NOTE' ? 50 : Math.max(12, Math.min(18, name.length + 2)) }));
   const head = sheet.addRow(headers);
   head.height = 32;
   head.eachCell((cell) => {
@@ -49,11 +50,13 @@ export function addDayCloseSheets(workbook: Workbook, report: DayCloseReport) {
     const added = sheet.addRow([
       ...values, systemTotal, ...counted, countedTotal, difference,
       row.payments, row.voids, row.refunds, row.closes,
-      row.afterClose && (row.afterClose.payments || row.afterClose.voids || row.afterClose.refunds) ? row.afterClose.amount : null,
+      changedAfterCount(row.afterClose) ? row.afterClose?.amount ?? null : null,
       close?.closeNo ?? '', close?.closedAt ? close.closedAt.slice(0, 19) + ' UTC' : '', close?.note ?? '',
+      row.spent ?? 0,
     ]);
     for (let c = 4; c <= 15; c++) added.getCell(c).numFmt = money;
     added.getCell(20).numFmt = money;
+    added.getCell(headers.length).numFmt = money;
     if (row.status === 'difference' || row.status === 'open') {
       added.getCell(3).font = { bold: true, color: { argb: row.status === 'difference' ? 'FFB91C1C' : 'FF92400E' } };
     }

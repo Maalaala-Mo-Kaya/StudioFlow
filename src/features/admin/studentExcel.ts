@@ -53,10 +53,33 @@ interface StudentExcelRow {
   payments: { full: number; additional: number; down: number; refunded?: number };
 }
 
+/** Money out (pb_hooks/studio_expenses.js), for the master export's EXPENSES sheet. */
+export interface ExcelExpense {
+  id: string;
+  no: string;
+  /** Manila day the money was spent, YYYY-MM-DD. */
+  day: string;
+  category: string;
+  description: string;
+  payee?: string;
+  reference?: string;
+  /** 'drawer' (cash from a cashier's drawer) or 'outside'. */
+  paidFrom?: string;
+  by?: string;
+  /** Centavos. */
+  amount: number;
+  voided?: boolean;
+  voidReason?: string;
+  /** A receipt photo is kept with it in StudioFlow. */
+  receipt?: boolean;
+}
+
 export interface StudentExcelData {
   packages: CatalogColumn[];
   addOns: CatalogColumn[];
   rows: StudentExcelRow[];
+  /** Studio expenses (master export only). */
+  expenses?: ExcelExpense[];
   /** MUA pages: what artists earned on these orders, and the shared MUA charges (studio_mua_payouts.js). */
   mua?: { lines: MuaPayoutLine[]; shared: MuaSharedLine[] };
 }
@@ -256,8 +279,118 @@ function writeCancelledSheet(workbook: Workbook, title: string, orders: StudentE
   return { sheet: title, row: totalRow.number, letters };
 }
 
+const dayDate = (day: string) => {
+  const [year, month, date] = day.split('-').map(Number);
+  return year ? new Date(Date.UTC(year, month - 1, date)) : null;
+};
+/** Expenses spent in the range (inclusive Manila days). */
+export function expensesInRange(expenses: ExcelExpense[], range: DateRange = {}) {
+  return expenses.filter((item) => (!range.from || item.day >= range.from) && (!range.to || item.day <= range.to));
+}
+
+/**
+ * Money out in the period: one line per expense, the TOTAL, the same total by category (SUMIF, with a
+ * check that both agree), and voided expenses listed apart, not counted. The Summary links to TOTAL.
+ */
+function writeExpensesSheet(workbook: Workbook, title: string, expenses: ExcelExpense[], period: string) {
+  const sheet = workbook.addWorksheet(title, {
+    views: [{ state: 'frozen', ySplit: 1 }],
+    properties: { tabColor: { argb: 'FF2F5D50' } },
+  });
+  sheet.columns = [
+    { key: 'day', header: 'DATE SPENT', width: 13, style: { numFmt: 'dd-mmm-yy' } },
+    { key: 'no', header: 'EXPENSE #', width: 12, style: { numFmt: '@' } },
+    { key: 'category', header: 'CATEGORY', width: 26 },
+    { key: 'description', header: 'DESCRIPTION', width: 38, style: { alignment: { wrapText: true, vertical: 'top' } } },
+    { key: 'payee', header: 'PAID TO / STORE', width: 20 },
+    { key: 'reference', header: 'RECEIPT / REF #', width: 15, style: { numFmt: '@' } },
+    { key: 'paidFrom', header: 'PAID FROM', width: 16 },
+    { key: 'by', header: 'RECORDED BY', width: 18 },
+    { key: 'amount', header: 'AMOUNT', width: 16, style: peso },
+    // After AMOUNT, so the formulas' column I stays the amount.
+    { key: 'receipt', header: 'RECEIPT PHOTO', width: 12, style: { alignment: { horizontal: 'center' } } },
+  ];
+  const header = sheet.getRow(1);
+  header.height = 32;
+  header.eachCell((cell) => {
+    cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2F5D50' } };
+    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+  });
+  sheet.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '1:1' };
+  sheet.headerFooter.oddFooter = `&L${STUDIO_INFO.name} · Expenses · ${period}&RPage &P of &N`;
+  const fromLabel = (value?: string) => (value === 'drawer' ? 'Cashier drawer' : 'Outside the drawer');
+  const counted = expenses.filter((item) => !item.voided);
+  const voided = expenses.filter((item) => item.voided);
+  const line = (item: ExcelExpense) => ({
+    day: dayDate(item.day), no: item.no, category: item.category, description: item.description,
+    payee: item.payee || '', reference: item.reference || '', paidFrom: fromLabel(item.paidFrom), by: item.by || '',
+    amount: item.amount / 100,
+    receipt: item.receipt ? 'Yes' : '',
+  });
+  for (const item of counted) sheet.addRow(line(item));
+  const first = 2;
+  const last = sheet.rowCount;
+  const has = counted.length > 0;
+  const total = counted.reduce((sum, item) => sum + item.amount, 0);
+  if (has) sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: last, column: sheet.columnCount } };
+  const bold = (row: Row) => {
+    row.height = 20;
+    for (let column = 1; column <= sheet.columnCount; column++) {
+      const cell = row.getCell(column);
+      cell.font = { bold: true, color: { argb: 'FF0A0A0A' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDCEBE4' } };
+    }
+  };
+  sheet.addRow([]).height = 8;
+  const totalRow = sheet.addRow({ description: `TOTAL EXPENSES (${counted.length})` });
+  totalRow.getCell('amount').value = has ? { formula: `ROUND(SUM(I${first}:I${last}),2)`, result: total / 100 } : 0;
+  bold(totalRow);
+
+  // The same money by category.
+  sheet.addRow([]);
+  const byTitle = sheet.addRow({ category: 'BY CATEGORY', no: 'COUNT' });
+  byTitle.font = { bold: true };
+  const categories = new Map<string, { amount: number; count: number }>();
+  for (const item of counted) {
+    const found = categories.get(item.category) ?? { amount: 0, count: 0 };
+    found.amount += item.amount;
+    found.count++;
+    categories.set(item.category, found);
+  }
+  const firstCategory = sheet.rowCount + 1;
+  for (const [name, { amount, count }] of [...categories].sort((a, b) => b[1].amount - a[1].amount || a[0].localeCompare(b[0]))) {
+    const row = sheet.addRow({ category: name });
+    const at = row.getCell('category').address;
+    row.getCell('no').value = { formula: `COUNTIF($C$${first}:$C$${last},${at})`, result: count };
+    row.getCell('no').numFmt = '0';
+    row.getCell('amount').value = { formula: `ROUND(SUMIF($C$${first}:$C$${last},${at},$I$${first}:$I$${last}),2)`, result: amount / 100 };
+  }
+  const lastCategory = sheet.rowCount;
+  const byTotal = sheet.addRow({ category: 'TOTAL BY CATEGORY' });
+  byTotal.getCell('amount').value = categories.size
+    ? { formula: `ROUND(SUM(I${firstCategory}:I${lastCategory}),2)`, result: total / 100 } : 0;
+  bold(byTotal);
+  const check = sheet.addRow({ category: 'Check: TOTAL EXPENSES − TOTAL BY CATEGORY (must be ₱0.00)' });
+  check.getCell('amount').value = { formula: `ROUND(I${totalRow.number}-I${byTotal.number},2)`, result: 0 };
+  check.font = { bold: true };
+
+  if (voided.length) {
+    sheet.addRow([]);
+    sheet.addRow({ category: `VOIDED (${voided.length}): recorded by mistake, not counted above` }).font = { bold: true, color: { argb: 'FF9B2C2C' } };
+    for (const item of voided) {
+      const row = sheet.addRow({ ...line(item), description: `${item.description} · VOIDED: ${item.voidReason || ''}` });
+      row.font = { italic: true, strike: true, color: { argb: 'FF7A7A7A' } };
+    }
+  }
+  sheet.addRow([]);
+  sheet.addRow({ description: 'Expenses count by the day the money was spent. Cashier drawer = cash taken from a cashier’s drawer (it comes off their day close).' })
+    .font = { italic: true };
+  return { sheet: title, cell: `I${totalRow.number}`, total, count: counted.length };
+}
+
 export function buildStudentWorkbook(
-  { packages, addOns, rows: allRows, mua }: StudentExcelData,
+  { packages, addOns, rows: allRows, mua, expenses = [] }: StudentExcelData,
   scope: OverallScope = { kind: 'levels' },
   range: DateRange = {},
   now = new Date(),
@@ -490,6 +623,9 @@ export function buildStudentWorkbook(
   }
 
   const cancelledTotals = cancelled.length ? writeCancelledSheet(workbook, sheetName('CANCELLED', used), cancelled, period) : null;
+  // Money out: the whole studio's, so only on the master export.
+  const expenseTotals = scope.kind === 'master'
+    ? writeExpensesSheet(workbook, sheetName('EXPENSES', used), expensesInRange(expenses, range), period) : null;
 
   if (summary) {
     // Summary: one line per school sheet, linked to that sheet's TOTAL row, plus cancelled orders.
@@ -595,6 +731,25 @@ export function buildStudentWorkbook(
       Math.max(0, grandOf('muaBilled') - grandOf('mua')), true);
     part('Held, not yet split (downpayments on orders with Studio and MUA charges; split when fully paid)',
       atGrand('unallocated'), grandOf('unallocated'));
+    if (expenseTotals) {
+      // Studio net: Studio revenue less what the studio spent (MUA money is the MUA team's, not studio income).
+      summary.addRow([]);
+      const title = summary.addRow({ code: 'EXPENSES', name: 'Studio net after expenses' });
+      title.font = { bold: true, size: 12 };
+      const studioLine = summary.addRow({ code: 'STUDIO', name: 'Studio revenue collected (GRAND TOTAL above)' });
+      studioLine.getCell('due').value = { formula: atGrand('studio'), result: Math.round(grandOf('studio') * 100) / 100 };
+      const spentLine = summary.addRow({ code: 'EXPENSES', name: `Less: expenses (${period}; EXPENSES sheet, ${expenseTotals.count})` });
+      spentLine.getCell('due').value = { formula: ref(expenseTotals.sheet, expenseTotals.cell), result: expenseTotals.total / 100 };
+      const net = Math.round((grandOf('studio') - expenseTotals.total / 100) * 100) / 100;
+      const netLine = summary.addRow({ code: 'NET', name: 'STUDIO NET (Studio revenue − expenses)' });
+      netLine.getCell('due').value = {
+        formula: `ROUND(${letterOf('due')}${studioLine.number}-${letterOf('due')}${spentLine.number},2)`, result: net,
+      };
+      netLine.font = { bold: true };
+      netLine.getCell('due').border = { top: { style: 'thin' }, bottom: { style: 'double' } };
+      summary.addRow({ name: 'Studio revenue: cash for the job orders in this export (by pictorial date). Expenses: by the day spent. MUA money is paid to the MUA team and is not counted here.' })
+        .font = { italic: true };
+    }
     if (mua) {
       summary.addRow({ name: 'What each artist earned and was paid: MUA SUMMARY sheet. Wardrobe and other shared MUA money: MUA WARDROBE & SHARED sheet.' })
         .font = { italic: true };

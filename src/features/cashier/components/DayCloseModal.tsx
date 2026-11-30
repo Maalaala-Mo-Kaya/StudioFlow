@@ -3,7 +3,7 @@ import { AlertTriangle, CheckCircle2, ClipboardCheck, History } from 'lucide-rea
 import { Modal } from '../../../components/common/Modal';
 import { workflowError } from '../../../hooks/useWorkflowData';
 import {
-  DAY_CLOSE_METHODS, METHOD_LABELS, differenceLabel, peso, totalOf, type DayCloseRecord, type MethodAmounts, type MyDayClose,
+  DAY_CLOSE_METHODS, METHOD_LABELS, changedAfterCount, differenceLabel, peso, totalOf, type DayCloseRecord, type MethodAmounts, type MyDayClose,
 } from '../dayClose';
 import { loadMyDay, saveDayClose } from '../dayCloseApi';
 
@@ -111,12 +111,13 @@ export const DayCloseModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
 
           {saved && <Result record={saved} />}
 
-          {row?.afterClose && (row.afterClose.payments > 0 || row.afterClose.voids > 0 || row.afterClose.refunds > 0) && !saved && (
+          {row?.afterClose && changedAfterCount(row.afterClose) && !saved && (
             <p role="alert" className="m-0 flex gap-2 border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
               <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
               <span>
                 Since your last count: {row.afterClose.payments} payment{row.afterClose.payments === 1 ? '' : 's'} recorded
                 {row.afterClose.voids ? `, ${row.afterClose.voids} voided` : ''}{row.afterClose.refunds ? `, ${row.afterClose.refunds} refund${row.afterClose.refunds === 1 ? '' : 's'}` : ''}
+                {row.afterClose.expenses ? `, ${row.afterClose.expenses} expense${row.afterClose.expenses === 1 ? '' : 's'}` : ''}
                 {' '}({peso(row.afterClose.amount)}). Count again so the day closes on the final figures.
               </span>
             </p>
@@ -138,6 +139,7 @@ export const DayCloseModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
                     <td className="py-2 pr-2 font-black uppercase">
                       {method === 'cash' ? 'Cash in drawer' : METHOD_LABELS[method]}
                       {method === 'cash' && toNumber(float) > 0 && <span className="block text-[10px] font-normal normal-case text-neutral-500">with the {peso(toNumber(float))} change fund</span>}
+                      {method === 'cash' && (row?.spent ?? 0) > 0 && <span className="block text-[10px] font-normal normal-case text-neutral-500">less {peso(row?.spent ?? 0)} expenses paid from the drawer</span>}
                     </td>
                     <td className="py-2 pr-2 text-right font-mono">{peso(expected[method])}</td>
                     <td className="w-36 py-2 pr-2">{input(counted[method], (value) => setCounted((current) => ({ ...current, [method]: value })), `${METHOD_LABELS[method]} counted`)}</td>
@@ -162,7 +164,7 @@ export const DayCloseModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
               <span className="mt-1 block">{input(float, setFloat, 'Change fund')}</span>
             </label>
             <p className="m-0 self-end text-[11px] text-neutral-600">
-              {row ? `${row.payments} payment${row.payments === 1 ? '' : 's'}${row.voids ? `, ${row.voids} voided (not counted)` : ''}${row.refunds ? `, ${row.refunds} refund${row.refunds === 1 ? '' : 's'} given back` : ''} recorded by you on this day.`
+              {row ? `${row.payments} payment${row.payments === 1 ? '' : 's'}${row.voids ? `, ${row.voids} voided (not counted)` : ''}${row.refunds ? `, ${row.refunds} refund${row.refunds === 1 ? '' : 's'} given back` : ''}${row.expenses ? `, ${row.expenses} expense${row.expenses === 1 ? '' : 's'} paid from the drawer` : ''} recorded by you on this day.`
                 : 'No payments recorded by you on this day.'} Leave a method blank if you took none.
             </p>
           </div>

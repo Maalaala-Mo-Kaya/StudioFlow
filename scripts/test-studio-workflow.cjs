@@ -36,7 +36,7 @@ async function port() {
   return number;
 }
 
-test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout: 150_000 }, async (t) => {
+test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout: 300_000 }, async (t) => {
   const home = await mkdtemp(join(tmpdir(), 'studioflow-workflow-'));
   const data = join(home, 'db');
   const photos = join(home, 'photos');
@@ -3174,6 +3174,88 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.deepEqual((await send(records('cashier_day_closes') + '?perPage=200', { token: photographer })).payload.items, []);
   });
 
+  await t.test('expenses: cashier drawer cash comes off the day close, admin records any, never deleted', async () => {
+    const me = (await login('cashier', 'password123')).record;
+    const myDay = async () => (await send(api + '/day-close', { token: cashier })).payload;
+    const spend = (token, body, status = 200) => send(api + '/expenses', { method: 'POST', token, body, status }).then((r) => r.payload);
+    const categories = (await send(records('expense_categories') + '?perPage=100&sort=sort', { token: cashier })).payload.items;
+    assert.deepEqual(categories.slice(0, 2).map((item) => item.name), ['Food & Meals', 'Necessities & Supplies']);
+    const food = categories[0];
+    await send(records('expense_categories'), { method: 'POST', token: cashier, status: 400, body: { name: 'Cashier made' } });
+    assert.ok(!(await send(records('expense_categories') + '?perPage=100', { token: admin })).payload.items.some((item) => item.name === 'Cashier made'));
+    await send(api + '/expenses', { token: photographer, status: 403 });
+
+    const before = await myDay();
+    const cashBefore = before.row?.expected.cash ?? 0;
+    // Bad input is refused, nothing saved.
+    await spend(cashier, { category: food.id, description: 'Lunch', amount: 0 }, 400);
+    await spend(cashier, { category: food.id, description: 'Lunch', amount: 10.555 }, 400);
+    await spend(cashier, { category: '', description: 'Lunch', amount: 100 }, 400);
+    await spend(cashier, { category: food.id, description: '', amount: 100 }, 400);
+
+    // A cashier's expense: today, from their drawer, whatever the request says.
+    const key = 'expense-key-0001';
+    const lunch = await spend(cashier, { category: food.id, description: 'Staff lunch', amount: 350.5, payee: 'Carinderia',
+      spent_on: '2020-01-01', paid_from: 'outside', client_key: key });
+    assert.match(lunch.no, /^EX-\d{6}$/);
+    assert.deepEqual([lunch.paidFrom, lunch.day, lunch.byId, lunch.category], ['drawer', before.day, me.id, 'Food & Meals']);
+    // A retry returns the same expense.
+    assert.equal((await spend(cashier, { category: food.id, description: 'Staff lunch', amount: 350.5, client_key: key })).id, lunch.id);
+    let day = await myDay();
+    assert.equal(day.row.expected.cash, Math.round((cashBefore - 350.5) * 100) / 100);
+    assert.deepEqual([day.row.spent, day.row.expenses, day.row.expenseNos], [350.5, 1, [lunch.no]]);
+
+    // The admin: any day, from outside the drawers (no day close changes).
+    const water = await spend(admin, { category: categories[1].id, description: 'Drinking water', amount: 120, spent_on: '2026-01-15', paid_from: 'outside' });
+    assert.deepEqual([water.day, water.paidFrom], ['2026-01-15', 'outside']);
+    await spend(admin, { category: food.id, description: 'Snacks', amount: 50, spent_on: '2999-01-01' }, 400);
+
+    // Suggestions: what was spent before, so the next one is a tap.
+    const suggestions = (await send(api + '/expenses/suggestions', { token: cashier })).payload.items;
+    assert.ok(suggestions.some((item) => item.description === 'Staff lunch' && item.amount === 350.5 && item.categoryId === food.id && item.payee === 'Carinderia'));
+
+    // A cashier sees their own; the admin sees all.
+    const mine = (await send(api + '/expenses', { token: cashier })).payload.rows;
+    assert.ok(mine.every((row) => row.byId === me.id) && mine.some((row) => row.id === lunch.id));
+    assert.ok((await send(api + '/expenses?from=2026-01-15&to=2026-01-15', { token: admin })).payload.rows.some((row) => row.id === water.id));
+    assert.ok((await send(records('expenses') + '?perPage=200', { token: cashier })).payload.items.every((item) => item.recorded_by_id === me.id));
+
+    // Never created, changed or deleted through the API; a used category can't be deleted.
+    await send(records('expenses'), { method: 'POST', token: admin, status: 403, body: { expense_no: 'EX-999999', spent_on: '2026-01-01' } });
+    await send(records('expenses', lunch.id), { method: 'PATCH', token: admin, status: 403, body: { amount: 1 } });
+    await send(records('expenses', lunch.id), { method: 'DELETE', token: admin, status: 403 });
+    await send(records('expense_categories', food.id), { method: 'DELETE', token: admin, status: 400 });
+
+    // The receipt photo: the cashier adds one to their own expense, once; the admin may replace it. A protected file.
+    const photo = () => { const form = new FormData(); form.set('receipt', new Blob([png], { type: 'image/png' }), 'receipt.png'); return form; };
+    await send(`${api}/expenses/${lunch.id}/receipt`, { method: 'POST', token: cashier, status: 400, body: new FormData() });
+    const withPhoto = (await send(`${api}/expenses/${lunch.id}/receipt`, { method: 'POST', token: cashier, body: photo() })).payload;
+    assert.match(withPhoto.receipt, /\.png$/);
+    await send(`${api}/expenses/${lunch.id}/receipt`, { method: 'POST', token: cashier, status: 409, body: photo() });
+    await send(`${api}/expenses/${water.id}/receipt`, { method: 'POST', token: cashier, status: 403, body: photo() });
+    const replaced = (await send(`${api}/expenses/${lunch.id}/receipt`, { method: 'POST', token: admin, body: photo() })).payload;
+    assert.ok(replaced.receipt && replaced.receipt !== withPhoto.receipt);
+    const fileUrl = `/api/files/expenses/${lunch.id}/${replaced.receipt}`;
+    assert.notEqual((await send(fileUrl, { status: 0 })).status, 200);
+    const fileToken = (await send('/api/files/token', { method: 'POST', token: admin })).payload.token;
+    await send(`${fileUrl}?token=${fileToken}`);
+
+    // Void: the cashier can't void the admin's; voiding their own puts the cash back in the drawer's expected amount.
+    await send(`${api}/expenses/${water.id}/void`, { method: 'POST', token: cashier, status: 403, body: { reason: 'Not mine' } });
+    await send(`${api}/expenses/${lunch.id}/void`, { method: 'POST', token: cashier, status: 400, body: { reason: '' } });
+    const voided = (await send(`${api}/expenses/${lunch.id}/void`, { method: 'POST', token: cashier, body: { reason: 'Recorded twice' } })).payload;
+    assert.deepEqual([voided.voided, voided.voidReason], [true, 'Recorded twice']);
+    await send(`${api}/expenses/${lunch.id}/void`, { method: 'POST', token: admin, status: 409, body: { reason: 'Again' } });
+    day = await myDay();
+    assert.deepEqual([day.row.expected.cash, day.row.spent], [cashBefore, 0]);
+
+    // The master Excel data carries them (voided too, marked).
+    const excel = (await send(api + '/student-excel', { token: admin })).payload;
+    const listed = Object.fromEntries(excel.expenses.map((row) => [row.id, row]));
+    assert.deepEqual([listed[lunch.id].voided, listed[water.id].amount, listed[water.id].day], [true, 12000, '2026-01-15']);
+    assert.deepEqual([listed[lunch.id].receipt, listed[water.id].receipt], [true, false]);
+  });
+
   // Last: it wipes every client record.
   await t.test('DEV CON deletes only client records, after a backup and the admin password', async () => {
     const devcon = api + '/devcon';
@@ -3190,6 +3272,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.deepEqual(done.deleted, before.clients);
     assert.ok(Object.values(done.after.clients).every((n) => n === 0), JSON.stringify(done.after.clients));
     assert.deepEqual(done.after.kept, before.kept);
+    assert.equal(done.after.clients.expenses, 0);
     assert.ok((await readdir(join(data, 'backups'))).includes(done.backup));
     assert.equal(done.photos.failed.length, 0);
     assert.deepEqual(await readdir(photos), []);

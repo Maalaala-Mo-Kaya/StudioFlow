@@ -185,11 +185,30 @@ routerAdd("GET", "/api/studioflow/student-excel", (e) => {
     (a.code || a.name).localeCompare(b.code || b.name) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   // MUA pages: what each artist earned on these orders and the shared MUA charges (studio_mua_payouts.js).
   const mua = require(__hooks + "/studio_mua_payouts.js").ordersReport(e.app, registrations.map((record) => record.id));
+  // EXPENSES sheet of the master export (money out, by the day it was spent; voided ones listed apart).
+  const expenses = e.app.hasTable("expenses")
+    ? e.app.findRecordsByFilter("expenses", "id != ''", "spent_on,created", 0, 0).map((record) => ({
+      id: record.id,
+      no: record.getString("expense_no"),
+      day: record.getString("spent_on"),
+      category: record.getString("category_name"),
+      description: record.getString("description"),
+      payee: record.getString("payee"),
+      reference: record.getString("reference"),
+      paidFrom: record.getString("paid_from"),
+      by: record.getString("recorded_by"),
+      amount: cents(record.getFloat("amount")),
+      voided: record.getBool("voided"),
+      voidReason: record.getString("void_reason"),
+      receipt: !!record.getString("receipt"),
+    }))
+    : [];
   e.response.header().set("Cache-Control", "no-store");
   return e.json(200, {
     packages: sortColumns(packageColumns),
     addOns: sortColumns(addOnColumns),
     rows,
     mua,
+    expenses,
   });
 }, $apis.requireAuth("users"));

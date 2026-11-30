@@ -207,6 +207,15 @@ async function run() {
   // I: no discount, unpaid (balance only).
   await register(studio, [print]);
 
+  // Expenses: two counted (one with centavos, from the cashier's drawer), one voided (listed, not counted).
+  const categories = (await send(records('expense_categories') + '?perPage=100&sort=sort', { token: admin })).items;
+  const spend = (token, body) => send(api + '/expenses', { method: 'POST', token, body });
+  await spend(cashier, { category: categories[0].id, description: 'Staff lunch', amount: 350.5 });
+  await spend(admin, { category: categories[1].id, description: 'Drinking water', amount: 120, paid_from: 'outside' });
+  const mistake = await spend(admin, { category: categories[1].id, description: 'Typed twice', amount: 100 });
+  await send(`${api}/expenses/${mistake.id}/void`, { method: 'POST', token: admin, body: { reason: 'Recorded twice' } });
+  const expensesExpected = 470.5;
+
   // ---- Data, as the admin screen reads it ---------------------------------------------------
   const registrations = await all('registrations', '&expand=organization,course,level,package,session_type');
   const payments = await all('payments');
@@ -309,6 +318,32 @@ async function run() {
     const { book, value, sheets } = await recalculate(label, buildStudentWorkbook(excelData, scope));
     const muaSheets = ['MUA SUMMARY', 'MUA WARDROBE & SHARED'];
     for (const name of muaSheets) if (scope.kind !== 'levels' && !book.getWorksheet(name)) fail(label, `missing the ${name} sheet`);
+    // EXPENSES: master only. Its total, the by-category total and its check; the Summary's Studio net.
+    if (scope.kind !== 'master' && book.getWorksheet('EXPENSES')) fail(label, 'has an EXPENSES sheet (master only)');
+    if (scope.kind === 'master') {
+      const rows = sheets.EXPENSES;
+      if (!rows) fail(label, 'missing the EXPENSES sheet');
+      else {
+        const find = (col, text) => rows.findIndex((row) => String(row?.[col] ?? '').startsWith(text));
+        const total = find(3, 'TOTAL EXPENSES');
+        const byTotal = find(2, 'TOTAL BY CATEGORY');
+        const check = find(2, 'Check: TOTAL EXPENSES');
+        if (!near(num(value('EXPENSES', total, 8)), expensesExpected)) fail(label, `TOTAL EXPENSES is ${value('EXPENSES', total, 8)}, expected ${expensesExpected}`);
+        if (!near(num(value('EXPENSES', byTotal, 8)), expensesExpected)) fail(label, `TOTAL BY CATEGORY is ${value('EXPENSES', byTotal, 8)}`);
+        if (!near(num(value('EXPENSES', check, 8)), 0)) fail(label, `EXPENSES check is ${value('EXPENSES', check, 8)}, must be 0`);
+        const summaryRows = sheets.SUMMARY;
+        const due = summaryRows[4].indexOf('TOTAL DUE');
+        const line = (text) => summaryRows.findIndex((row) => String(row?.[1] ?? '').startsWith(text));
+        const grand = summaryRows.findIndex((row) => row?.[0] === 'GRAND TOTAL');
+        const studioCol = summaryRows[4].indexOf('STUDIO REVENUE');
+        const studioRevenue = num(value('SUMMARY', grand, studioCol));
+        const spent = num(value('SUMMARY', line('Less: expenses'), due));
+        const net = num(value('SUMMARY', line('STUDIO NET'), due));
+        if (!near(spent, expensesExpected)) fail(label, `Summary expenses line is ${spent}, expected ${expensesExpected}`);
+        if (!near(net, studioRevenue - expensesExpected)) fail(label, `Summary STUDIO NET is ${net}, Studio revenue ${studioRevenue} − expenses ${expensesExpected}`);
+        log(`  ${label}: expenses ₱${spent}, Studio revenue ₱${studioRevenue}, Studio net ₱${net}`);
+      }
+    }
     let dueTotal = 0, discountTotal = 0, creditTotal = 0;
     for (const sheet of book.worksheets) {
       const header = sheets[sheet.name][0] ?? [];

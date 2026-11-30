@@ -17,6 +17,7 @@ import {
   ArrowRight,
   X,
   TriangleAlert,
+  Receipt,
 } from 'lucide-react';
 import type { AddOn, Organization, Registration, Package, PaymentRecord, RefundRecord } from '../../../types';
 import type { RefundRequest } from '../useAdminData';
@@ -29,6 +30,8 @@ import type { DataTableColumn } from '../../../components/common/DataTable';
 import { MuaPerformancePanel } from './MuaPerformancePanel';
 import { MuaPayoutsPanel } from './MuaPayoutsPanel';
 import { DayClosePanel } from './DayClosePanel';
+import { expensesTotal, manilaToday, type ExpenseList } from '../../expenses/expenses';
+import { useWorkflowData } from '../../../hooks/useWorkflowData';
 import { clientGroup, clientSummary } from '../../../utils/clientInfo';
 import { overviewMetrics, type OverviewMetrics } from '../overviewMetrics';
 import { buildAudit, isCountedPayment, type AuditGroup } from '../auditData';
@@ -55,6 +58,8 @@ interface AdminAnalyticsTabProps {
   view?: 'overview' | 'ledger';
   /** Opens the Settlement & Ledger sub-tab (from the overview). */
   onOpenLedger?: () => void;
+  /** Opens the Expenses sub-tab (from the overview). */
+  onOpenExpenses?: () => void;
   /** All-time figures. */
   metrics: OverviewMetrics;
   organizations: Organization[];
@@ -76,6 +81,7 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
   request,
   view = 'overview',
   onOpenLedger,
+  onOpenExpenses,
   metrics,
   organizations,
   registrations,
@@ -97,6 +103,11 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
   const periodNote = period === 'all'
     ? 'Everything since the system started.'
     : `${period === 'today' ? 'Since midnight' : 'Since the 1st of the month'} (Philippine time). Payments count by the day they were received, job orders by the day they were made.`;
+  // Expenses (money out), for the cards; they are listed and recorded in the Expenses sub-tab.
+  const expenseFeed = useWorkflowData<ExpenseList>(view === 'overview' ? '/expenses' : null);
+  const expenseRows = expenseFeed.data?.rows ?? [];
+  const expenseSince = period === 'today' ? manilaToday() : period === 'month' ? manilaToday().slice(0, 8) + '01' : '';
+  const expensesInPeriod = expensesTotal(expenseRows, expenseSince);
   const [filterSchool, setFilterSchool] = useState<string>('all');
   const [filterPaymentStatus, setFilterPaymentStatus] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -549,12 +560,16 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
           ['Studio revenue', audit.totals.revenue.studio],
           ['Other Payment — MUA', audit.totals.revenue.mua],
           ['Unallocated cash', audit.totals.revenue.unallocated],
-        ] as const).map(([label, amount]) => <div key={label} className="border-2 border-line bg-panel p-4">
+          ['Expenses', -expensesInPeriod],
+          ['Studio net after expenses', Math.round((audit.totals.revenue.studio - expensesInPeriod) * 100) / 100],
+        ] as const).map(([label, amount]) => <div key={label}
+          className={`border-2 p-4 ${label === 'Studio net after expenses' ? 'border-gold bg-gold-wash' : 'border-line bg-panel'}`}>
           <p className="text-xs font-black uppercase text-gold-soft">{label}</p>
-          <p className="font-mono text-xl font-black">{formatCurrency(amount, { exact: true })}</p>
+          <p className={`font-mono text-xl font-black ${amount < 0 ? 'text-red-600' : ''}`}>{formatCurrency(amount, { exact: true })}</p>
         </div>)}
         <p className="text-xs text-neutral-600 sm:col-span-3">
           Net of refunds. Mixed partial payments, excess cash, and charges awaiting review stay unallocated. Settlement and refunds can move cash between categories.
+          {' '}Expenses count by the day spent; Studio net = Studio revenue − expenses (MUA money is paid to the MUA team, so it is left out).
         </p>
       </div>
       <div className={`p-3.5 border-2 font-mono text-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 ${
@@ -666,6 +681,19 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
             <span className="block font-black text-xs uppercase tracking-wider text-ink">Financial Settlement &amp; Ledger</span>
             <span className="block font-mono text-[11px] text-neutral-500">
               Every client's billing, payments, balance and refunds · {registrations.length} account{registrations.length === 1 ? '' : 's'}
+            </span>
+          </span>
+        </span>
+        <span className="flex items-center gap-1.5 font-mono text-[10px] font-black uppercase text-gold-soft">Open <ArrowRight className="w-4 h-4" /></span>
+      </button>
+      <button type="button" onClick={onOpenExpenses}
+        className="btn-tactile w-full flex flex-wrap items-center justify-between gap-3 p-4 bg-panel border-2 border-line shadow-lux text-left cursor-pointer hover:border-gold">
+        <span className="flex items-center gap-3">
+          <Receipt className="w-5 h-5 text-gold shrink-0" />
+          <span>
+            <span className="block font-black text-xs uppercase tracking-wider text-ink">Expenses</span>
+            <span className="block font-mono text-[11px] text-neutral-500">
+              Money the studio spent, with receipts · {formatCurrency(expensesInPeriod, { exact: true })} {PERIOD_LABELS[period].toLowerCase()}
             </span>
           </span>
         </span>

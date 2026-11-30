@@ -17,6 +17,7 @@ import { DeleteRegistrationModal } from './components/DeleteRegistrationModal';
 import { CashierRegistrationEditor } from './components/CashierRegistrationEditor';
 import { useStudioSettings } from '../../hooks/useStudioSettings';
 import { DayCloseModal } from './components/DayCloseModal';
+import { CashierExpenseModal } from '../expenses/CashierExpenseModal';
 
 export const CashierPage: React.FC = () => {
   const cashier = useCashierState();
@@ -28,6 +29,7 @@ export const CashierPage: React.FC = () => {
   const [addOnReg, setAddOnReg] = useState<Registration | null>(null);
   const [afterAdd, setAfterAdd] = useState<{ reg: Registration; added: string[] } | null>(null);
   const [closingDay, setClosingDay] = useState(false);
+  const [recordingExpense, setRecordingExpense] = useState(false);
 
   return (
     <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-12 py-6 sm:py-8">
@@ -40,9 +42,11 @@ export const CashierPage: React.FC = () => {
         lastPaymentAt={cashier.lastPaymentAt}
         onRefresh={cashier.fetchRegistrations}
         onCloseDay={() => setClosingDay(true)}
+        onExpense={() => setRecordingExpense(true)}
       />
 
       {closingDay && <DayCloseModal onClose={() => setClosingDay(false)} />}
+      {recordingExpense && <CashierExpenseModal onClose={() => setRecordingExpense(false)} />}
 
       {/* Filter Tabs & Search Bar */}
       <CashierFilterBar

@@ -22,7 +22,7 @@ export interface DayCloseRecord {
   expected: MethodAmounts;
   /** counted − expected: negative is short, positive is over. */
   difference: MethodAmounts;
-  detail: { payments?: number; voids?: number; refunds?: number; receipts?: string[] };
+  detail: { payments?: number; voids?: number; refunds?: number; receipts?: string[]; spent?: number; expenses?: number; expenseNos?: string[] };
   note: string;
   closedAt: string;
 }
@@ -35,19 +35,23 @@ export interface DayCloseRow {
   collected: MethodAmounts;
   refunded: MethodAmounts;
   voided: MethodAmounts;
-  /** collected − refunded (no change fund). */
+  /** collected − refunded, and cash also − expenses paid from the drawer (no change fund). */
   expected: MethodAmounts;
   expectedTotal: number;
   payments: number;
   voids: number;
   refunds: number;
+  /** Expenses this cashier paid from the drawer that day (pesos, already taken off expected cash). */
+  spent?: number;
+  expenses?: number;
+  expenseNos?: string[];
   receipts: string[];
   /** The latest count, or null when the day isn't closed. */
   close: DayCloseRecord | null;
   closes: number;
   history: DayCloseRecord[];
   /** What changed after the latest count (payments recorded or voided after it). */
-  afterClose: null | { payments: number; refunds: number; voids: number; amount: number; receipts: string[] };
+  afterClose: null | { payments: number; refunds: number; voids: number; expenses?: number; amount: number; receipts: string[] };
   /** The latest count against the records as they are now (the count's own difference is close.difference). */
   difference: MethodAmounts | null;
   /**
@@ -86,6 +90,10 @@ export function differenceLabel(amount: number) {
 export const STATUS_LABEL: Record<DayCloseRow['status'], string> = {
   open: 'Not counted', matched: 'Matched', difference: 'Off', changed: 'Changed after count',
 };
+/** Something was recorded or voided after the latest count. */
+export const changedAfterCount = (after: DayCloseRow['afterClose']) =>
+  Boolean(after && (after.payments > 0 || after.voids > 0 || after.refunds > 0 || (after.expenses ?? 0) > 0));
+
 export const statusClass = (status: DayCloseRow['status']) => ({
   open: 'border-amber-400 text-amber-800', matched: 'border-emerald-500 text-emerald-700',
   difference: 'border-red-500 text-red-700', changed: 'border-amber-400 text-amber-800',
