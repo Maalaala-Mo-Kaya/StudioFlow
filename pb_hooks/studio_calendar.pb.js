@@ -9,13 +9,15 @@ routerAdd("GET", "/api/studioflow/studio-calendar", (e) => {
     const time = Date.parse(String(value || "").replace(" ", "T"));
     return Number.isFinite(time) ? new Date(time + 8 * 3600000).toISOString().slice(0, 10) : "";
   };
-  const first = new DynamicModel({ created: "", completed: "", pictorial: "" });
+  // Expenses count too (the master Excel lists them): money may be spent before the first client.
+  const first = new DynamicModel({ created: "", completed: "", pictorial: "", spent: "" });
   e.app.db().newQuery(`SELECT
       COALESCE((SELECT MIN(created) FROM registrations), '') AS created,
       COALESCE((SELECT MIN(completed_at) FROM mua_completions), '') AS completed,
-      COALESCE((SELECT MIN(pictorial_date) FROM registrations WHERE pictorial_date != ''), '') AS pictorial`).one(first);
+      COALESCE((SELECT MIN(pictorial_date) FROM registrations WHERE pictorial_date != ''), '') AS pictorial,
+      ${e.app.hasTable("expenses") ? "COALESCE((SELECT MIN(spent_on) FROM expenses WHERE voided = 0), '')" : "''"} AS spent`).one(first);
   const today = manila(new Date().toISOString());
-  const days = [manila(first.created), manila(first.completed), String(first.pictorial || "").slice(0, 10)]
+  const days = [manila(first.created), manila(first.completed), String(first.pictorial || "").slice(0, 10), String(first.spent || "").slice(0, 10)]
     .filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day));
   const start = days.length ? days.sort()[0] : today;
   e.response.header().set("Cache-Control", "private, no-store");

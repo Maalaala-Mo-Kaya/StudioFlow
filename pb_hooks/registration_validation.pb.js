@@ -57,10 +57,18 @@ onRecordCreateRequest((e) => {
     } else if (!e.app.findRecordsByFilter("organizations", "id = {:school} && is_active = true", "", 1, 0, { school }).length) {
       invalid("organization", "The selected school is no longer available.");
     }
+    const levelRecord = level ? e.app.findRecordsByFilter("levels", "id = {:level} && organization = {:school}", "", 1, 0, { level, school })[0] : null;
     if (!level) {
       invalid("level", "Select your academic level.");
-    } else if (!e.app.findRecordsByFilter("levels", "id = {:level} && organization = {:school}", "", 1, 0, { level, school }).length) {
+    } else if (!levelRecord) {
       invalid("level", "The selected academic level does not belong to this school.");
+    } else if (!["admin", "cashier"].includes(e.auth?.getString("role") || "")) {
+      // The kiosk takes only the levels switched on (Admin → Client Types & Sessions); staff at the
+      // counter may still register any level.
+      const levels = require(__hooks + "/studio_levels.js");
+      if (levels.levelsOff(e.app).includes(levels.levelKey(levelRecord.getString("name")))) {
+        invalid("level", `${levelRecord.getString("name")} registrations are closed at the kiosk right now. Please ask the staff.`);
+      }
     }
     if (!course || !e.app.findRecordsByFilter(
       "school_courses", "school_id = {:school} && level = {:level} && course_id = {:course}",
@@ -99,6 +107,9 @@ onRecordCreateRequest((e) => {
     invalid("package", "The selected Job Order Package is no longer available. Choose another package.");
   } else if (![kind, "both"].includes(pkg.getString("client_kind") || "school")) {
     invalid("package", "This package is not offered for this type of client. Choose another package.");
+  } else if (kind === "school" && record.getString("level") && !require(__hooks + "/studio_levels.js").offeredToLevel(e.app, pkg, record.getString("level"))) {
+    const levels = require(__hooks + "/studio_levels.js");
+    invalid("package", `This package is for ${levels.levelNames(e.app, levels.packageLevels(pkg))} clients only. Choose a package for your level.`);
   }
 
   // The client's picks from the package's option groups, checked against the package and saved

@@ -3174,6 +3174,62 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.deepEqual((await send(records('cashier_day_closes') + '?perPage=200', { token: photographer })).payload.items, []);
   });
 
+  await t.test('packages for some school levels only: the kiosk catalog says which, the server refuses the wrong level', async () => {
+    // A second level at the school: Senior High, with its own strand.
+    const shs = await create('levels', { organization: school.id, name: 'Senior High School' });
+    const strand = (await send(api + '/school-courses', {
+      method: 'POST', token: admin, body: { schoolId: school.id, levelId: shs.id, name: 'Level test strand', code: 'LVSTRAND' }, status: 201,
+    })).payload.course_id;
+    // Level names are made comparable when saved; walk-in-only packages have none.
+    const shsOnly = await create('packages', { code: 'SHS-ONLY', name: 'Senior High package', amount: 900, is_active: true,
+      revenue_category: 'studio', levels: ['Senior High', 'SHS', ''] });
+    assert.deepEqual(shsOnly.levels, ['shs']);
+    const collegeOnly = await create('packages', { code: 'COL-ONLY', name: 'College package', amount: 1100, is_active: true,
+      revenue_category: 'studio', levels: ['college'] });
+    const walkinOnly = await create('packages', { code: 'WALK-LV', name: 'Walk-in package', amount: 800, is_active: true,
+      revenue_category: 'studio', client_kind: 'walkin', levels: ['college'] });
+    assert.deepEqual(walkinOnly.levels, []);
+
+    const catalog = await registrationCatalog();
+    assert.deepEqual(catalog.levelKinds.filter((kind) => ['college', 'shs'].includes(kind.key)),
+      [{ key: 'college', label: 'College' }, { key: 'shs', label: 'Senior High School' }]);
+    assert.deepEqual(catalog.packages.find((pkg) => pkg.id === shsOnly.id).levels, ['shs']);
+
+    // A College student can't take the Senior High package, and the other way round.
+    const refused = await register(shsOnly, [], 400);
+    assert.match(refused.data.package.message, /Senior High School clients only/);
+    await register(collegeOnly, [], 400, { level: shs.id, course: strand });
+    const senior = await register(shsOnly, [], 200, { level: shs.id, course: strand });
+    const college = await register(collegeOnly);
+    // A package for every level still goes to both.
+    await register(standard, [], 200, { level: shs.id, course: strand });
+
+    // Admin edits: a package not for the client's level is refused too.
+    const edit = (student, pkg, status) => send(records('registrations', student.id), { method: 'PATCH', token: admin, status, body: { package: pkg.id } });
+    const wrong = (await edit(senior, collegeOnly, 400)).payload;
+    assert.match(wrong.message, /College clients only/);
+    await edit(college, shsOnly, 400);
+    await edit(college, standard, 200);
+
+    // The kiosk takes only the levels switched on: Senior High off.
+    const settings = (await send(records('studio_settings') + "?filter=(key='main')", { token: admin })).payload.items[0];
+    const levelsOff = (value) => send(records('studio_settings', settings.id), { method: 'PATCH', token: admin, body: { kiosk_levels_off: value } });
+    assert.deepEqual((await levelsOff(['Senior High', 'SHS'])).payload.kiosk_levels_off, ['shs']);
+    const closed = await registrationCatalog();
+    assert.ok(!closed.levelKinds.some((kind) => kind.key === 'shs') && closed.levelKinds.some((kind) => kind.key === 'college'));
+    assert.ok(!closed.levels.some((item) => item.id === shs.id) && !closed.schoolCourses.some((item) => item.level === shs.id));
+    const refusedLevel = await register(shsOnly, [], 400, { level: shs.id, course: strand });
+    assert.match(refusedLevel.data.level.message, /closed at the kiosk/);
+    // The admin at the counter may still register it.
+    await register(shsOnly, [], 200, { level: shs.id, course: strand }, admin);
+    await levelsOff([]);
+    assert.ok((await registrationCatalog()).levelKinds.some((kind) => kind.key === 'shs'));
+
+    // Every level again: the restriction is cleared.
+    assert.deepEqual((await send(records('packages', shsOnly.id), { method: 'PATCH', token: admin, body: { levels: [] } })).payload.levels, []);
+    await register(shsOnly);
+  });
+
   await t.test('expenses: cashier drawer cash comes off the day close, admin records any, never deleted', async () => {
     const me = (await login('cashier', 'password123')).record;
     const myDay = async () => (await send(api + '/day-close', { token: cashier })).payload;
@@ -3208,6 +3264,8 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     // The admin: any day, from outside the drawers (no day close changes).
     const water = await spend(admin, { category: categories[1].id, description: 'Drinking water', amount: 120, spent_on: '2026-01-15', paid_from: 'outside' });
     assert.deepEqual([water.day, water.paidFrom], ['2026-01-15', 'outside']);
+    // The studio's first day (report date pickers) reaches back to the earliest expense.
+    assert.ok((await send(api + '/studio-calendar', { token: admin })).payload.start <= '2026-01-15');
     await spend(admin, { category: food.id, description: 'Snacks', amount: 50, spent_on: '2999-01-01' }, 400);
 
     // Suggestions: what was spent before, so the next one is a tap.

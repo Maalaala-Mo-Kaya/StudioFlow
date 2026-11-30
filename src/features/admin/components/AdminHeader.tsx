@@ -80,7 +80,9 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ onExportCsv, onExportE
   }));
   const school = organizations.find((org) => org.id === schoolId);
   const mua = kind === 'mua';
-  const monthStart = clampDay(`${today.slice(0, 8)}01`, start, today);
+  // The 1st of this month. Only the MUA report keeps to the studio's first day (it needs a start);
+  // a client export from before the first day just has fewer rows.
+  const monthStart = mua ? clampDay(`${today.slice(0, 8)}01`, start, today) : `${today.slice(0, 8)}01`;
   const { from, to } = mua ? muaRange ?? { from: monthStart, to: today } : clientRange;
   const setRange = mua ? setMuaRange : setClientRange;
   const badRange = Boolean(from && to && from > to);
@@ -207,14 +209,14 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ onExportCsv, onExportE
               <div className="grid grid-cols-2 gap-2">
                 <label className="block">
                   <span className="block text-[10px] text-neutral-400 mb-0.5">From</span>
-                  <input type="date" value={from} min={start || undefined} max={to || (mua ? today : undefined)}
-                    onChange={(e) => setRange({ from: clampDay(e.target.value, start, to || (mua ? today : undefined)), to })}
+                  <input type="date" value={from} min={mua ? start || undefined : undefined} max={to || (mua ? today : undefined)}
+                    onChange={(e) => setRange({ from: mua ? clampDay(e.target.value, start, to || today) : e.target.value, to })}
                     className="w-full p-1.5 bg-canvas text-ink border border-line" />
                 </label>
                 <label className="block">
                   <span className="block text-[10px] text-neutral-400 mb-0.5">To</span>
-                  <input type="date" value={to} min={from || start || undefined} max={mua ? today : undefined}
-                    onChange={(e) => setRange({ from, to: clampDay(e.target.value, from || start, mua ? today : undefined) })}
+                  <input type="date" value={to} min={from || (mua ? start : '') || undefined} max={mua ? today : undefined}
+                    onChange={(e) => setRange({ from, to: mua ? clampDay(e.target.value, from || start, today) : e.target.value })}
                     className="w-full p-1.5 bg-canvas text-ink border border-line" />
                 </label>
               </div>

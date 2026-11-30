@@ -53,6 +53,8 @@ export function useStudioCalendar() {
  */
 export function clampDay(value: string, min?: string, max?: string): string {
   if (!value) return value;
+  // A year still being typed (0002, 0020, 0202…): leave it, or each key would snap the date back.
+  if (Number(value.slice(0, 4)) < 1900) return value;
   if (min && value < min) return min;
   if (max && value > max) return max;
   return value;

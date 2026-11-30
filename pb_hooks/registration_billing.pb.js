@@ -132,6 +132,13 @@ onRecordUpdateRequest((e) => {
   if (pkg && ![clientKind, "both"].includes(pkg.getString("client_kind") || "school")) {
     throw new BadRequestError(`"${pkg.getString("name")}" is not offered to ${clientKind === "walkin" ? "walk-in" : "school"} clients.`);
   }
+  // A package for some school levels only (studio_levels.js): the client's level must be one of them.
+  if (pkg && clientKind === "school") {
+    const levels = require(__hooks + "/studio_levels.js");
+    if (!levels.offeredToLevel(e.app, pkg, e.record.getString("level"))) {
+      throw new BadRequestError(`"${pkg.getString("name")}" is for ${levels.levelNames(e.app, levels.packageLevels(pkg))} clients only. Choose a package for this client's level.`);
+    }
+  }
 
   // The automatic add-on follows the edited order (see studio_pricing.applyAutoAddOn).
   if (packageChanged || addOnsChanged) {

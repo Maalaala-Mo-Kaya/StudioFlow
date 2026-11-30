@@ -10,7 +10,7 @@ import { PackageSelectionSection } from './components/PackageSelectionSection';
 import { TermsAndSignatureSection } from './components/TermsAndSignatureSection';
 import { RegistrationSummarySidebar } from './components/RegistrationSummarySidebar';
 import { RegistrationStepBar } from './components/RegistrationSteps';
-import { ClientKindPicker } from './components/ClientKindPicker';
+import { ClientKindPicker, LevelPicker } from './components/ClientKindPicker';
 import { WalkInDetailsSection } from './components/WalkInDetailsSection';
 import { MakeupLookSection } from './components/MakeupLookSection';
 import { PackageOptionsSection } from './components/PackageOptionsSection';
@@ -206,6 +206,7 @@ export const RegisterPage: React.FC = () => {
                 {form.availableKinds.length > 1 && (
                   <ClientKindPicker kinds={form.availableKinds} value={form.clientKind} onChange={form.setClientKind} errors={form.errors} />
                 )}
+                {form.asksLevel && <LevelPicker kinds={form.levelKinds} value={form.levelKind} onChange={form.setLevelKind} />}
                 <PackageSelectionSection
                   part="cards"
                   packages={form.packages}
@@ -222,7 +223,8 @@ export const RegisterPage: React.FC = () => {
                   amountDueNow={amountDueNow}
                   errors={form.errors}
                   gender={gender}
-                  emptyMessage={form.clientKind ? undefined : 'Choose the type of client above to see the packages.'}
+                  emptyMessage={!form.clientKind ? 'Choose the type of client above to see the packages.'
+                    : form.asksLevel && !form.levelKind ? 'Choose your level above to see its packages.' : undefined}
                 />
               </>)}
 

@@ -1,6 +1,7 @@
 import { kioskPb } from '../../db/pocketbase';
 import type { AddOn, ClientKind, Level, Organization, Package, SchoolCourse, SessionType } from '../../types';
 import type { OptionPicks } from '../../utils/packageOptions';
+import type { LevelKind } from '../../utils/levelKinds';
 
 export const registrationSteps = ['package', 'options', 'about', 'school', 'extras', 'sign'] as const;
 export type RegistrationStepId = typeof registrationSteps[number];
@@ -12,6 +13,8 @@ export interface RegistrationConfiguration {
   walkinTerms: string[] | null;
   organizations: Organization[];
   levels: Level[];
+  /** The level kinds at the active schools (pb_hooks/studio_levels.js), named as most schools name them. */
+  levelKinds?: LevelKind[];
   schoolCourses: SchoolCourse[];
   sessionTypes: SessionType[];
   packages: Package[];
@@ -31,6 +34,8 @@ export const textFields = [
   'sessionTypeId', 'eventDate', 'eventVenue', 'clientOrg', 'notes',
   'familyName', 'givenName', 'middleName', 'gender', 'studentId', 'selectedOrgId',
   'preferredLevelId', 'preferredCourseId', 'section', 'department', 'mobileNumber', 'email', 'makeupLookNote',
+  // The school level kind picked before the packages (utils/levelKinds.ts), when the levels have different packages.
+  'levelKind',
 ] as const;
 type TextFields = Record<typeof textFields[number], string>;
 
