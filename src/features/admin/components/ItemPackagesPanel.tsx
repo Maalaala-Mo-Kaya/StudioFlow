@@ -7,6 +7,8 @@ import { ITEM_CATEGORY_LABELS } from '../packageLabels';
 import { CategoryPicker } from './CatalogItemsPanel';
 import { RecordActionButton, recordActionGroup } from '../../../components/common/RecordActionButton';
 import { Modal } from '../../../components/common/Modal';
+import { ListPager, ListSearch } from '../../../components/common/ListPager';
+import { usePagedList } from '../../../hooks/usePagedList';
 
 interface ItemPackagesPanelProps {
   items: CatalogItem[];
@@ -51,6 +53,7 @@ export const ItemPackagesPanel: React.FC<ItemPackagesPanelProps> = ({ items, set
   const [formKey, setFormKey] = useState(0);
   const catalog = makeCatalog(items, sets);
   const editing = editingId ? sets.find((set) => set.id === editingId) : undefined;
+  const posePager = usePagedList(sets, { search: (set, query) => set.name.toLowerCase().includes(query) });
 
   return (
     <div className="space-y-6 font-mono text-xs">
@@ -70,8 +73,9 @@ export const ItemPackagesPanel: React.FC<ItemPackagesPanelProps> = ({ items, set
           <span className="text-[10px] bg-obsidian text-gold px-2 py-0.5">{sets.length}</span>
         </h4>
         {!sets.length && <p className="text-neutral-500 font-sans italic">None yet.</p>}
+        <ListSearch pager={posePager} label="Search saved poses" />
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
-          {sets.map((set) => (
+          {posePager.items.map((set) => (
             <div key={set.id} className={`p-2.5 border bg-canvas ${editingId === set.id ? 'border-gold' : 'border-neutral-300'}`}>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -90,6 +94,7 @@ export const ItemPackagesPanel: React.FC<ItemPackagesPanelProps> = ({ items, set
             </div>
           ))}
         </div>
+        <ListPager pager={posePager} noun="saved poses" />
       </div>
 
       {editing && (

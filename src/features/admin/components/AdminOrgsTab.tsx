@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { BookOpen, Building, GraduationCap } from 'lucide-react';
 import { RecordActionButton, recordActionGroup } from '../../../components/common/RecordActionButton';
 import { Modal } from '../../../components/common/Modal';
+import { ListPager, ListSearch } from '../../../components/common/ListPager';
+import { usePagedList } from '../../../hooks/usePagedList';
 import type { Organization, Level, Course, SchoolCourse, AssignSchoolCourse } from '../../../types';
 import { ConfirmModal } from '../../../components/common/ConfirmModal';
 import { useToast } from '../../../context/ToastContext';
@@ -53,6 +55,9 @@ export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
   const { toast } = useToast();
   const [selectedSchoolId, setSelectedSchoolId] = useState('');
   const selectedSchool = organizations.find((school) => school.id === selectedSchoolId) ?? organizations[0];
+  const schoolPager = usePagedList(organizations, {
+    search: (school, query) => `${school.name} ${school.code ?? ''}`.toLowerCase().includes(query),
+  });
   const schoolLevels = levels.filter((level) => level.organization === selectedSchool?.id);
   // Offer existing level names as templates for schools that have not set them up yet.
   const levelOptions = [...schoolLevels];
@@ -309,9 +314,10 @@ export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
               </button>
             </form>
 
-            {/* Organizations List */}
-            <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
-              {organizations.map((o) => (
+            {/* Organizations List: paged (and searchable once long), so many schools stay manageable. */}
+            <ListSearch pager={schoolPager} label="Search schools by name or code" />
+            <div className="space-y-2.5">
+              {schoolPager.items.map((o) => (
                 <div
                   key={o.id}
                   className={`relative p-3 border-2 transition-colors ${
@@ -426,6 +432,7 @@ export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
                 </div>
               ))}
             </div>
+            <ListPager pager={schoolPager} noun="schools" />
           </div>
         </div>
 

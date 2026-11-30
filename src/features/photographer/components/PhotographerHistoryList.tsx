@@ -9,6 +9,7 @@ import {
 } from '../../../utils/formatters';
 import { clientDetail, clientGroup } from '../../../utils/clientInfo';
 import { PhotographyProgress } from './PhotographyProgress';
+import { Paged } from '../../../components/common/ListPager';
 
 // The Chooser has picked this client's photos (or production started): a retake is then a paid
 // retake through the admin, and the server refuses a re-shoot. The server checks the rest.
@@ -63,8 +64,9 @@ export const PhotographerHistoryList: React.FC<PhotographerHistoryListProps> = (
           No completed sessions recorded yet today.
         </p>
       ) : (
+        <Paged items={recentlyDone} noun="sessions">{(page) => (
         <div className="divide-y divide-neutral-200 text-xs">
-          {recentlyDone.map((reg) => (
+          {page.map((reg) => (
             <div
               key={reg.id}
               className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
@@ -109,6 +111,7 @@ export const PhotographerHistoryList: React.FC<PhotographerHistoryListProps> = (
             </div>
           ))}
         </div>
+        )}</Paged>
       )}
     </div>
   );

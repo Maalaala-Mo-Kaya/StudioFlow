@@ -7,6 +7,8 @@ import { useToast } from '../../../context/ToastContext';
 import { useStudioSettings } from '../../../hooks/useStudioSettings';
 import { ConfirmModal } from '../../../components/common/ConfirmModal';
 import { Modal } from '../../../components/common/Modal';
+import { ListPager, ListSearch } from '../../../components/common/ListPager';
+import { usePagedList } from '../../../hooks/usePagedList';
 import type { Level, Organization, Package, SessionType } from '../../../types';
 import { levelKey, levelKindsOf, packageLevels } from '../../../utils/levelKinds';
 
@@ -22,6 +24,7 @@ export const AdminClientTypesTab: React.FC = () => {
   const { toast } = useToast();
   const studio = useStudioSettings();
   const { settings, sessionTypes } = studio;
+  const sessionPager = usePagedList(sessionTypes, { search: (type, query) => `${type.name} ${type.code ?? ""}`.toLowerCase().includes(query) });
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState(blankSession);
   const [editingId, setEditingId] = useState('');
@@ -255,8 +258,9 @@ export const AdminClientTypesTab: React.FC = () => {
               </button>
             </div>
           </form>
+          <ListSearch pager={sessionPager} label="Search session types" className="mb-2" />
           <ul className="space-y-2">
-            {sessionTypes.map((type) => (
+            {sessionPager.items.map((type) => (
               <li key={type.id} className={`@container border p-3 ${editingId === type.id ? 'border-gold bg-gold-wash' : 'border-neutral-300 bg-canvas'}`}>
                 <div className="flex flex-wrap items-center gap-3 @min-[360px]:flex-nowrap">
                 <div className="min-w-0 flex-1 basis-full wrap-anywhere @min-[360px]:basis-0">
@@ -307,8 +311,8 @@ export const AdminClientTypesTab: React.FC = () => {
                 </div>
                 </div>
               </li>
-            ))}
-          </ul>
+            ))}</ul>
+          <ListPager pager={sessionPager} noun="session types" />
           {editingId && (
             <Modal title="Edit session type" subtitle={sessionTypes.find((t) => t.id === editingId)?.name} icon={Camera} size="md"
               busy={saving} onClose={() => setEditingId('')}>

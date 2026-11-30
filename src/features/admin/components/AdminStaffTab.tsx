@@ -233,7 +233,7 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({
           </span>
         </div>
         <DataTable {...request} label="Staff accounts" rows={staffAccounts} columns={columns} getRowId={(account) => account.id}
-          pagination={false} tableClassName="min-w-[460px]" headerClassName="uppercase"
+          tableClassName="min-w-[460px]" headerClassName="uppercase"
           emptyMessage="No staff accounts found." />
       </div>
 
