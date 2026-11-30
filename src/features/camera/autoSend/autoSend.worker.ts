@@ -4,7 +4,7 @@
  * them: a look at the folder every `roundMs`, the uploads, and the heartbeat the Camera Auto-Import
  * panel shows ("Auto-send online").
  */
-import { createEngine, UploadError, type AutoSendEngine } from './engine';
+import { createEngine, UploadError, type AutoSendEngine, type ShotInfo } from './engine';
 import { browserFolder } from './browserFolder';
 import { typeAt } from './typeHistory';
 import type { Asleep, FromWorker, ToWorker, WorkerConfig } from './workerProtocol';
@@ -18,30 +18,41 @@ const uploadTimeoutMs = 180_000;
 /** Ticks are every second; a gap this long means the tab was frozen or asleep. */
 const asleepAfterMs = 10_000;
 
-let config: WorkerConfig = { stationId: '', enabled: false, apiBase: '', token: '', linkedSince: null, types: [], source: '' };
+let config: WorkerConfig = { stationId: '', enabled: false, apiBase: '', token: '', linkedSince: null, clientId: '', types: [], source: '' };
 let engine: AutoSendEngine | null = null;
 let asleep: Asleep | null = null;
+/** The camera's "Also import RAW files", from the last heartbeat (null: not heard yet; RAW files wait). */
+let importRaw: { value: boolean; at: number } | null = null;
 
 const post = (message: FromWorker) => scope.postMessage(message);
 
-async function uploadShot(name: string, body: Blob, uploadId: string) {
+async function uploadShot(name: string, body: Blob, uploadId: string, shot: ShotInfo) {
   const { stationId, apiBase, token } = config;
   if (!stationId) throw new UploadError('Choose this device’s camera first.', 409);
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), uploadTimeoutMs);
   let response: Response;
   try {
+    // The server files the shot to the client the camera had when it was taken (both times are this
+    // laptop's, so only their difference counts); one taken with no client linked stays here.
+    const headers: Record<string, string> = {
+      Authorization: token, 'Content-Type': 'application/octet-stream', 'X-Upload-Id': uploadId,
+      'X-Shot-Time': String(Math.round(shot.takenAt)), 'X-Sender-Now': String(Date.now()), 'X-When-Unassigned': 'keep',
+    };
+    if (shot.forClient) headers['X-Shot-For'] = shot.forClient;
     response = await fetch(`${apiBase}/camera-sender/${stationId}/upload?${new URLSearchParams({ name })}`, {
-      method: 'POST', body, signal: abort.signal,
-      headers: { Authorization: token, 'Content-Type': 'application/octet-stream', 'X-Upload-Id': uploadId },
+      method: 'POST', body, signal: abort.signal, headers,
     });
   } catch (error) {
     throw new UploadError(error instanceof Error ? error.message : String(error), 0);
   } finally {
     clearTimeout(timer);
   }
-  const reply = await response.json().catch(() => ({})) as { status?: 'saved' | 'already'; name?: string; message?: string };
-  if (!response.ok) throw new UploadError(reply.message || `StudioFlow answered ${response.status}.`, response.status);
+  const reply = await response.json().catch(() => ({})) as { status?: string; name?: string; message?: string };
+  if (!response.ok) {
+    const code = reply.status === 'unassigned' || reply.status === 'raw-off' ? reply.status : '';
+    throw new UploadError(reply.message || `StudioFlow answered ${response.status}.`, response.status, code);
+  }
   return { status: reply.status as 'saved' | 'already', name: reply.name || name };
 }
 
@@ -50,8 +61,9 @@ async function heartbeat() {
   if (!current || !config.stationId) return;
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), 15_000);
+  const stationId = config.stationId;
   try {
-    await fetch(`${config.apiBase}/camera-sender/${config.stationId}/status`, {
+    const response = await fetch(`${config.apiBase}/camera-sender/${stationId}/status`, {
       method: 'POST', signal: abort.signal,
       headers: { Authorization: config.token, 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -62,6 +74,11 @@ async function heartbeat() {
         via: 'browser',
       }),
     });
+    // The camera's settings come back: RAW files are sent only while "Also import RAW files" is on.
+    const reply = await response.json().catch(() => null) as { importRaw?: unknown } | null;
+    if (response.ok && reply && typeof reply.importRaw === 'boolean' && config.stationId === stationId) {
+      importRaw = { value: reply.importRaw, at: Date.now() };
+    }
   } catch { /* shown by the next round's upload */ } finally {
     clearTimeout(timer);
   }
@@ -73,6 +90,8 @@ function start(message: Extract<ToWorker, { type: 'start' }>) {
     upload: uploadShot,
     typeAt: (time) => typeAt(config.types, time),
     linkedSince: () => config.linkedSince,
+    currentClient: () => config.clientId,
+    importRaw: () => importRaw,
     deviceId: message.deviceId,
     settleMs: message.settleMs,
   });
@@ -107,7 +126,11 @@ function start(message: Extract<ToWorker, { type: 'start' }>) {
 scope.onmessage = (event: MessageEvent<ToWorker>) => {
   const message = event.data;
   if (message.type === 'start') start(message);
-  else if (message.type === 'config') config = { ...config, ...message.config };
+  else if (message.type === 'config') {
+    // Another camera: its own RAW setting is heard on the next heartbeat.
+    if (message.config.stationId !== undefined && message.config.stationId !== config.stationId) importRaw = null;
+    config = { ...config, ...message.config };
+  }
   else if (message.type === 'sendHeld') engine?.sendHeld();
   else if (message.type === 'flush') {
     if (!engine || !config.stationId || !config.enabled) {

@@ -251,6 +251,7 @@ function retag(app, id, auth, photo, rawCode) {
           app.logger().warn("Shot type change failed", "registration", record.id, "error", String(error));
           throw new ApiError(503, "The shot type could not be changed. Try again.");
         }
+        require(__hooks + "/studio_shot_files.js").renamed(tx, record.id, shot.name, name);
       }
       return { renamed: name, ...shots(root, folder, types.origins(tx, record.id)), canEdit: true, reason: "" };
     });
@@ -498,31 +499,23 @@ function upload(e) {
           if (info && info.size() === size) return { status: "already", name: entry.name() };
         }
       }
-      // A name free in the job folder and both selection folders (as the camera import does), so a
-      // later Chooser move never meets the same name. RAW files keep their name (never tagged).
-      let saved = "";
-      if (photo) saved = freeAcross(root, folder, types.tagged(name, code));
-      else {
-        const ext0 = $filepath.ext(name);
-        const stem = name.slice(0, name.length - ext0.length);
-        for (let n = 1; n < 10000 && !saved; n++) {
-          const candidate = n === 1 ? name : stem + "_" + n + ext0;
-          if (!storage.statEntry(root, "RAW/" + candidate)) saved = candidate;
-        }
-        if (!saved) throw new Error("No free file name for " + name);
+      // A name no other shot of the client has, the same as its RAW / photo twin's, reserved before the
+      // file appears (studio_shot_files.js). The same file uploaded again (found by its content) is skipped.
+      const files = require(__hooks + "/studio_shot_files.js");
+      const plan = files.reserve(e.app, record.id, root, folder, {
+        name: photo ? types.tagged(name, code) : name, kind: photo ? "photo" : "raw",
+        fingerprint: files.fingerprintIn(root, partial), size, camera: "card", photographer: account.id,
+      });
+      if (plan.duplicate) return { status: "already", name: plan.rel.split("/").pop() };
+      const target = plan.rel;
+      const saved = target.split("/").pop();
+      if (!storage.statEntry(root, target)) root.link(partial, target);
+      // Check the picture itself under its real extension before it is kept.
+      if (photo && !storage.photoMime(root, target, storage.statEntry(root, target))) {
+        root.remove(target);
+        files.release(e.app, plan.record);
+        throw new BadRequestError(name + " is not a readable photo.");
       }
-      const target = dir ? dir + "/" + saved : saved;
-      if (photo) {
-        // Check the picture itself under its real extension before it becomes visible.
-        root.link(partial, target);
-        if (!storage.photoMime(root, target, storage.statEntry(root, target))) {
-          root.remove(target);
-          throw new BadRequestError(name + " is not a readable photo.");
-        }
-      } else {
-        root.link(partial, target);
-      }
-      if (photo) types.recordOrigin(e.app, record.id, saved, "card", account.id);
       e.app.logger().info("Card upload", "registration", record.id, "file", target, "by", account.getString("username"));
       return { status: "saved", name: saved };
     } finally {
@@ -541,4 +534,4 @@ function uploadDone(app, id, auth, count) {
   return { recorded: shots };
 }
 
-module.exports = { change, image, list, reshoot, retag, retake, shotKey, trash, upload, uploadDone };
+module.exports = { change, image, list, reshoot, retag, retake, shotKey, trash, upload, uploadBlock, uploadDone };

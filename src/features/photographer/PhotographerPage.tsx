@@ -191,8 +191,13 @@ export const PhotographerPage: React.FC = () => {
       return;
     }
     try {
-      // This laptop's last shots go to the client they were taken of before the camera switches.
-      await flushAutoSend(station.id);
+      // This laptop's last shots go to the client they were taken of (the server files each by the
+      // time it was taken), so starting the next session never waits on them for long.
+      try {
+        await flushAutoSend(station.id, 5_000);
+      } catch {
+        toast.warning('The last shots are still on this laptop. They will still go to the client they were taken of.');
+      }
       noteLinkStart(station.id);
       await photographyAction(reg.id, 'start', { taskId: task.id, cameraId: station.id });
       setOnSetOpenId(reg.id);

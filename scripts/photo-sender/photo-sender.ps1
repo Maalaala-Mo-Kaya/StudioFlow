@@ -56,6 +56,13 @@ $settleSeconds = 3
 if ($config.settleSeconds) { $settleSeconds = [int]$config.settleSeconds }
 $extensions = @('.jpg', '.jpeg', '.png', '.cr3', '.cr2', '.crw', '.dng')
 if ($config.extensions) { $extensions = @($config.extensions | ForEach-Object { ([string]$_).ToLower() }) }
+# RAW files are sent only while the camera's "Also import RAW files" is on in StudioFlow (heard with
+# each status report; $null until the first one). Otherwise they stay on this laptop, never deleted,
+# and go once it is turned on. Only in upload mode: a shared folder leaves that to StudioFlow.
+$rawExtensions = @('.3fr', '.arw', '.cr2', '.cr3', '.crw', '.dng', '.erf', '.iiq', '.kdc', '.mef', '.mos',
+  '.nef', '.nrw', '.orf', '.pef', '.raf', '.rw2', '.rwl', '.sr2', '.srf', '.srw', '.x3f')
+$importRaw = $null
+$rawNoticeLogged = $false
 
 if ($uploadMode) {
   Write-SenderLog "Started. From $source to StudioFlow at $server (camera $($config.cameraName))."
@@ -86,16 +93,19 @@ function Get-WebErrorMessage($err) {
   if ($ex -is [Net.WebException] -and $ex.Response) {
     $code = [int]$ex.Response.StatusCode
     $message = ''
+    $status = ''
     try {
       $reader = New-Object IO.StreamReader($ex.Response.GetResponseStream())
       $body = $reader.ReadToEnd()
       $reader.Close()
-      $message = [string]($body | ConvertFrom-Json).message
+      $parsed = $body | ConvertFrom-Json
+      $message = [string]$parsed.message
+      $status = [string]$parsed.status
     } catch { }
     if (-not $message) { $message = $ex.Message }
-    return @{ code = $code; message = "$message (HTTP $code)" }
+    return @{ code = $code; message = "$message (HTTP $code)"; status = $status }
   }
-  return @{ code = 0; message = $err.Exception.Message }
+  return @{ code = 0; message = $err.Exception.Message; status = '' }
 }
 
 function New-SenderRequest([string]$path, [string]$method, [int]$timeoutMs) {
@@ -135,6 +145,11 @@ function Send-ShotUpload([IO.FileInfo]$file) {
   $request = New-SenderRequest ('/api/studioflow/camera-sender/' + $camera + '/upload?name=' + [Uri]::EscapeDataString($file.Name)) 'POST' 600000
   $request.ContentType = 'application/octet-stream'
   $request.Headers.Add('X-Upload-Id', (Get-UploadId $file))
+  # When the shot was taken and this laptop's time now: StudioFlow files it to the client the camera
+  # had then (and with the shot type that was on), however late it is sent. Only the difference of
+  # the two counts, so this laptop's clock being off doesn't matter.
+  $request.Headers.Add('X-Shot-Time', [string]([DateTimeOffset]::new($file.LastWriteTimeUtc).ToUnixTimeMilliseconds()))
+  $request.Headers.Add('X-Sender-Now', [string]([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
   $request.AllowWriteStreamBuffering = $false
   $request.SendChunked = $false
   # Opening the shot for reading fails while EOS still holds it for writing.
@@ -231,6 +246,11 @@ function Write-SenderStatus([int]$waiting, [bool]$force) {
       $offMessage = 'This camera is turned off in StudioFlow. Shots wait on this laptop.'
       if ($reply -and -not $reply.enabled) { $script:lastError = $offMessage }
       elseif ($script:lastError -eq $offMessage) { $script:lastError = '' }
+      if ($reply -and $null -ne $reply.importRaw) {
+        $script:importRaw = [bool]$reply.importRaw
+        # Turned on again: say so again if it is turned off later.
+        if ($script:importRaw) { $script:rawNoticeLogged = $false }
+      }
     } else {
       [IO.File]::WriteAllText((Join-Path $target $statusName), $json)
     }
@@ -303,6 +323,14 @@ while ($true) {
         $delivered.Remove($key2)
         $shotId = $null
       }
+      # RAW import off for this camera (or not heard yet): the RAW stays here, not counted as waiting.
+      if ($uploadMode -and ($rawExtensions -contains $file.Extension.ToLower()) -and $importRaw -ne $true) {
+        if (-not $rawNoticeLogged -and $importRaw -eq $false) {
+          Write-SenderLog 'RAW import is off for this camera in StudioFlow: RAW files stay on this laptop (sent if it is turned on).'
+          $rawNoticeLogged = $true
+        }
+        continue
+      }
       $stable = $seen.ContainsKey($key2) -and $seen[$key2] -eq $file.Length -and $file.Length -gt 0 `
         -and ($now - $file.LastWriteTime).TotalSeconds -ge $settleSeconds
       $seen[$key2] = $file.Length
@@ -322,10 +350,18 @@ while ($true) {
         $lastError = ''
         $sent = $true
       } catch {
+        if ($uploadMode) {
+          $problem = Get-WebErrorMessage $_
+          # RAW import was turned off since the last status: keep this RAW (and the others) here.
+          if ($problem.code -eq 409 -and $problem.status -eq 'raw-off') {
+            $importRaw = $false
+            $lastStatus = [DateTime]::MinValue
+            continue
+          }
+        }
         $waiting++
         $previousError = $lastError
         if ($uploadMode) {
-          $problem = Get-WebErrorMessage $_
           # No answer, wrong key, camera off or server folder missing: stop this round.
           if ($problem.code -eq 0 -or $problem.code -eq 401 -or $problem.code -eq 409 -or $problem.code -eq 503) { $offline = $true }
           # No HTTP answer: the server may be down, or it refused the shot and closed the

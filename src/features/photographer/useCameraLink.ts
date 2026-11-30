@@ -82,10 +82,19 @@ export function useCameraLink() {
     actionVersion.current++;
     setBusy(true);
     try {
-      if (action === 'start' || action === 'end') {
-        // The last shots still on this laptop go to the client they were taken of, first.
+      if (action === 'end') {
+        // Ending (Mark Done, Return to Queue): the last shots on this laptop are filed first, so the
+        // client never reaches the Chooser without them. Waits if they can't go.
         await flushAutoSend(selectedId);
-        if (action === 'start') noteLinkStart(selectedId);
+      } else if (action === 'start') {
+        // Calling the next client never waits on the last shots: each one still goes to the client it
+        // was taken of when it is sent (the server files it by the time it was taken).
+        try {
+          await flushAutoSend(selectedId, 5_000);
+        } catch {
+          toast.warning('The last shots are still on this laptop. They will still go to the client they were taken of.');
+        }
+        noteLinkStart(selectedId);
       }
       setLive(await cameraAction(selectedId, action, registration));
       setError('');

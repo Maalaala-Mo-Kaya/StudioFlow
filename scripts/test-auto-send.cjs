@@ -38,16 +38,36 @@ function fakeFolder(clock) {
   };
 }
 
-/** The server: remembers upload ids like studio_camera_sender.js does. */
-function fakeServer() {
+/**
+ * The server: remembers upload ids like studio_camera_sender.js does, and files each shot to the
+ * client the camera had when it was taken (`links`: [{ at, client }], client '' = none), refusing
+ * one taken with no client ("unassigned") unless it is sent on purpose to the client linked now.
+ */
+function fakeServer(UploadError) {
   const received = new Map();
   const server = {
     calls: [],
     fail: null,
-    async upload(name, body, id) {
-      server.calls.push({ name, id, size: body.size });
+    links: [{ at: 0, client: 'CLIENT-1' }],
+    /** The camera's "Also import RAW files". */
+    importRaw: true,
+    clientAt(time) {
+      let client = '';
+      for (const link of server.links) if (link.at <= time) client = link.client;
+      return client;
+    },
+    async upload(name, body, id, shot) {
+      const call = { name, id, size: body.size, shot, client: '' };
+      server.calls.push(call);
       const failure = server.fail?.(name);
       if (failure) throw failure;
+      if (/\.(cr3|cr2|nef|arw|dng)$/i.test(name) && !server.importRaw) {
+        throw new UploadError('RAW import is off for this camera.', 409, 'raw-off');
+      }
+      const now = server.links.at(-1).client;
+      if (shot?.forClient && shot.forClient !== now) throw new UploadError("This camera's client changed.", 409);
+      call.client = shot?.forClient || server.clientAt(shot?.takenAt ?? 0);
+      if (!call.client) throw new UploadError('No client was linked when this shot was taken.', 409, 'unassigned');
       if (received.has(id)) return { status: 'already', name: received.get(id) };
       received.set(id, name);
       return { status: 'saved', name };
@@ -58,20 +78,27 @@ function fakeServer() {
 }
 
 async function setup(overrides = {}) {
-  const { createEngine, UploadError, LINK_GRACE_MS, REJECT_RETRY_MS } = await loadEngine();
+  const { createEngine, UploadError, REJECT_RETRY_MS, FILE_TIME_TRUST_MS } = await loadEngine();
   const clock = { now: 1_000_000 };
   const folder = fakeFolder(clock);
-  const server = fakeServer();
+  const server = fakeServer(UploadError);
   let linked = clock.now - 60_000;
+  let client = 'CLIENT-1';
   let type = 'TOGA CAP';
   const engine = createEngine({
     folder, upload: (...args) => server.upload(...args), deviceId: 'laptop-1',
-    typeAt: overrides.typeAt ?? (() => type), linkedSince: () => linked, now: () => clock.now, settleMs: 2_000,
+    typeAt: overrides.typeAt ?? (() => type), linkedSince: () => linked, currentClient: () => client,
+    now: () => clock.now, settleMs: 2_000,
     ...overrides.engine,
   });
   return {
-    engine, folder, server, clock, UploadError, LINK_GRACE_MS, REJECT_RETRY_MS,
-    link: (at) => { linked = at; },
+    engine, folder, server, clock, UploadError, REJECT_RETRY_MS, FILE_TIME_TRUST_MS,
+    /** The camera's client changes now (on the server and as the page sees it). */
+    link: (id) => {
+      client = id || '';
+      linked = id ? clock.now : null;
+      server.links.push({ at: clock.now, client });
+    },
     setType: (code) => { type = code; },
     tick: (ms = 1_500) => { clock.now += ms; },
   };
@@ -219,36 +246,121 @@ test('a refused login or a camera turned off pauses; a refused file is set aside
   assert.ok(folder.files.has('A.JPG'), 'and stays on the laptop.');
 });
 
-test('no client linked: nothing is sent; shots from before the link are held until sent on purpose', async () => {
-  const { engine, folder, server, clock, tick, link, LINK_GRACE_MS } = await setup();
+test('a shot taken with no client linked stays on the laptop, and is held until sent on purpose', async () => {
+  const { engine, folder, server, tick, link } = await setup();
   link(null);
-  folder.put('A.JPG', 1000);
+  tick(10_000);
+  folder.put('A.JPG', 1000, { age: 3000 });
   await engine.round();
   tick();
   let state = await engine.round();
-  assert.deepEqual([state.phase, state.waiting, server.calls.length], ['no-client', 1, 0]);
-  link(clock.now);
-  folder.put('B.JPG', 1000, { age: 0 });
-  folder.put('C.JPG', 1000, { age: LINK_GRACE_MS - 1000 });
+  assert.deepEqual([state.phase, state.waiting, server.calls.length], ['no-client', 1, 1], 'The server said no client was linked then.');
   for (let n = 0; n < 3; n++) { tick(); state = await engine.round(); }
-  assert.deepEqual(server.calls.map((call) => call.name).sort(), ['B [TOGA CAP].JPG', 'C [TOGA CAP].JPG'],
-    'A shot from just before the link (clock rounding) still goes.');
-  assert.equal(state.held, 1);
+  assert.equal(server.calls.length, 1, 'Not sent again and again.');
+  assert.ok(folder.files.has('A.JPG'), 'Kept on the laptop.');
+  link('CLIENT-2');
+  folder.put('B.JPG', 1000, { age: 0 });
+  for (let n = 0; n < 3; n++) { tick(); state = await engine.round(); }
+  assert.deepEqual(server.calls.filter((call) => call.client).map((call) => [call.name, call.client]), [['B [TOGA CAP].JPG', 'CLIENT-2']]);
+  assert.equal(state.held, 1, 'A waits for a decision: it was not taken of this client.');
   engine.sendHeld();
   tick();
   state = await engine.round();
   assert.equal(state.held, 0);
-  tick();
-  state = await engine.round();
-  assert.equal(server.calls.length, 3);
-  // The next client: the earlier shot rule applies again.
-  link(clock.now + 60_000);
-  tick(70_000);
-  folder.put('D.JPG', 1000, { age: 30_000 });
+  assert.deepEqual(server.calls.at(-1).shot.forClient, 'CLIENT-2');
+  assert.equal(server.calls.at(-1).client, 'CLIENT-2');
+  assert.equal(folder.files.size, 0);
+  // The next client: a new shot taken with no client is held again (sending on purpose was for CLIENT-2).
+  link(null);
+  tick(5000);
+  folder.put('C.JPG', 1000, { age: 1000 });
   await engine.round();
+  tick();
+  await engine.round();
+  link('CLIENT-3');
   tick();
   state = await engine.round();
   assert.equal(state.held, 1);
+});
+
+test('a shot goes to the client the camera had when it was taken, however late it is sent', async () => {
+  const { engine, folder, server, clock, tick, link, UploadError } = await setup();
+  // Taken of CLIENT-1, but the server can't be reached until the camera was switched to CLIENT-2.
+  folder.put('LAST.JPG', 1000, { age: 2000 });
+  server.fail = () => new UploadError('Failed to fetch', 0);
+  await engine.round();
+  tick();
+  await engine.round();
+  link('CLIENT-2');
+  server.fail = null;
+  folder.put('FIRST.JPG', 1000, { age: 0 });
+  for (let n = 0; n < 3; n++) { tick(); await engine.round(); }
+  assert.deepEqual(server.calls.filter((call) => call.client).map((call) => [call.name, call.client]),
+    [['LAST [TOGA CAP].JPG', 'CLIENT-1'], ['FIRST [TOGA CAP].JPG', 'CLIENT-2']]);
+  assert.ok(server.calls.every((call) => call.shot.takenAt <= clock.now));
+});
+
+test('a file time that is not this laptop\'s save time is replaced by when the file appeared', async () => {
+  const { engine, folder, server, clock, tick, FILE_TIME_TRUST_MS } = await setup();
+  folder.put('OLD.JPG', 1000, { age: 60 * 60_000 });
+  const oldTime = folder.files.get('OLD.JPG').lastModified;
+  await engine.round();
+  // A shot that appears now but carries a time from 10 minutes ago (EOS using the camera's clock).
+  folder.put('CAMERA_CLOCK.JPG', 1000, { age: 10 * 60_000 });
+  tick();
+  const appeared = clock.now;
+  await engine.round();
+  tick();
+  let state = await engine.round();
+  const taken = Object.fromEntries(server.calls.map((call) => [call.name.split(' ')[0], call.shot.takenAt]));
+  assert.equal(taken.OLD, oldTime, 'Files already there at the start keep their own time.');
+  assert.equal(taken.CAMERA_CLOCK, appeared);
+  assert.ok(FILE_TIME_TRUST_MS.before >= 60_000);
+  // The Photo Floor says so: the camera's clock is about 10 minutes behind.
+  assert.deepEqual(state.clockOff, { name: 'CAMERA_CLOCK.JPG', offsetMs: -10 * 60_000 - 1500 });
+  // A new shot with a right time clears it (the clock was set).
+  folder.put('RIGHT.JPG', 1000, { age: 0 });
+  tick();
+  await engine.round();
+  tick();
+  state = await engine.round();
+  assert.equal(state.clockOff, null);
+});
+
+test('with RAW import off, RAW files stay on the laptop without holding anything up, and go once it is on', async () => {
+  let setting = null;
+  const { engine, folder, server, clock, tick } = await setup({ engine: { importRaw: () => setting } });
+  folder.put('IMG_0001.JPG', 5000);
+  folder.put('IMG_0001.CR3', 30000);
+  await engine.round();
+  tick();
+  let state = await engine.round();
+  assert.deepEqual(server.calls.map((call) => call.name), ['IMG_0001 [TOGA CAP].JPG'], 'Not known yet: the RAW waits, the photo goes.');
+  assert.deepEqual([state.rawKept, state.waiting], [1, 0]);
+  // Off: kept, never uploaded, never deleted, and a flush (Mark Done) does not wait for it.
+  setting = { value: false, at: clock.now };
+  folder.put('IMG_0002.CR3', 30000);
+  for (let n = 0; n < 3; n++) { tick(); state = await engine.round(); }
+  assert.equal(server.calls.length, 1);
+  assert.deepEqual([state.rawKept, state.waiting, state.phase], [2, 0, 'idle']);
+  await engine.flush(1000);
+  assert.ok(folder.files.has('IMG_0001.CR3') && folder.files.has('IMG_0002.CR3'));
+  // Turned off on the server after the laptop last heard "on": the first RAW is refused, the rest
+  // are not even tried, until the setting is heard again.
+  setting = { value: true, at: clock.now };
+  server.importRaw = false;
+  // (A file that was kept is looked at twice, like any shot, before it is sent.)
+  for (let n = 0; n < 3; n++) { tick(); state = await engine.round(); }
+  assert.equal(server.calls.filter((call) => call.name.endsWith('.CR3')).length, 1, 'One refusal, not one upload per RAW file.');
+  assert.deepEqual([state.rawKept, state.waiting, state.phase], [2, 0, 'idle']);
+  assert.equal(folder.files.size, 2, 'Refused RAW files stay on the laptop.');
+  // Turned on (heard after the refusal): they go.
+  server.importRaw = true;
+  tick();
+  setting = { value: true, at: clock.now };
+  for (let n = 0; n < 2; n++) { tick(); state = await engine.round(); }
+  assert.deepEqual(server.calls.slice(2).map((call) => call.name).sort(), ['IMG_0001.CR3', 'IMG_0002.CR3']);
+  assert.deepEqual([state.rawKept, folder.files.size], [0, 0]);
 });
 
 test('each photo gets the type that was on when it was taken', async () => {

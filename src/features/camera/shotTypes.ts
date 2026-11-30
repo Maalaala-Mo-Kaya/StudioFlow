@@ -51,11 +51,27 @@ export function saveShotMenu(ids: string[]) {
 
 export interface TypeChange { at: number; code: string }
 const storageKey = 'studioflow-shot-type';
-let history: TypeChange[] = [{ at: 0, code: readSaved() }];
+/** The changes themselves, so a reload of the page doesn't give shots still on the laptop today's type. */
+const historyKey = 'studioflow-shot-type-history';
+const keepMs = 6 * 3_600_000;
+let history: TypeChange[] = readHistory();
 const listeners = new Set<() => void>();
 
 function readSaved() {
   try { return localStorage.getItem(storageKey) || ''; } catch { return ''; }
+}
+
+function readHistory(): TypeChange[] {
+  const current = readSaved();
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(historyKey) || '[]');
+    const changes = Array.isArray(saved)
+      ? saved.filter((change): change is TypeChange => !!change && typeof change.at === 'number' && typeof change.code === 'string')
+      : [];
+    // The saved changes only when they end with the type saved as current (otherwise they are stale).
+    if (changes.length && changes[changes.length - 1].code === current) return changes;
+  } catch { /* start over */ }
+  return [{ at: 0, code: current }];
 }
 
 export function currentShotType() {
@@ -65,8 +81,11 @@ export function currentShotType() {
 /** Records a change of the current type (from this device or seen on the server). */
 export function noteShotType(code: string, at = Date.now()) {
   if (code === currentShotType()) return;
-  history = [...history.filter((change) => change.at > at - 6 * 3600_000 || change === history[history.length - 1]), { at, code }];
-  try { localStorage.setItem(storageKey, code); } catch { /* per-device convenience only */ }
+  history = [...history.filter((change) => change.at > at - keepMs || change === history[history.length - 1]), { at, code }];
+  try {
+    localStorage.setItem(storageKey, code);
+    localStorage.setItem(historyKey, JSON.stringify(history));
+  } catch { /* per-device convenience only */ }
   for (const listener of listeners) listener();
 }
 

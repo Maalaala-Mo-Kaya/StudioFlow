@@ -132,7 +132,7 @@ export const CameraImportPanel: React.FC<{ link: CameraLink; disabled: boolean; 
             <Notice>
               <span>
                 {camera.waiting} photo{camera.waiting === 1 ? ' is' : 's are'} in the camera folder but not assigned to anyone
-                {client ? ' (they were there before this client was linked).' : '. Link a client to assign new shots.'}
+                {client ? ' (taken while no client was linked).' : '. Link a client to assign new shots.'}
               </span>
               {client && (
                 <button
@@ -148,6 +148,15 @@ export const CameraImportPanel: React.FC<{ link: CameraLink; disabled: boolean; 
           )}
 
           {(camera.lastError || error) && <Notice tone="red">{error || camera.lastError}</Notice>}
+          {!!camera.parked && (
+            <Notice>
+              <span>
+                {camera.parked} late shot{camera.parked === 1 ? ' was' : 's were'} taken of a client who has since left the floor
+                (closed order or Chooser started), so {camera.parked === 1 ? 'it was' : 'they were'} kept on the server and not given to anyone else:
+                <span className="block font-mono text-[10px] text-neutral-500 break-all">{camera.parkedFolder}</span>
+              </span>
+            </Notice>
+          )}
 
           <div className="font-mono text-[10px] text-neutral-400 uppercase tracking-wider">
             Folder checked {sinceLabel(camera.lastScan)}
@@ -188,7 +197,7 @@ export const ShotFlowStatus: React.FC<{ link: CameraLink; autoSend: AutoSend; cl
         <Notice>
           <span>
             {camera.waiting} photo{camera.waiting === 1 ? ' is' : 's are'} in the camera folder but not assigned to anyone
-            {here ? ' (they were there before this client was linked).' : '.'}
+            {here ? ' (taken while no client was linked).' : '.'}
           </span>
           {here && (
             <button type="button" disabled={disabled} onClick={() => void link.claimWaiting()}

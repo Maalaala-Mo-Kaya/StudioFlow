@@ -1,0 +1,329 @@
+import React, { useState } from 'react';
+import { BookOpen, GraduationCap, Plus, X } from 'lucide-react';
+import { Modal } from '../../../components/common/Modal';
+import { ConfirmModal } from '../../../components/common/ConfirmModal';
+import { RecordActionButton, recordActionGroup } from '../../../components/common/RecordActionButton';
+import { useToast } from '../../../context/ToastContext';
+import type { AssignSchoolCourse, Course, Level, Organization, SchoolCourse } from '../../../types';
+import { catalogForLevel, STANDARD_LEVELS } from '../../../constants/courseCatalog';
+import { CourseAutocomplete } from './CourseAutocomplete';
+import { CourseQuickAdd, type QuickAddChoice } from './CourseQuickAdd';
+
+const catalogKey = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
+const tidy = (value: string) => value.trim().replace(/\s+/g, ' ');
+/** "Strands" for Senior High, "courses" for everything else. */
+const courseWord = (levelName: string, count = 2) => {
+  const strand = /senior high|shs|grade 1[12]/i.test(levelName);
+  return strand ? (count === 1 ? 'strand' : 'strands') : (count === 1 ? 'course' : 'courses');
+};
+
+interface SchoolCoursesModalProps {
+  school: Organization;
+  levels: Level[];
+  courses: Course[];
+  schoolCourses: SchoolCourse[];
+  courseCatalogStatus: 'loading' | 'ready' | 'error';
+  onAddCourse: (assignment: AssignSchoolCourse) => Promise<void>;
+  onUpdateCourse: (id: string, name: string, code: string) => Promise<void>;
+  onRemoveCourse: (assignmentId: string) => Promise<void>;
+  onClose: () => void;
+}
+
+/**
+ * One school's levels and courses, in plain steps: pick (or add) a level on the left, then add the
+ * courses / strands students of that level can choose at the kiosk. A new level is saved with its
+ * first course (a level with nothing to pick would only confuse students at the kiosk).
+ */
+export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
+  school, levels, courses, schoolCourses, courseCatalogStatus, onAddCourse, onUpdateCourse, onRemoveCourse, onClose,
+}) => {
+  const { toast } = useToast();
+  const schoolLevels = levels.filter((level) => level.organization === school.id)
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name));
+  const coursesById = new Map(courses.map((course) => [course.id, course]));
+  const assigned = schoolCourses.flatMap((assignment) => {
+    const course = coursesById.get(assignment.course_id);
+    return assignment.school_id === school.id && course ? [{ assignment, course }] : [];
+  });
+  const countFor = (levelId: string) => assigned.filter(({ assignment }) => assignment.level === levelId).length;
+
+  // The level being worked on: one of the school's levels (by id), or a new one by name (saved with its first course).
+  const [active, setActive] = useState<{ id?: string; name: string } | null>(() =>
+    schoolLevels[0] ? { id: schoolLevels[0].id, name: schoolLevels[0].name } : null);
+  const [picking, setPicking] = useState(schoolLevels.length === 0);
+  const [otherName, setOtherName] = useState('');
+  // A new level becomes a real one once its first course is saved: follow it by name.
+  const activeLevel = active
+    ? schoolLevels.find((level) => level.id === active.id) ?? schoolLevels.find((level) => catalogKey(level.name) === catalogKey(active.name))
+    : undefined;
+  const activeName = activeLevel?.name ?? active?.name ?? '';
+  const isNewLevel = Boolean(active) && !activeLevel;
+
+  // Level names to offer: the usual ones, plus names other schools use, minus this school's.
+  const taken = new Set(schoolLevels.map((level) => catalogKey(level.name)));
+  const suggestions: string[] = [];
+  for (const name of [...STANDARD_LEVELS, ...levels.map((level) => level.name)]) {
+    const key = catalogKey(name);
+    if (!taken.has(key) && !suggestions.some((item) => catalogKey(item) === key)) suggestions.push(tidy(name));
+  }
+  const chooseNewLevel = (name: string) => {
+    const clean = tidy(name);
+    if (!clean) return;
+    const existing = schoolLevels.find((level) => catalogKey(level.name) === catalogKey(clean));
+    setActive(existing ? { id: existing.id, name: existing.name } : { name: clean });
+    setPicking(false);
+    setOtherName('');
+  };
+
+  // Which courses may be added to this level (a course already used at another level of any school
+  // under another level name stays with that level name).
+  const levelNamesById = new Map(levels.map((level) => [level.id, catalogKey(level.name)]));
+  const activeKey = catalogKey(activeName);
+  const usedIds = new Set<string>();
+  const eligible = new Set<string>();
+  for (const assignment of schoolCourses) {
+    usedIds.add(assignment.course_id);
+    if (levelNamesById.get(assignment.level) === activeKey) eligible.add(assignment.course_id);
+  }
+  const searchable = courses.filter((course) => !usedIds.has(course.id) || eligible.has(course.id));
+  const levelCourses = activeLevel ? assigned.filter(({ assignment }) => assignment.level === activeLevel.id) : [];
+  const target = activeLevel ? { levelId: activeLevel.id } : { levelName: activeName };
+
+  const [name, setName] = useState('');
+  const [code, setCode] = useState('');
+  const [chosenId, setChosenId] = useState<string>();
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Course | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editCode, setEditCode] = useState('');
+  const [removing, setRemoving] = useState<{ course: Course; assignmentId: string } | null>(null);
+
+  const added = (label: string) => {
+    toast.success(isNewLevel
+      ? `${label} added. ${activeName} is now a level at ${school.code || school.name}, and students can pick it at the kiosk.`
+      : `${label} added to ${activeName}.`);
+  };
+
+  const quickAdd = async ({ courseId, name: courseName, code: courseCode }: QuickAddChoice) => {
+    if (!activeName) return;
+    try {
+      await onAddCourse({ schoolId: school.id, ...target, name: courseName, code: courseCode, courseId });
+      added(courseCode || courseName);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Could not add the course.');
+    }
+  };
+
+  const addManually = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (adding || !activeName) return;
+    const cleanName = name.trim();
+    const cleanCode = code.trim();
+    if (!cleanName || (!cleanCode && !chosenId)) {
+      toast.error('Type the full name and its short code (acronym), or pick one from the suggestions.');
+      return;
+    }
+    setAdding(true);
+    try {
+      await onAddCourse({ schoolId: school.id, ...target, name: cleanName, code: cleanCode, courseId: chosenId });
+      added(cleanCode || cleanName);
+      setName(''); setCode(''); setChosenId(undefined);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Could not add the course.');
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const saveEdit = async () => {
+    if (!editing) return;
+    try {
+      await onUpdateCourse(editing.id, editName, editCode);
+      toast.success(`"${editName}" saved.`);
+      setEditing(null);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Could not save the course.');
+    }
+  };
+
+  const word = courseWord(activeName);
+  const step = 'flex size-6 shrink-0 items-center justify-center bg-gold font-mono text-[11px] font-black text-on-gold';
+
+  return (
+    <Modal title={`${school.name} · Levels & ${courseWord('', 2)}`} subtitle={school.code ? `School code ${school.code}` : undefined}
+      icon={GraduationCap} size="xl" fixedHeight onClose={onClose}
+      footer={<button type="button" onClick={onClose} className="btn-tactile min-h-11 bg-gold px-5 text-xs font-black uppercase tracking-wider text-on-gold cursor-pointer">Done</button>}>
+      <div className="grid gap-5 font-sans text-xs lg:grid-cols-[16rem_minmax(0,1fr)]">
+        {/* Step 1: the level */}
+        <section aria-labelledby="levels-title" className="space-y-2">
+          <h4 id="levels-title" className="m-0 flex items-center gap-2 text-[11px] font-black uppercase tracking-wider text-ink">
+            <span className={step}>1</span> Choose a level
+          </h4>
+          <p className="m-0 text-[11px] text-neutral-600">The groups of students at this school, e.g. College or Senior High School.</p>
+          <div role="tablist" aria-label="Levels" className="flex flex-col gap-1.5">
+            {schoolLevels.map((level) => {
+              const count = countFor(level.id);
+              const selected = activeLevel?.id === level.id;
+              return (
+                <button key={level.id} type="button" role="tab" aria-selected={selected}
+                  onClick={() => { setActive({ id: level.id, name: level.name }); setPicking(false); }}
+                  className={`btn-tactile flex min-h-11 items-center justify-between gap-2 border-2 px-3 text-left cursor-pointer ${selected ? 'border-gold bg-gold-wash' : 'border-line bg-canvas hover:border-gold'}`}>
+                  <span className="font-black uppercase text-ink">{level.name}</span>
+                  <span className={`font-mono text-[10px] ${count ? 'text-gold-soft' : 'font-bold text-red-700'}`}>
+                    {count ? `${count} ${courseWord(level.name, count)}` : `no ${courseWord(level.name)}`}
+                  </span>
+                </button>
+              );
+            })}
+            {isNewLevel && (
+              <button type="button" role="tab" aria-selected="true"
+                className="flex min-h-11 items-center justify-between gap-2 border-2 border-dashed border-gold bg-gold-wash px-3 text-left">
+                <span className="font-black uppercase text-ink">{activeName}</span>
+                <span className="font-mono text-[10px] font-bold text-amber-800">new · not saved yet</span>
+              </button>
+            )}
+          </div>
+          {!picking ? (
+            <button type="button" onClick={() => setPicking(true)}
+              className="btn-tactile inline-flex min-h-10 w-full items-center justify-center gap-1.5 border border-dashed border-gold px-3 text-[11px] font-black uppercase text-gold-soft cursor-pointer">
+              <Plus className="size-4" aria-hidden="true" /> Add a level
+            </button>
+          ) : (
+            <div className="space-y-2 border border-gold bg-canvas p-2.5">
+              <p className="m-0 flex items-center justify-between text-[11px] font-black uppercase">
+                Which level?
+                {schoolLevels.length > 0 && (
+                  <button type="button" onClick={() => setPicking(false)} aria-label="Close" className="cursor-pointer text-neutral-500"><X className="size-4" /></button>
+                )}
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {suggestions.map((suggestion) => (
+                  <button key={suggestion} type="button" onClick={() => chooseNewLevel(suggestion)}
+                    className="btn-tactile min-h-9 border border-line bg-panel px-2.5 text-[11px] font-bold cursor-pointer hover:border-gold">
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+              <form className="flex gap-1.5" onSubmit={(event) => { event.preventDefault(); chooseNewLevel(otherName); }}>
+                <input value={otherName} onChange={(event) => setOtherName(event.target.value)} maxLength={60}
+                  placeholder="Another level, e.g. Masteral" aria-label="Name of another level"
+                  className="min-h-9 min-w-0 flex-1 border border-neutral-400 bg-panel px-2 text-xs" />
+                <button type="submit" disabled={!otherName.trim()} className="btn-tactile min-h-9 bg-obsidian px-3 text-[10px] font-black uppercase text-gold cursor-pointer disabled:opacity-40">Use</button>
+              </form>
+            </div>
+          )}
+          <p className="m-0 text-[10px] leading-snug text-neutral-500">
+            A level shows at the kiosk once it has at least one {courseWord('')}. To take only College or only Senior High at the kiosk,
+            use Client Types &amp; Sessions → School levels at the kiosk.
+          </p>
+        </section>
+
+        {/* Step 2: its courses */}
+        <section aria-labelledby="courses-title" className="min-w-0 space-y-4">
+          {!active ? (
+            <p className="m-0 border border-dashed border-line p-6 text-center text-neutral-600">Add this school’s first level on the left (e.g. College).</p>
+          ) : (<>
+            <div>
+              <h4 id="courses-title" className="m-0 flex items-center gap-2 text-[11px] font-black uppercase tracking-wider text-ink">
+                <span className={step}>2</span> {word} for {activeName}
+                <span className="font-mono text-[10px] text-gold-soft">{levelCourses.length}</span>
+              </h4>
+              {isNewLevel && (
+                <p className="m-0 mt-1.5 border border-amber-400 bg-amber-50 p-2 text-[11px] text-amber-900">
+                  <b>{activeName}</b> is saved as a level of this school when you add its first {courseWord(activeName, 1)} below.
+                </p>
+              )}
+            </div>
+            {levelCourses.length > 0 && (
+              <ul className="m-0 grid list-none gap-1.5 p-0 sm:grid-cols-2">
+                {levelCourses.map(({ assignment, course }) => (
+                  <li key={assignment.id} className="flex items-center justify-between gap-2 border border-line bg-canvas p-2">
+                    <span className="min-w-0 wrap-anywhere">
+                      {course.code && <b className="mr-1.5 font-mono text-gold-soft">{course.code}</b>}
+                      <span className="font-semibold text-ink">{course.name}</span>
+                    </span>
+                    <span className={recordActionGroup}>
+                      <RecordActionButton variant="edit" recordName={course.name}
+                        onClick={() => { setEditing(course); setEditName(course.name); setEditCode(course.code ?? ''); }} />
+                      <RecordActionButton variant="delete" recordName={`${course.name} from ${activeName}`}
+                        onClick={() => setRemoving({ course, assignmentId: assignment.id })} />
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <div className="space-y-2 border-2 border-line bg-canvas p-3">
+              <p className="m-0 flex items-center gap-2 text-[11px] font-black uppercase tracking-wider text-ink">
+                <span className={step}>3</span> Add {word}: tap + on the ones this school offers
+              </p>
+              <CourseQuickAdd
+                key={activeKey}
+                catalog={catalogForLevel(activeName)}
+                courses={courses}
+                availableIds={new Set(searchable.map((course) => course.id))}
+                addedIds={new Set(levelCourses.map(({ course }) => course.id))}
+                disabled={courseCatalogStatus !== 'ready'}
+                onAdd={quickAdd}
+              />
+            </div>
+
+            <form onSubmit={(event) => void addManually(event)} className="space-y-2 border border-dashed border-line p-3">
+              <p className="m-0 text-[11px] font-black uppercase tracking-wider text-ink">Not in the list? Type it</p>
+              <p className="m-0 text-[11px] text-neutral-600">
+                The full name and its short code, e.g. “Bachelor of Science in Hotel and Restaurant Management” and “BSHRM”.
+              </p>
+              <div className="relative grid gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+                <CourseAutocomplete field="name" value={name} courses={searchable} status={courseCatalogStatus}
+                  onChange={(value) => { setChosenId(undefined); setName(value); }}
+                  onSelect={(course) => { setName(course.name); setCode(course.code ?? ''); setChosenId(course.id); }} />
+                <CourseAutocomplete field="code" value={code} courses={searchable} status={courseCatalogStatus}
+                  onChange={(value) => { setChosenId(undefined); setCode(value); }}
+                  onSelect={(course) => { setName(course.name); setCode(course.code ?? ''); setChosenId(course.id); }} />
+              </div>
+              <button type="submit" disabled={adding || !name.trim()}
+                className="btn-tactile inline-flex min-h-10 items-center gap-1.5 bg-obsidian px-4 text-[11px] font-black uppercase text-gold cursor-pointer disabled:opacity-40">
+                <Plus className="size-4" aria-hidden="true" /> {adding ? 'Adding…' : `Add to ${activeName}`}
+              </button>
+            </form>
+          </>)}
+        </section>
+      </div>
+
+      {editing && (
+        <Modal title={`Edit ${courseWord(activeName, 1)}`} subtitle={editing.name} icon={BookOpen} size="md" onClose={() => setEditing(null)}
+          footer={<>
+            <button type="button" onClick={() => setEditing(null)} className="btn-tactile min-h-10 border border-line px-4 text-xs font-black uppercase cursor-pointer">Cancel</button>
+            <button type="button" onClick={() => void saveEdit()} disabled={!editName.trim()} className="btn-tactile min-h-10 bg-gold px-4 text-xs font-black uppercase text-on-gold cursor-pointer disabled:opacity-40">Save</button>
+          </>}>
+          <div className="space-y-3 font-sans text-xs">
+            <p className="m-0 text-[11px] text-neutral-600">This changes the name everywhere it is used, at every school.</p>
+            <label className="block text-[11px] font-black uppercase">Full name<span className="text-red-600"> *</span>
+              <input value={editName} onChange={(event) => setEditName(event.target.value)} className="mt-1 block min-h-10 w-full border border-neutral-400 bg-panel px-2 text-sm normal-case" />
+            </label>
+            <label className="block text-[11px] font-black uppercase">Short code (acronym)
+              <input value={editCode} onChange={(event) => setEditCode(event.target.value)} className="mt-1 block min-h-10 w-full border border-neutral-400 bg-panel px-2 font-mono text-sm uppercase" />
+            </label>
+          </div>
+        </Modal>
+      )}
+      <ConfirmModal
+        isOpen={removing !== null}
+        title={`Remove ${removing?.course.code || removing?.course.name || ''}`}
+        message={`Remove "${removing?.course.name}" from ${activeName} at ${school.name}? Students of ${school.code || school.name} can no longer pick it. Job orders that already have it keep it.`}
+        confirmText="Remove"
+        isDestructive
+        onConfirm={async () => {
+          if (!removing) return;
+          try {
+            await onRemoveCourse(removing.assignmentId);
+            toast.success(`${removing.course.code || removing.course.name} removed from ${activeName}.`);
+          } catch (err: unknown) {
+            toast.error(err instanceof Error ? err.message : 'Could not remove it.');
+          }
+        }}
+        onClose={() => setRemoving(null)}
+      />
+    </Modal>
+  );
+};

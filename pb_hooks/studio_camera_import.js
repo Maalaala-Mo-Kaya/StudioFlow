@@ -31,7 +31,7 @@ const maxFilesPerScan = 300;
 const sessionFields = [
   "active_registration", "session_started", "session_imported", "session_skip",
   "waiting_count", "last_scan", "last_import", "last_error", "scan_lock",
-  "session_task", "session_photographer", "session_finishing", "shot_type",
+  "session_task", "session_photographer", "session_finishing", "shot_type", "link_log", "shot_type_log",
 ];
 const taskPrefix = (task, photographer) => "sf-" + task + "-" + photographer + "-";
 // Lets the integration test exercise the cross-drive copy path on one drive.
@@ -120,20 +120,6 @@ function exists(path) {
   try { $os.stat(path); return true; } catch (_) { return false; }
 }
 
-// A destination name that is free in the job folder and both selection folders.
-function freeName(student, folder, sub, name) {
-  const ext = $filepath.ext(name);
-  const stem = name.slice(0, name.length - ext.length);
-  const groups = sub ? [sub] : ["", ...Object.values(storage.photoDirectories(student, folder))];
-  for (let n = 1; n < 10000; n++) {
-    const candidate = n === 1 ? name : stem + "_" + n + ext;
-    if (groups.every((group) => !storage.statEntry(student, group ? group + "/" + candidate : candidate))) {
-      return sub ? sub + "/" + candidate : candidate;
-    }
-  }
-  throw new Error("No free file name for " + name);
-}
-
 function copyInto(source, student, rel) {
   const partial = rel + ".studioflow-partial";
   if (storage.statEntry(student, partial)) student.remove(partial);
@@ -160,49 +146,63 @@ function copyInto(source, student, rel) {
   student.rename(partial, rel);
 }
 
-// Moves one claimed (staged) file into the client's folder. `source` ({ station, photographer })
-// is recorded for photos (shot_origins), so each photographer reviews only their own shots.
+// Moves one claimed (staged) file into the client's folder, under a name no other shot of the client
+// has (studio_shot_files.js). `source` ({ station, photographer }) is recorded in shot_origins, so
+// each photographer reviews only their own shots. Returns { rel, duplicate }: `duplicate` when the
+// same file was already filed for the client (the staged copy is then removed).
 function deliver(app, staged, registration, source) {
-  const rel = place(app, staged, registration);
-  if (!/^RAW\//.test(rel) && source) {
-    require(__hooks + "/studio_shot_types.js").recordOrigin(app, registration.id, rel, source.station, source.photographer);
+  const files = require(__hooks + "/studio_shot_files.js");
+  const name = $filepath.base(staged);
+  const kind = storage.formats[$filepath.ext(name).toLowerCase()] ? "photo" : "raw";
+  const folder = storage.photoFolder(app, registration);
+  let student = storage.openStudent(folder, true);
+  if (!student) throw new Error("The client folder could not be opened.");
+  // The selection folders are made once (provision lists the client's whole folder: not per shot).
+  if (!storage.statEntry(student, "Unselected") || !storage.statEntry(student, folder.split("/").pop())) {
+    student.close();
+    storage.provision(folder);
+    student = storage.openStudent(folder, true);
+    if (!student) throw new Error("The client folder could not be opened.");
   }
-  return rel;
+  try {
+    if (kind === "raw") student.mkdirAll("RAW", 0o750);
+    const size = $os.stat(staged).size();
+    const plan = files.reserve(app, registration.id, student, folder, {
+      name, kind, fingerprint: files.fingerprint(staged), size,
+      camera: source?.station || "", photographer: source?.photographer || "",
+      keepName: /^sf-(?:primary|[a-z0-9]{12})-[a-z0-9]{15}-[a-z0-9]{20}-/.test(name),
+    });
+    if (plan.duplicate) {
+      $os.remove(staged);
+      return { rel: plan.rel, duplicate: true };
+    }
+    place(student, folder, staged, plan.rel);
+    return { rel: plan.rel, duplicate: false };
+  } finally { student.close(); }
 }
 
-function place(app, staged, registration) {
-  const name = $filepath.base(staged);
-  const sub = storage.formats[$filepath.ext(name).toLowerCase()] ? "" : "RAW";
-  const folder = storage.photoFolder(app, registration);
-  storage.provision(folder);
-  const student = storage.openStudent(folder, true);
-  if (!student) throw new Error("The client folder could not be opened.");
-  try {
-    if (sub) student.mkdirAll(sub, 0o750);
-    const attributed = /^sf-(?:primary|[a-z0-9]{12})-[a-z0-9]{15}-[a-z0-9]{20}-/.test(name);
-    const rel = attributed ? (sub ? sub + "/" + name : name) : freeName(student, folder, sub, name);
-    if (attributed && storage.statEntry(student, rel)) {
-      // Publishing is atomic. A retry after publishing but before deleting the staged
-      // copy uses the same import identity and must not make another gallery image.
-      if (student.stat(rel).size() !== $os.stat(staged).size()) throw new Error("The imported photo conflicts with its staged copy.");
-      $os.remove(staged);
-      return rel;
+// Moves the staged file to `rel` (free: reserved by studio_shot_files.js), never overwriting.
+function place(student, folder, staged, rel) {
+  if (storage.statEntry(student, rel)) {
+    // Publishing is atomic. A retry after publishing but before deleting the staged
+    // copy must not make another gallery image.
+    if (student.stat(rel).size() !== $os.stat(staged).size()) throw new Error("The imported photo conflicts with its staged copy.");
+    $os.remove(staged);
+    return;
+  }
+  let moved = false;
+  if (!forceCopy()) {
+    try {
+      $os.rename(staged, $filepath.join(storage.displayPath(folder), ...rel.split("/")));
+      moved = true;
+    } catch (_) {
+      // Different drive (or network share): fall back to copy + verify + delete.
     }
-    let moved = false;
-    if (!forceCopy()) {
-      try {
-        $os.rename(staged, $filepath.join(storage.displayPath(folder), ...rel.split("/")));
-        moved = true;
-      } catch (_) {
-        // Different drive (or network share): fall back to copy + verify + delete.
-      }
-    }
-    if (!moved) {
-      copyInto(staged, student, rel);
-      $os.remove(staged);
-    }
-    return rel;
-  } finally { student.close(); }
+  }
+  if (!moved) {
+    copyInto(staged, student, rel);
+    $os.remove(staged);
+  }
 }
 
 // Claims a file from the watch folder and delivers it. Returns "imported",
@@ -238,8 +238,7 @@ function importFile(app, watch, file, registration, prefix, shotType, source) {
   try { $os.rename(file.abs, staged); } catch (_) {
     return "busy";
   }
-  deliver(app, staged, registration, source);
-  return "imported";
+  return deliver(app, staged, registration, source).duplicate ? "duplicate" : "imported";
 }
 
 // Finishes imports that were claimed but not delivered. Returns counts per job id.
@@ -268,8 +267,9 @@ function resumeStaged(app, watch, activeId, errors, source) {
     for (const entry of entries) {
       if (!entry.type().isRegular() || entry.name().endsWith(".studioflow-partial")) continue;
       try {
-        deliver(app, $filepath.join(dir, entry.name()), registration, source);
-        counts[registration.id] = (counts[registration.id] || 0) + 1;
+        if (!deliver(app, $filepath.join(dir, entry.name()), registration, source).duplicate) {
+          counts[registration.id] = (counts[registration.id] || 0) + 1;
+        }
       } catch (error) {
         fail(entry.name() + ": " + text(error));
       }
@@ -338,6 +338,7 @@ function scan(app, id, flush = false, ready = null) {
           try {
             const result = importFile(app, watch, file, registration, prefix, station.getString("shot_type"), source);
             if (result === "imported") imported++;
+            else if (result === "duplicate") { /* the same file was filed for this client before */ }
             else if (result === "busy") backlog = true;
             else if (taskId) errors.push(file.name + ": The camera file is not a readable photo.");
           } catch (error) {
@@ -378,6 +379,8 @@ function scan(app, id, flush = false, ready = null) {
       reg: registrationId, count: imported, unlink: unlink ? 1 : 0, lock: started,
     }).execute();
   }
+  // The client changed (an unlink here, a finished session) or a change was missed: record it.
+  logLink(app, id);
   if (imported || unlink || resolved) require(__hooks + "/studio_station_events.js").notify(app);
   return true;
 }
@@ -479,6 +482,9 @@ function status(app, station) {
     lastImport: station.getString("last_import"),
     lastError: station.getString("last_error"),
     sender: folderOk ? sender(watch) : null,
+    // Late shots of clients who can't take photos any more, kept on the server (never filed elsewhere).
+    parked: folderOk ? parkedCount(watch) : 0,
+    parkedFolder: $filepath.join(watch, parkedName),
   };
 }
 
@@ -511,6 +517,7 @@ function startSession(app, id, registrationId, photographerId) {
         time: now(), skip: JSON.stringify(skip), waiting: skip.length }).execute();
     if (!linked.rowsAffected()) throw new ApiError(409, "The camera is busy. Check its active session and try again.");
   });
+  logLink(app, id);
   // Switching straight from one client to the next: the previous client was shot here.
   const previous = before.getString("active_registration");
   if (previous && previous !== registration.id && station.getString("active_registration") === previous) {
@@ -528,6 +535,7 @@ function endSession(app, id, registrationId) {
   const flushed = findStation(app, id);
   const ended = app.db().newQuery(`UPDATE camera_stations SET active_registration = '', session_photographer = '', session_skip = '[]'
       WHERE id = {:id} AND active_registration = {:reg} AND session_task = ''`).bind({ id, reg: active }).execute();
+  logLink(app, id);
   // Recorded after unlinking: saving the client runs the "client finished" hook, which must not
   // find this camera still linked.
   if (ended.rowsAffected() === 1 && flushed.getString("active_registration") === active) {
@@ -595,6 +603,7 @@ function linkTask(tx, id, record, task, account) {
     WHERE id = {:id} AND scan_lock = 0`)
     .bind({ id, reg: record.id, task: task.id, user: account.id, time: now(), skip: JSON.stringify(skip), waiting: skip.length }).execute();
   if (!result.rowsAffected()) throw new ApiError(409, "The camera is scanning. Try selecting the session again.");
+  logLink(tx, id);
 }
 
 function finishTask(app, station, prefix) {
@@ -628,6 +637,7 @@ function finishTask(app, station, prefix) {
     }
     tx.db().newQuery(`UPDATE camera_stations SET active_registration = '', session_task = '', session_photographer = '',
       session_finishing = 0, session_skip = '[]' WHERE id = {:id}`).bind({ id: station.id }).execute();
+    logLink(tx, station.id);
     return true;
   });
 }
@@ -668,14 +678,375 @@ function createFolder(parent, name) {
   return browse(path);
 }
 
+// --- When each shot was taken: the camera's client and shot type at that moment -------------------
+//
+// link_log and shot_type_log (server-owned, hidden) keep each change with its time on this PC. A
+// sender that says how long ago a shot was taken (X-Shot-Time and X-Sender-Now, both on the laptop's
+// clock, so the laptop's clock being off doesn't matter) gets it filed to the client that was linked
+// then, with the type that was on then, however late the shot arrives.
+const logKeepMs = 12 * 3600 * 1000;
+const logMax = 300;
+/** A shot taken this long before a client was linked (while no client was) is that client's. */
+const linkGraceMs = 5000;
+
+function readLog(station, field) {
+  const value = workflow.json(station, field);
+  return Array.isArray(value) ? value.filter((entry) => entry && Number.isFinite(entry.at)) : [];
+}
+
+// Old entries go, but the last one before the cutoff stays: it says what was on at the cutoff.
+function prune(log, now) {
+  let first = 0;
+  while (first + 1 < log.length && log[first + 1].at < now - logKeepMs) first++;
+  return log.slice(Math.max(first, log.length - logMax));
+}
+
+// The entry of `log` in force at `time` (log oldest first), or null before the first one.
+function entryAt(log, time) {
+  let found = -1;
+  for (let i = 0; i < log.length && log[i].at <= time; i++) found = i;
+  return { entry: found >= 0 ? log[found] : null, next: log[found + 1] || null };
+}
+
+function currentLink(station) {
+  const reg = station.getBool("enabled") ? station.getString("active_registration") : "";
+  return reg ? {
+    reg, started: station.getString("session_started"), task: station.getString("session_task"),
+    photographer: station.getString("session_photographer"),
+  } : { reg: "", started: "", task: "", photographer: "" };
+}
+
+// Adds the camera's current client to link_log when it changed. Called after every change of the
+// link (start, end, a photography session, an unlink by a scan) and by each scan, as a safety net.
+function logged(station) {
+  const log = readLog(station, "link_log");
+  const link = currentLink(station);
+  const last = log[log.length - 1];
+  const same = last ? last.reg === link.reg && last.started === link.started && last.task === link.task : !link.reg;
+  return { log, link, last, same };
+}
+
+function logLink(app, id) {
+  try {
+    // Most calls (each scan) change nothing: look first, without a write lock.
+    if (logged(app.findRecordById("camera_stations", id)).same) return;
+    app.runInTransaction((tx) => {
+      tx.db().newQuery("UPDATE camera_stations SET id = id WHERE id = {:id}").bind({ id }).execute();
+      const { log, link, last, same } = logged(tx.findRecordById("camera_stations", id));
+      if (same) return;
+      const now = Date.now();
+      // The first entry: a link already on before this was recorded counts from its start.
+      const since = !last && link.reg ? parseTime(link.started) : null;
+      log.push({ at: since !== null && since < now ? since : now, ...link });
+      tx.db().newQuery("UPDATE camera_stations SET link_log = {:log} WHERE id = {:id}")
+        .bind({ id, log: JSON.stringify(prune(log, now)) }).execute();
+    });
+  } catch (error) {
+    app.logger().warn("Camera import: could not record the camera's client change", "station", id, "error", text(error));
+  }
+}
+
+function parseTime(value) {
+  const ms = Date.parse(String(value || "").replace(" ", "T"));
+  return Number.isFinite(ms) ? ms : null;
+}
+
+// The link the camera had at `time` (ms on this PC), or null when no client was linked then.
+function clientAt(station, time) {
+  const log = readLog(station, "link_log");
+  if (!log.length) {
+    // Nothing recorded yet: the current link, from its start.
+    const link = currentLink(station);
+    const since = parseTime(link.started);
+    return link.reg && since !== null && time >= since - linkGraceMs ? link : null;
+  }
+  let { entry, next } = entryAt(log, time);
+  if (!entry && log[0].reg) {
+    // Before the first record: the first link, when it had already started then.
+    const since = parseTime(log[0].started);
+    if (since !== null && time >= since - linkGraceMs) entry = log[0];
+  }
+  if ((!entry || !entry.reg) && next?.reg && next.at - time <= linkGraceMs) entry = next;
+  return entry?.reg ? entry : null;
+}
+
+// The camera's shot type at `time`.
+function typeAt(station, time) {
+  const log = readLog(station, "shot_type_log");
+  if (!log.length) return station.getString("shot_type");
+  const { entry } = entryAt(log, time);
+  return entry ? String(entry.code || "") : String(log[0].code || "");
+}
+
 // The shot type the camera's next shots get ("" = none). Any photographer or admin on the floor.
 function setShotType(app, id, code) {
   findStation(app, id);
   const value = require(__hooks + "/studio_shot_types.js").checkCode(app, code);
-  app.db().newQuery("UPDATE camera_stations SET shot_type = {:code} WHERE id = {:id}").bind({ id, code: value }).execute();
+  app.runInTransaction((tx) => {
+    tx.db().newQuery("UPDATE camera_stations SET id = id WHERE id = {:id}").bind({ id }).execute();
+    const station = tx.findRecordById("camera_stations", id);
+    const log = readLog(station, "shot_type_log");
+    const now = Date.now();
+    // What was on before the first recorded change.
+    if (!log.length) log.push({ at: 0, code: station.getString("shot_type") });
+    if (log[log.length - 1].code !== value) log.push({ at: now, code: value });
+    tx.db().newQuery("UPDATE camera_stations SET shot_type = {:code}, shot_type_log = {:log} WHERE id = {:id}")
+      .bind({ id, code: value, log: JSON.stringify(prune(log, now)) }).execute();
+  });
+}
+
+// Runs `work` holding the camera's scan lock (so a scan never claims the same file), waiting a
+// little for a running scan. Returns { done: false } when the lock stayed busy.
+function withScanLock(app, id, work, attempts = 50) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const lock = Date.now();
+    const taken = app.db().newQuery(
+      "UPDATE camera_stations SET scan_lock = {:now} WHERE id = {:id} AND (scan_lock IS NULL OR scan_lock < {:stale})",
+    ).bind({ now: lock, id, stale: lock - lockMs }).execute();
+    if (taken.rowsAffected() === 1) {
+      try { return { done: true, value: work() }; } finally {
+        app.db().newQuery("UPDATE camera_stations SET scan_lock = 0 WHERE id = {:id} AND scan_lock = {:lock}").bind({ id, lock }).execute();
+      }
+    }
+    sleep(40);
+  }
+  return { done: false };
+}
+
+const parkedName = ".studioflow-parked";
+
+// Shots of a client who can't take photos any more (left the floor, Chooser started): kept on the
+// server in <watch>/.studioflow-parked/<job id>/ for the admin, never filed into another client.
+function park(watch, partial, regId, name) {
+  const dir = $filepath.join(watch, parkedName, regId || "unknown");
+  $os.mkdirAll(dir, 0o750);
+  const ext = $filepath.ext(name);
+  const stem = name.slice(0, name.length - ext.length);
+  let target = $filepath.join(dir, name);
+  for (let n = 2; exists(target); n++) target = $filepath.join(dir, stem + "_" + n + ext);
+  $os.rename(partial, target);
+  return $filepath.base(target);
+}
+
+function parkedCount(watch) {
+  let count = 0;
+  try {
+    for (const job of $os.readDir($filepath.join(watch, parkedName))) {
+      if (!job.isDir()) continue;
+      try { count += $os.readDir($filepath.join(watch, parkedName, job.name())).filter((entry) => entry.type().isRegular()).length; } catch (_) { /* gone */ }
+    }
+  } catch (_) { /* none */ }
+  return count;
+}
+
+/**
+ * Files an uploaded shot (written whole at `partial`, a dot name in the watch folder) to the client
+ * the camera was linked to when it was taken (`shotTime`, ms on this PC), or to `options.forClient`
+ * (the camera's current client: the photographer chose to send shots taken before the link).
+ * Returns { status: "saved" | "already" | "unassigned", name, parked? }; for "unassigned" (no client
+ * was linked when it was taken) `partial` is left for the caller. `options.whenUnassigned`:
+ * "refuse" (Auto-send keeps the shot on the laptop) or "wait" (left for the caller to publish as a
+ * waiting file of the camera).
+ */
+function fileUpload(app, id, partial, name, shotTime, options) {
+  const types = require(__hooks + "/studio_shot_types.js");
+  const station = findStation(app, id);
+  const watch = station.getString("watch_folder");
+  const photo = !!storage.formats[$filepath.ext(name).toLowerCase()];
+  let link;
+  if (options.forClient) {
+    link = currentLink(station);
+    if (link.reg !== options.forClient) {
+      throw new ApiError(409, "This camera's client changed before the shot was sent. It waits on the laptop.");
+    }
+  } else {
+    link = shotTime === null ? null : clientAt(station, shotTime);
+  }
+  // The type it was taken with (a photo that doesn't carry one already). RAW files are never tagged.
+  const at = shotTime === null ? Date.now() : shotTime;
+  const fileName = photo ? (types.tagOf(name) ? name : types.tagged(name, typeAt(station, at))) : types.untagged(name);
+  if (!link) return { status: "unassigned", name: fileName };
+
+  let registration = null;
+  try { registration = app.findRecordById("registrations", link.reg); } catch (_) { /* removed */ }
+  const current = currentLink(station);
+  const isCurrent = current.reg === link.reg && current.started === link.started;
+  const block = !registration ? "removed"
+    : isCurrent ? "" : require(__hooks + "/studio_shoot_review.js").uploadBlock(registration);
+  if (block) {
+    const saved = park(watch, partial, link.reg, fileName);
+    app.logger().warn("Camera import: a late shot was kept on the server", "station", id, "registration", link.reg, "file", saved, "reason", block);
+    return { status: "saved", name: saved, parked: true };
+  }
+
+  // Staged under the job like a scan's claim: a scan that finds it later still files it to this client.
+  const stageDir = $filepath.join(watch, stagingName, registration.id);
+  $os.mkdirAll(stageDir, 0o750);
+  const prefix = link.task ? taskPrefix(link.task, link.photographer) : "";
+  const plain = types.untagged(fileName);
+  const ext = $filepath.ext(plain);
+  const stem = plain.slice(0, plain.length - ext.length);
+  const safeStem = stem.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 75) || "photo";
+  const stagedName = types.tagged(prefix ? prefix + $security.randomStringWithAlphabet(20, "abcdefghijklmnopqrstuvwxyz0123456789") + "-" + safeStem + ext : plain, photo ? types.tagOf(fileName) : "");
+  let staged = $filepath.join(stageDir, stagedName);
+  const stagedExt = $filepath.ext(stagedName);
+  const stagedStem = stagedName.slice(0, stagedName.length - stagedExt.length);
+  for (let n = 2; exists(staged); n++) staged = $filepath.join(stageDir, stagedStem + "_" + n + stagedExt);
+  $os.rename(partial, staged);
+  if (photo) {
+    let valid = false;
+    try {
+      const dir = $os.openRoot(stageDir);
+      try { valid = !!storage.photoMime(dir, $filepath.base(staged), dir.stat($filepath.base(staged))); } finally { dir.close(); }
+    } catch (_) { /* below */ }
+    if (!valid) {
+      try { $os.remove(staged); } catch (_) { /* gone */ }
+      throw new BadRequestError(name + " is not a readable photo.");
+    }
+  }
+  const source = { station: id, photographer: link.photographer || options.uploader || "" };
+  const filed = withScanLock(app, id, () => deliver(app, staged, registration, source));
+  if (!filed.done) {
+    // A long scan holds the camera: that scan (or the next) files it from the staging folder.
+    return { status: "saved", name: $filepath.base(staged) };
+  }
+  const result = filed.value;
+  if (!result.duplicate && isCurrent) {
+    const time = now();
+    app.db().newQuery(`UPDATE camera_stations SET session_imported = COALESCE(session_imported, 0) + 1, last_import = {:time},
+        session_finishing = CASE WHEN session_finishing > 0 THEN {:ms} ELSE session_finishing END
+      WHERE id = {:id} AND active_registration = {:reg} AND session_started = {:started}`)
+      .bind({ id, time, ms: Date.now(), reg: link.reg, started: link.started }).execute();
+  }
+  require(__hooks + "/studio_station_events.js").notify(app);
+  return { status: result.duplicate ? "already" : "saved", name: result.rel.split("/").pop() };
+}
+
+// --- Late shots kept on the server (admin) ---------------------------------------------------------
+//
+// A shot whose client could no longer take photos (closed order, Chooser or production started) is
+// kept in <watch>/.studioflow-parked/<job id>/. The admin lists them and either adds one to that
+// client after all, or sets it aside (moved to <watch>/.studioflow-set-aside/<job id>/: never deleted).
+const setAsideName = ".studioflow-set-aside";
+
+function clientLabel(registration) {
+  if (!registration) return null;
+  const name = [registration.getString("given_name"), registration.getString("family_name")].filter(Boolean).join(" ");
+  return { id: registration.id, name, jobOrderNo: registration.getString("job_order_no"), status: registration.getString("status") };
+}
+
+// Why a kept shot can't be added to its client now ("" = it can). The admin may add a shot after the
+// Chooser or production started (their decision); a closed order or a selection being saved can't.
+function addBlock(registration) {
+  if (!registration) return "The job order was removed.";
+  if (["cancelled", "released"].includes(registration.getString("status"))) return "This job order is closed (" + registration.getString("status") + ").";
+  if (workflow.json(registration, "photo_pending")) return "The client's photos are being updated. Try again in a moment.";
+  return "";
+}
+
+function listParked(app) {
+  const shots = [];
+  for (const station of app.findRecordsByFilter("camera_stations", "", "name", 0, 0)) {
+    const root = $filepath.join(station.getString("watch_folder"), parkedName);
+    let jobs = [];
+    try { jobs = $os.readDir(root); } catch (_) { continue; }
+    for (const job of jobs) {
+      if (!job.isDir()) continue;
+      let registration = null;
+      try { registration = app.findRecordById("registrations", job.name()); } catch (_) { /* removed */ }
+      let files = [];
+      try { files = $os.readDir($filepath.join(root, job.name())); } catch (_) { continue; }
+      for (const file of files) {
+        if (!file.type().isRegular() || /^[.~$]/.test(file.name())) continue;
+        const info = file.info();
+        shots.push({
+          station: station.id, stationName: station.getString("name"), registration: job.name(), client: clientLabel(registration),
+          name: file.name(), size: info.size(), modified: new Date(info.modTime().unixMilli()).toISOString(),
+          block: addBlock(registration),
+        });
+      }
+    }
+  }
+  return shots.sort((a, b) => a.modified < b.modified ? 1 : -1);
+}
+
+function freeIn(dir, name) {
+  const ext = $filepath.ext(name);
+  const stem = name.slice(0, name.length - ext.length);
+  let target = $filepath.join(dir, name);
+  for (let n = 2; exists(target); n++) target = $filepath.join(dir, stem + "_" + n + ext);
+  return target;
+}
+
+/** Adds a kept late shot to its client after all ("add"), or sets it aside ("set-aside"). Admin only. */
+function resolveParked(app, stationId, registrationId, name, action) {
+  if (!/^[a-z0-9]{15}$/.test(String(registrationId || "")) || !storage.usableName(String(name || "")) || /[\\/]/.test(name) || /^[.~$]/.test(name)) {
+    throw new BadRequestError("Choose a kept shot.");
+  }
+  const station = findStation(app, stationId);
+  const watch = station.getString("watch_folder");
+  const source = $filepath.join(watch, parkedName, registrationId, name);
+  try { if (!$os.stat(source).mode().isRegular()) throw new Error("not a file"); } catch (_) {
+    throw new NotFoundError("This shot is no longer kept on the server. Reload the list.");
+  }
+  let result;
+  if (action === "set-aside") {
+    const dir = $filepath.join(watch, setAsideName, registrationId);
+    $os.mkdirAll(dir, 0o750);
+    const target = freeIn(dir, name);
+    $os.rename(source, target);
+    result = { status: "set-aside", name: $filepath.base(target), folder: dir };
+  } else if (action === "add") {
+    let registration = null;
+    try { registration = app.findRecordById("registrations", registrationId); } catch (_) { /* removed */ }
+    const block = addBlock(registration);
+    if (block) throw new ApiError(409, block);
+    if (storage.formats[$filepath.ext(name).toLowerCase()]) {
+      let valid = false;
+      try {
+        const dir = $os.openRoot($filepath.dir(source));
+        try { valid = !!storage.photoMime(dir, name, dir.stat(name)); } finally { dir.close(); }
+      } catch (_) { /* below */ }
+      if (!valid) throw new BadRequestError(name + " is not a readable photo.");
+    }
+    const stageDir = $filepath.join(watch, stagingName, registrationId);
+    $os.mkdirAll(stageDir, 0o750);
+    const staged = freeIn(stageDir, name);
+    $os.rename(source, staged);
+    // Who took it isn't known any more: any photographer may review it.
+    const filed = withScanLock(app, stationId, () => deliver(app, staged, registration, { station: stationId, photographer: "" }));
+    result = filed.done
+      ? { status: filed.value.duplicate ? "already" : "added", name: filed.value.rel.split("/").pop() }
+      : { status: "added", name: $filepath.base(staged) };
+    app.logger().info("Camera import: a kept late shot was added to its client", "registration", registrationId, "file", result.name);
+  } else {
+    throw new BadRequestError("Unknown action.");
+  }
+  try { $os.remove($filepath.join(watch, parkedName, registrationId)); } catch (_) { /* not empty yet */ }
+  require(__hooks + "/studio_station_events.js").notify(app);
+  return result;
+}
+
+// Publishes an uploaded shot no client was linked for as a waiting file of the camera (shown with
+// "Send them to …"), never filed on its own into the client linked now.
+function addWaiting(app, id, work) {
+  return withScanLock(app, id, () => {
+    const saved = work();
+    const station = findStation(app, id);
+    if (station.getString("active_registration")) {
+      const file = candidates(station).find((entry) => entry.path.toLowerCase() === saved.toLowerCase());
+      if (file) {
+        const skip = workflow.json(station, "session_skip") || [];
+        skip.push(file.key);
+        app.db().newQuery("UPDATE camera_stations SET session_skip = {:skip}, waiting_count = waiting_count + 1 WHERE id = {:id}")
+          .bind({ id, skip: JSON.stringify(skip) }).execute();
+      }
+    }
+    return saved;
+  });
 }
 
 module.exports = {
-  setShotType, browse, claimWaiting, createFolder, endSession, findStation, rawFormats, recordVisit, scan, scanAll, sessionFields,
-  startSession, status, validateWatchFolder, linkTask,
+  setShotType, addWaiting, browse, claimWaiting, clientAt, createFolder, endSession, fileUpload, findStation, listParked, logLink, parkedCount,
+  rawFormats, recordVisit, resolveParked, scan, scanAll, sessionFields, startSession, status, typeAt, validateWatchFolder, linkTask,
 };

@@ -156,23 +156,9 @@ function clean(e, before) {
   e.record.set("code", code);
 }
 
-// shot_origins: where a kept photo came from (a camera id, or "card"), recorded once when it is filed.
+// shot_origins: where each filed file came from (a camera id, or "card"), recorded when it is filed
+// (studio_shot_files.js reserve, which also gives every shot of a client a name of its own).
 const originKey = (name) => untagged(String(name).split("/").pop()).toLowerCase();
-
-function recordOrigin(app, registrationId, name, camera, photographer) {
-  try {
-    const shot = originKey(name);
-    if (app.findRecordsByFilter("shot_origins", "registration = {:reg} && shot = {:shot}", "", 1, 0, { reg: registrationId, shot }).length) return;
-    const record = new Record(app.findCollectionByNameOrId("shot_origins"));
-    record.set("registration", registrationId);
-    record.set("shot", shot);
-    record.set("camera", camera || "");
-    record.set("photographer", photographer || "");
-    app.save(record);
-  } catch (error) {
-    app.logger().warn("Shot origin not recorded", "registration", registrationId, "file", String(name), "error", String(error));
-  }
-}
 
 /** { shot key: { camera, photographer } } for a client's photos. */
 function origins(app, registrationId) {
@@ -207,4 +193,4 @@ function checkOwner(origins, account, name) {
   }
 }
 
-module.exports = { checkCode, checkOwner, clean, originKey, origins, recordOrigin, codePattern, describe, forClient, listing, menu, packageCodes, saveMenu, tagOf, tagged, untagged };
+module.exports = { checkCode, checkOwner, clean, originKey, origins, codePattern, describe, forClient, listing, menu, packageCodes, saveMenu, tagOf, tagged, untagged };

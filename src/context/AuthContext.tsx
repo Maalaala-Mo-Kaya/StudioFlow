@@ -1,5 +1,13 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { getTokenPayload } from 'pocketbase';
 import { clearStudioAuth, pb } from '../db/pocketbase';
+
+/**
+ * A staff login lasts 5 days (PocketBase's token). A station left signed in (the Photo Floor laptop
+ * during a week-long pictorial) renews it once less than this is left, so it never runs out mid-shoot
+ * (Auto-send would stop sending until someone signed in again).
+ */
+const renewWhenLeftMs = 4 * 86_400_000;
 import type { StaffUser, StaffRole } from '../types';
 
 interface AuthContextValue {
@@ -73,6 +81,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!pb.authStore.isValid || !id) return;
       const token = pb.authStore.token;
       try {
+        const left = (Number(getTokenPayload(token).exp) || 0) * 1000 - Date.now();
+        if (left > 0 && left < renewWhenLeftMs) {
+          // A new token (and the account as it is now); the Auto-send worker gets it through onChange.
+          await pb.collection('users').authRefresh({ requestKey: null });
+          return;
+        }
         const current = await pb.collection('users').getOne(id);
         if (pb.authStore.token === token) pb.authStore.save(token, current);
       } catch (error) {

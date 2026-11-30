@@ -33,6 +33,9 @@ export interface CameraStatus {
   shotType: string;
   /** Files in the folder that are not being sent to the linked client. */
   waiting: number;
+  /** Late shots of clients who can't take photos any more (left the floor, Chooser started), kept on the server. */
+  parked?: number;
+  parkedFolder?: string;
   lastScan: string;
   lastImport: string;
   lastError: string;
