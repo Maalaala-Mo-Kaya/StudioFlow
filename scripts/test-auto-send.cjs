@@ -58,7 +58,7 @@ function fakeServer() {
 }
 
 async function setup(overrides = {}) {
-  const { createEngine, UploadError, LINK_GRACE_MS } = await loadEngine();
+  const { createEngine, UploadError, LINK_GRACE_MS, REJECT_RETRY_MS } = await loadEngine();
   const clock = { now: 1_000_000 };
   const folder = fakeFolder(clock);
   const server = fakeServer();
@@ -67,9 +67,10 @@ async function setup(overrides = {}) {
   const engine = createEngine({
     folder, upload: (...args) => server.upload(...args), deviceId: 'laptop-1',
     typeAt: overrides.typeAt ?? (() => type), linkedSince: () => linked, now: () => clock.now, settleMs: 2_000,
+    ...overrides.engine,
   });
   return {
-    engine, folder, server, clock, UploadError, LINK_GRACE_MS,
+    engine, folder, server, clock, UploadError, LINK_GRACE_MS, REJECT_RETRY_MS,
     link: (at) => { linked = at; },
     setType: (code) => { type = code; },
     tick: (ms = 1_500) => { clock.now += ms; },
@@ -311,4 +312,120 @@ test('the server camera folder is refused with its own message', async () => {
   assert.equal(state.phase, 'paused');
   assert.match(state.error, /^This is a StudioFlow camera folder/);
   assert.equal(server.calls.length, 0, 'Nothing is sent from it.');
+});
+
+// --- Sending never stops for good on an error ------------------------------------------------
+
+test('one shot that keeps failing does not hold up the shots behind it, and is tried again later', async () => {
+  const { engine, folder, server, tick, UploadError } = await setup();
+  folder.put('BAD.JPG', 1000, { age: 30_000 });
+  for (const name of ['B.JPG', 'C.JPG']) folder.put(name, 1000);
+  await engine.round();
+  tick();
+  server.fail = (name) => name.startsWith('BAD') ? new UploadError('Server error on this file.', 500) : null;
+  let state = await engine.round();
+  assert.equal(state.sent, 2, 'B and C go although the older BAD failed.');
+  assert.deepEqual(state.retrying, [{ name: 'BAD.JPG', reason: 'Server error on this file.', tries: 1 }]);
+  assert.equal(state.phase, 'sending');
+  const tries = server.calls.length;
+  tick(1_000);
+  await engine.round();
+  assert.equal(server.calls.length, tries, 'It waits a little before the next try.');
+  server.fail = null;
+  tick(5_000);
+  state = await engine.round();
+  assert.deepEqual([state.sent, state.retrying.length, folder.files.size], [3, 0, 0]);
+});
+
+test('two shots failing in one round is the server: the round stops, they go again next round without waiting', async () => {
+  const { engine, folder, server, tick, UploadError } = await setup();
+  for (const name of ['A.JPG', 'B.JPG', 'C.JPG']) folder.put(name, 1000);
+  await engine.round();
+  tick();
+  server.fail = () => new UploadError('The server is busy.', 503);
+  let state = await engine.round();
+  assert.equal(server.calls.length, 2, 'Stopped after the second failure, C not tried.');
+  assert.deepEqual([state.phase, state.error, state.waiting], ['paused', 'The server is busy.', 3]);
+  server.fail = null;
+  tick(1_000);
+  state = await engine.round();
+  assert.deepEqual([state.sent, folder.files.size], [3, 0], 'Tried again at once, not after a delay.');
+});
+
+test('the only shot left failing shows as not sending, with the reason', async () => {
+  const { engine, folder, server, tick, UploadError } = await setup();
+  folder.put('A.JPG', 1000);
+  await engine.round();
+  tick();
+  server.fail = () => new UploadError('This camera is turned off in Camera Import.', 409);
+  const state = await engine.round();
+  assert.deepEqual([state.phase, state.error], ['paused', 'This camera is turned off in Camera Import.']);
+});
+
+test('a refused shot is tried again after a few minutes (the refusal may have been a passing problem)', async () => {
+  const { engine, folder, server, tick, UploadError, REJECT_RETRY_MS } = await setup();
+  folder.put('A.JPG', 1000);
+  await engine.round();
+  tick();
+  server.fail = () => new UploadError('Only photo and RAW files can be sent.', 400);
+  let state = await engine.round();
+  assert.equal(state.rejected.length, 1);
+  server.fail = null;
+  tick(REJECT_RETRY_MS + 1);
+  state = await engine.round();
+  assert.deepEqual([state.sent, state.rejected.length, folder.files.size], [1, 0, 0]);
+});
+
+test('a folder call that never answers does not stop sending', async () => {
+  const { engine, folder, server, tick } = await setup({ engine: { limits: { list: 50, read: 50, remove: 50 } } });
+  folder.put('A.JPG', 1000);
+  folder.put('B.JPG', 1000);
+  await engine.round();
+  tick();
+  const read = folder.read;
+  folder.read = async (path) => path === 'A.JPG' ? new Promise(() => {}) : read(path);
+  let state = await engine.round();
+  assert.deepEqual([state.sent, state.waiting], [1, 1], 'B went; A waits.');
+  folder.read = read;
+  const list = folder.list;
+  folder.list = () => new Promise(() => {});
+  state = await engine.round();
+  assert.equal(state.phase, 'paused');
+  assert.match(state.error, /did not answer/);
+  folder.list = list;
+  tick();
+  state = await engine.round();
+  assert.deepEqual([state.sent, folder.files.size], [2, 0]);
+  const remove = folder.remove;
+  folder.put('C.JPG', 1000);
+  folder.remove = () => new Promise(() => {});
+  await engine.round();
+  tick();
+  state = await engine.round();
+  assert.deepEqual([state.sent, state.stuck], [3, 1], 'Sent; the copy that would not delete is remembered.');
+  folder.remove = remove;
+  tick();
+  state = await engine.round();
+  assert.equal(server.calls.length, 3, 'never sent twice');
+  assert.equal(folder.files.size, 0);
+});
+
+test('a big backlog goes over several short rounds, with progress shown while a round runs', async () => {
+  const { engine, folder, server, clock } = await setup({ engine: { budgetMs: 10_000 } });
+  for (let n = 0; n < 40; n++) folder.put(`IMG_${String(n).padStart(4, '0')}.JPG`, 1000, { age: 60_000 });
+  await engine.round();
+  const original = server.upload;
+  const seenMidRound = [];
+  server.upload = async (...args) => {
+    clock.now += 1_000; // each upload takes a second
+    seenMidRound.push(engine.state().sent);
+    return original(...args);
+  };
+  let state = await engine.round();
+  assert.equal(state.sent, 10, 'The round stopped starting uploads after its 10 s.');
+  assert.equal(state.waiting, 30);
+  assert.deepEqual(seenMidRound.slice(0, 3), [0, 1, 2], 'The count goes up during the round.');
+  for (let round = 0; round < 3; round++) state = await engine.round();
+  assert.deepEqual([state.sent, state.waiting, folder.files.size], [40, 0, 0]);
+  assert.equal(server.received.size, 40);
 });

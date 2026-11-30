@@ -7,7 +7,7 @@ import { usePhotographerQueue } from './usePhotographerQueue';
 import { CopyPathButton } from '../../components/common/CopyPathButton';
 import { BoughtDetails, FloorVisits, PhotographerQueueCard } from './components/PhotographerQueueCard';
 import { PhotographerHistoryList } from './components/PhotographerHistoryList';
-import { CameraImportPanel } from './components/CameraImportPanel';
+import { CameraImportPanel, ShotFlowStatus } from './components/CameraImportPanel';
 import { ShootGallery } from './components/ShootGallery';
 import { ReshootModal } from './components/ReshootModal';
 import { useCameraLink } from './useCameraLink';
@@ -25,6 +25,7 @@ import { PhotographyProgress } from './components/PhotographyProgress';
 import { ShotMenuModal } from './components/ShotTypeBar';
 import { useCurrentShotType, useShotTypes } from '../camera/shotTypes';
 import { useAutoSend } from '../camera/autoSend/useAutoSend';
+import { AutoSendStrip } from '../camera/autoSend/AutoSendStrip';
 import { flushAutoSend, noteLinkStart } from '../camera/autoSend/registry';
 
 function SessionActions({ registration, station, photographerId, busy, onStart, onFinish }: {
@@ -356,10 +357,12 @@ export const PhotographerPage: React.FC = () => {
                   onStart={startTask} onFinish={finishTaskChecked} />
               </div>
             )}
+            <ShotFlowStatus link={camera} autoSend={autoSend} clientId={selected.id} disabled={busy} />
             <ShootGallery key={selected.id} registrationId={selected.id} listing={shotTypes.data} shotType={currentShotType}
               onShotType={(code) => void camera.setShotType(code)} onEditMenu={() => setShotMenuOpen(true)}
               onPendingChange={onPendingReview} stationId={station?.enabled ? station.id : ''} userId={userId ?? ''}
-              isAdmin={user?.role === 'admin'} />
+              isAdmin={user?.role === 'admin'}
+              statusStrip={<AutoSendStrip autoSend={autoSend} camera={camera.camera} compact />} />
           </Modal>
         )}
 

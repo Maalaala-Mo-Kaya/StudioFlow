@@ -130,7 +130,8 @@ function upload(e) {
       written = file.readFrom(e.request.body);
       file.sync();
     } finally { file.close(); }
-    if (written !== size) throw new BadRequestError("The upload was incomplete (" + written + " of " + size + " bytes). It will be sent again.");
+    // 408, not 400: the connection broke mid-upload, so the sender tries again (a 400 sets the shot aside).
+    if (written !== size) throw new ApiError(408, "The upload was incomplete (" + written + " of " + size + " bytes). It will be sent again.");
     let already = null;
     try { already = toString($os.readFile(marker), 300); } catch (_) { /* not received yet */ }
     // The partial copy is removed in `finally`.

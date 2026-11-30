@@ -18,6 +18,7 @@ import {
   BookOpenCheck,
   QrCode,
   TriangleAlert,
+  Globe,
 } from 'lucide-react';
 import type { AdminTab } from '../useAdminData';
 
@@ -199,6 +200,12 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
       label: 'Staff Accounts',
       shortLabel: 'Staff',
       icon: ShieldCheck,
+    },
+    {
+      id: 'owner',
+      label: 'Owner Online',
+      shortLabel: 'Owner',
+      icon: Globe,
     },
     {
       id: 'devcon',

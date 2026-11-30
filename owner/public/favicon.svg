@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <defs>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f1d27a"/>
+      <stop offset="0.5" stop-color="#d4af37"/>
+      <stop offset="1" stop-color="#9c7a1e"/>
+    </linearGradient>
+  </defs>
+  <!-- Black (obsidian) tile with a hairline gold edge -->
+  <rect x="0.75" y="0.75" width="46.5" height="46.5" rx="9" fill="#0a0805" stroke="#9c7a1e" stroke-width="1.5"/>
+  <g transform="translate(6.5 5.5) scale(0.73)">
+    <!-- Camera body with viewfinder hump; lens ring is cut out (evenodd) -->
+    <path fill="url(#gold)" fill-rule="evenodd"
+      d="M17 7.5h14a2 2 0 0 1 1.8 1.1l2.2 4.4H41a5 5 0 0 1 5 5V37a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V18a5 5 0 0 1 5-5h6l2.2-4.4A2 2 0 0 1 17 7.5Z
+         M24 17.5a9.5 9.5 0 1 0 0 19a9.5 9.5 0 1 0 0-19Z"/>
+    <!-- Lens -->
+    <circle cx="24" cy="27" r="6.2" fill="url(#gold)"/>
+    <circle cx="21.8" cy="24.8" r="1.8" fill="#fff6d8" opacity="0.85"/>
+    <!-- Flash -->
+    <rect x="36" y="17" width="5" height="3" rx="1" fill="#0a0805"/>
+  </g>
+</svg>

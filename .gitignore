@@ -42,3 +42,21 @@ public/ocr
 
 # Context files
 .context/
+
+# Owner's website (Firebase): secrets and generated files
+scripts/owner-sync/owner-sync.config.json
+owner/firestore.rules.deploy
+owner/*.log
+owner/.firebase/
+owner/dist/
+firebase-debug.log
+firestore-debug.log
+# (*.mjs is ignored above; these are part of the app)
+!scripts/owner-sync/*.mjs
+!scripts/test-owner-sync.mjs
+# Left over from the online-registration branch (never released): secrets and builds
+online/
+scripts/online-sync/
+
+# Data backups made by hand before an update
+pb_data_backup*/

@@ -3125,6 +3125,55 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.deepEqual([record.makeup_state, record.makeup_skipped, !!record.queue_number], ['', false, false], 'Back on: the MUA queue again.');
   });
 
+  await t.test('cashier day close compares the count with the payments and keeps every count', async () => {
+    const me = (await login('cashier', 'password123')).record;
+    const sum = (values) => ['cash', 'gcash', 'maya', 'card'].reduce((total, method) => total + Math.round(values[method] * 100), 0) / 100;
+    const myDay = async () => (await send(api + '/day-close', { token: cashier })).payload;
+    const closeDay = (body, status = 200) => send(api + '/day-close', { method: 'POST', token: cashier, body, status }).then((r) => r.payload);
+    const report = async (day) => (await send(`${api}/day-close/report?from=${day}&to=${day}`, { token: admin })).payload
+      .rows.find((row) => row.cashierId === me.id);
+    const pkg = await create('packages', { code: 'DAYCLOSE', name: 'Day close package', amount: 1500, is_active: true, revenue_category: 'studio' });
+
+    const before = await myDay();
+    const client = await register(pkg, []);
+    // Who took the money is the signed-in account, whatever the request says.
+    const paid = await pay(client, client.total_amount, 'full', 200, { cashier_id: 'spoofed12345678' });
+    assert.equal(paid.cashier_id, me.id);
+    const day = await myDay();
+    assert.equal(day.row.expected.cash, (before.row?.expected.cash ?? 0) + client.total_amount);
+    const counted = { ...day.row.expected, cash: day.row.expected.cash + 500 };
+
+    await send(`${api}/day-close/report?from=${day.day}&to=${day.day}`, { token: cashier, status: 403 });
+    await closeDay({ day: '2999-01-01', counted }, 400);
+    // Off, and no note: refused, nothing saved.
+    await closeDay({ day: day.day, float: 500, counted: { ...counted, cash: counted.cash - 300 } }, 422);
+    assert.equal((await myDay()).row.closes, 0);
+
+    const first = await closeDay({ day: day.day, float: 500, counted });
+    assert.match(first.closeNo, /^DC-\d{6}$/);
+    assert.deepEqual([first.recount, sum(first.difference), first.expected.cash], [0, 0, counted.cash]);
+    let row = await report(day.day);
+    assert.equal(row.status, 'matched');
+
+    // A payment after the count: the day no longer matches until the cashier counts again.
+    const late = await register(pkg, []);
+    await pay(late, late.total_amount);
+    row = await report(day.day);
+    assert.deepEqual([row.status, row.afterClose.payments, sum(row.difference)], ['changed', 1, -late.total_amount]);
+
+    const recount = await closeDay({ day: day.day, float: 500, counted: { ...counted, cash: counted.cash + late.total_amount - 100 }, note: 'Gave ₱100 too much change' });
+    assert.deepEqual([recount.recount, sum(recount.difference)], [1, -100]);
+    row = await report(day.day);
+    assert.deepEqual([row.status, row.closes, sum(row.difference), row.close.note], ['difference', 2, -100, 'Gave ₱100 too much change']);
+
+    // Counts are only made by the route, and never changed or deleted.
+    await send(records('cashier_day_closes'), { method: 'POST', token: admin, status: 403, body: { close_no: 'DC-999999', day: day.day, cashier_id: me.id } });
+    await send(records('cashier_day_closes', recount.id), { method: 'DELETE', token: admin, status: 403 });
+    const visible = (await send(records('cashier_day_closes') + '?perPage=200', { token: cashier })).payload.items;
+    assert.ok(visible.length >= 2 && visible.every((item) => item.cashier_id === me.id));
+    assert.deepEqual((await send(records('cashier_day_closes') + '?perPage=200', { token: photographer })).payload.items, []);
+  });
+
   // Last: it wipes every client record.
   await t.test('DEV CON deletes only client records, after a backup and the admin password', async () => {
     const devcon = api + '/devcon';

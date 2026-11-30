@@ -76,14 +76,26 @@ if not errorlevel 1 (
     start "StudioFlow Client Port 8090" /min node "%~dp0scripts\client-gateway.cjs" --http=0.0.0.0:8090 --upstream=http://127.0.0.1:8091 --publicDir="%~dp0pb_public_kiosk"
 )
 
+:: Owner Online: when its settings exist, the owner sync sends the figures and Excel files to the
+:: owner's website whenever this PC has internet (scripts\owner-sync, see its README). It waits and
+:: retries while the server is still starting or the internet is down.
+if exist "%~dp0scripts\owner-sync\owner-sync.config.json" (
+    where node >nul 2>&1
+    if not errorlevel 1 (
+        echo Launching the owner sync ^(separate window^)...
+        start "StudioFlow Owner Sync" /min /d "%~dp0" node "%~dp0scripts\owner-sync\owner-sync.mjs"
+    )
+)
+
 echo Launching PocketBase on 0.0.0.0:8091 ^(staff port^)...
 
 :: Bind to 0.0.0.0 so all physical network adapters accept connections
 "%~dp0pocketbase.exe" serve --http="0.0.0.0:8091" --publicDir="%~dp0pb_public"
 
 set "SERVER_RESULT=%ERRORLEVEL%"
-:: The staff server stopped: stop the client gateway with it.
+:: The staff server stopped: stop the client gateway and the owner sync with it.
 taskkill /fi "WINDOWTITLE eq StudioFlow Client Port 8090*" /t /f >nul 2>&1
+taskkill /fi "WINDOWTITLE eq StudioFlow Owner Sync*" /t /f >nul 2>&1
 pause
 popd
 exit /b %SERVER_RESULT%

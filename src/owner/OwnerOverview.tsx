@@ -1,0 +1,123 @@
+import React, { useState } from 'react';
+import { CheckCircle2, TriangleAlert } from 'lucide-react';
+import { peso } from '../features/cashier/dayClose';
+import type { OwnerGroup, OwnerPeriodId, OwnerSummary } from './ownerTypes';
+
+const PERIODS: { id: OwnerPeriodId; label: string }[] = [
+  { id: 'today', label: 'Today' }, { id: 'month', label: 'This month' }, { id: 'all', label: 'All time' },
+];
+
+/** The Admin → Analytics figures for a period (the same audit rules, built on the studio PC). */
+export const OwnerOverview: React.FC<{ summary: OwnerSummary }> = ({ summary }) => {
+  const [period, setPeriod] = useState<OwnerPeriodId>('today');
+  const data = summary.periods[period];
+  const { totals } = data;
+  const cash = totals.collections - totals.refunds;
+  const words = period === 'today' ? 'today' : period === 'month' ? 'this month' : 'so far';
+  const dayClose = summary.dayClose.rows.filter((row) => row.day === summary.day);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Period">
+        {PERIODS.map(({ id, label }) => (
+          <button key={id} type="button" onClick={() => setPeriod(id)} aria-pressed={period === id}
+            className={`btn-tactile min-h-10 px-4 text-[11px] font-black uppercase tracking-wider cursor-pointer ${period === id
+              ? 'bg-gold text-on-gold' : 'border border-line bg-panel text-ink'}`}>{label}</button>
+        ))}
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Card dark label={period === 'all' ? 'Total collections' : `Collected ${words}`} value={peso(cash)}
+          note={totals.discountCredits > 0 ? `Cash, net of refunds · + ${peso(totals.discountCredits)} discount credits = ${peso(totals.analyticsCollected)} settled` : 'Cash received, net of refunds'} />
+        <Card label="Gross invoiced" value={peso(totals.gross)}
+          note={`Job orders made ${words} · ${totals.activeOrders} client${totals.activeOrders === 1 ? '' : 's'}${totals.cancelledOrders ? ` (${totals.cancelledOrders} cancelled not counted)` : ''}`} />
+        <Card label="Outstanding balances" value={peso(totals.outstanding)} tone="red"
+          note={period === 'all' ? 'Still to collect from active orders' : `Still unpaid on the job orders made ${words}`} />
+        <Card label="Payments" value={String(totals.countedPayments)}
+          note={`${totals.voidedPayments} voided · ${totals.refundCount} refund${totals.refundCount === 1 ? '' : 's'} (${peso(totals.refunds)})`} />
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Card label="Studio revenue" value={peso(totals.revenue.studio)} note="Studio share of the cash" />
+        <Card label="MUA services" value={peso(totals.revenue.mua)} note="To pay out to the MUA team" />
+        <Card label="Held, not yet split" value={peso(totals.revenue.unallocated)}
+          note="Downpayments on orders with Studio and MUA charges, split when fully paid" />
+      </div>
+
+      <p role="status" className={`m-0 flex items-start gap-2 border p-3 text-xs ${data.balanced
+        ? 'border-emerald-400 bg-emerald-50 text-emerald-900' : 'border-red-300 bg-red-50 text-red-800'}`}>
+        {data.balanced ? <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" /> : <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />}
+        {data.balanced
+          ? `Balanced: gross ${peso(totals.gross)} = paid ${peso(totals.paidOnOrders - totals.refundedOnOrders)} + balances ${peso(totals.outstanding)}${totals.overpaid ? ` − overpaid ${peso(totals.overpaid)}` : ''}. Collections ${peso(cash)} include ${peso(totals.collectionsOnEarlierOrders - totals.refundsOnEarlierOrders)} for older job orders.`
+          : 'The totals do not add up for this period. Download the Audit Export and check its Summary sheet, or ask the admin.'}
+      </p>
+      {summary.unallocatedOrders > 0 && (
+        <p role="alert" className="m-0 border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+          {summary.unallocatedOrders} job order{summary.unallocatedOrders === 1 ? ' has' : 's have'} charges with no Studio / MUA type, so part of the cash can't be split. The admin fixes this in StudioFlow (Analytics shows the list).
+        </p>
+      )}
+
+      {dayClose.length > 0 && (
+        <section className="border-2 border-line bg-panel p-4">
+          <h2 className="m-0 mb-2 text-xs font-black uppercase tracking-wider">Cashiers today</h2>
+          <ul className="m-0 list-none space-y-1 p-0 text-xs">
+            {dayClose.map((row) => (
+              <li key={row.cashierId} className="flex flex-wrap items-center justify-between gap-2 border-b border-line py-1.5">
+                <span className="font-black uppercase">{row.cashierName || 'Not recorded'}</span>
+                <span className="font-mono">{peso(row.expectedTotal)} · {row.payments} payment{row.payments === 1 ? '' : 's'} · {row.close ? (row.status === 'matched' ? 'counted, matches' : row.status === 'changed' ? 'counted, changed after' : 'counted, off') : 'not counted yet'}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <Groups title="By school / client type" groups={data.bySchool} />
+      <Groups title="By package" groups={data.byPackage} />
+    </div>
+  );
+};
+
+function Card({ label, value, note, dark = false, tone }: { label: string; value: string; note: string; dark?: boolean; tone?: 'red' }) {
+  return (
+    <div className={`border-2 border-line p-4 ${dark ? 'theme-night bg-obsidian text-white shadow-lux-gold' : 'bg-panel shadow-lux'}`}>
+      <p className={`m-0 font-mono text-[10px] font-black uppercase tracking-wider ${dark ? 'text-gold' : 'text-neutral-600'}`}>{label}</p>
+      <p className={`m-0 mt-1 font-mono text-2xl font-black ${dark ? 'text-gold' : tone === 'red' ? 'text-red-600' : 'text-ink'}`}>{value}</p>
+      <p className={`m-0 mt-1 text-[11px] ${dark ? 'text-neutral-400' : 'text-neutral-500'}`}>{note}</p>
+    </div>
+  );
+}
+
+function Groups({ title, groups }: { title: string; groups: OwnerGroup[] }) {
+  if (!groups.length) return null;
+  return (
+    <section className="border-2 border-line bg-panel p-4">
+      <h2 className="m-0 mb-2 text-xs font-black uppercase tracking-wider">{title}</h2>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[640px] border-collapse font-mono text-xs">
+          <thead>
+            <tr className="border-b-2 border-line text-left text-[10px] uppercase tracking-wider text-neutral-600">
+              <th className="py-1.5 pr-2">Name</th><th className="py-1.5 pr-2 text-right">Orders</th><th className="py-1.5 pr-2 text-right">Billed</th>
+              <th className="py-1.5 pr-2 text-right">Discount</th><th className="py-1.5 pr-2 text-right">Collected</th><th className="py-1.5 pr-2 text-right">Held</th>
+              <th className="py-1.5 pr-2 text-right">Balance</th><th className="py-1.5 text-right">MUA collected</th>
+            </tr>
+          </thead>
+          <tbody>
+            {groups.map((group) => (
+              <tr key={group.code + group.name} className="border-b border-line">
+                <td className="py-1.5 pr-2 font-sans"><b>{group.code}</b> <span className="text-neutral-600">{group.name !== group.code ? group.name : ''}</span></td>
+                <td className="py-1.5 pr-2 text-right">{group.count}</td>
+                <td className="py-1.5 pr-2 text-right">{peso(group.billed)}</td>
+                <td className="py-1.5 pr-2 text-right">{group.discount ? `−${peso(group.discount)}` : '—'}</td>
+                <td className="py-1.5 pr-2 text-right">{peso(group.collected)}</td>
+                <td className="py-1.5 pr-2 text-right">{group.held ? peso(group.held) : '—'}</td>
+                <td className={`py-1.5 pr-2 text-right ${group.balance > 0 ? 'text-red-700' : ''}`}>{peso(group.balance)}</td>
+                <td className="py-1.5 text-right">{group.muaCollected ? peso(group.muaCollected) : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="m-0 mt-2 text-[11px] text-neutral-500">Studio charges: billed − discount − collected − balance = 0 for each line. Held is cash not yet split between Studio and MUA.</p>
+    </section>
+  );
+}

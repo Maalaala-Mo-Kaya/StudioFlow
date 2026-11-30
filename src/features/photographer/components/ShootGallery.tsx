@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronLeft, ChevronRight, Eye, EyeOff, HardDriveUpload, ImageOff, Images, RotateCcw, Tags, Trash2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eye, EyeOff, HardDriveUpload, Images, RotateCcw, Tags, Trash2, X } from 'lucide-react';
 import { pb } from '../../../db/pocketbase';
 import { useWorkflowData, workflowApi, workflowError } from '../../../hooks/useWorkflowData';
 import { prefetchAuthedImage, useAuthedImage } from '../../../hooks/useAuthedImage';
 import { useToast } from '../../../context/ToastContext';
 import { DataFeedback } from '../../../components/common/DataFeedback';
+import { PhotoLoadStatus } from '../../../components/common/PhotoLoadStatus';
 import { menuTypes, typeLabel, untagged, type ShotType, type ShotTypeListing } from '../../camera/shotTypes';
 import { ShotTypeBar } from './ShotTypeBar';
 
@@ -83,9 +84,11 @@ export const ShootGallery: React.FC<{
   stationId: string;
   userId: string;
   isAdmin: boolean;
-}> = ({ registrationId, listing, shotType, onShotType, onEditMenu, onPendingChange, stationId, userId, isAdmin }) => {
+  /** Is this laptop sending the shots (AutoSendStrip): shown on the full-screen review too. */
+  statusStrip?: React.ReactNode;
+}> = ({ registrationId, listing, shotType, onShotType, onEditMenu, onPendingChange, stationId, userId, isAdmin, statusStrip }) => {
   const { toast } = useToast();
-  const live = useWorkflowData<ShootData>(`/shoot/${registrationId}/photos`, 4_000, true);
+  const live = useWorkflowData<ShootData>(`/shoot/${registrationId}/photos`, 4_000, true, undefined, 15_000);
   // A delete, restore or type answer is newer than the last poll, until the next poll arrives.
   const [override, setOverride] = useState<{ base?: ShootData; data: ShootData }>();
   const [busy, setBusy] = useState(false);
@@ -308,7 +311,7 @@ export const ShootGallery: React.FC<{
           All shots were deleted. Restore at least one, or take more, before Mark Done.
         </p>
       )}
-      <DataFeedback refreshing={live.refreshing} error={live.error} onRetry={refresh} className="mt-2" />
+      <ListFreshness updatedAt={live.updatedAt} error={live.error} onRetry={refresh} />
 
       {kept.length > 0 ? (
         <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 md:grid-cols-3 2xl:grid-cols-4">
@@ -342,11 +345,11 @@ export const ShootGallery: React.FC<{
 
       {reviewShot ? (
         <ShotViewer key="review" registrationId={registrationId} shots={[reviewShot]} index={0} canEdit={canEdit && !busy}
-          review={pending.length} menu={menu} types={listing?.types} nextType={shotType} packageTypes={packageTypes}
+          review={pending.length} menu={menu} types={listing?.types} nextType={shotType} packageTypes={packageTypes} strip={statusStrip}
           onMove={() => {}} onDelete={remove} onRetag={chooseType} onKeep={keep} onClose={() => setReviewing(false)} />
       ) : index >= 0 && (
         <ShotViewer registrationId={registrationId} shots={kept} index={index} canEdit={canEdit && !busy && !lockedFor(kept[index])}
-          locked={lockedFor(kept[index])} menu={menu} types={listing?.types} nextType={shotType} packageTypes={packageTypes}
+          locked={lockedFor(kept[index])} menu={menu} types={listing?.types} nextType={shotType} packageTypes={packageTypes} strip={statusStrip}
           onMove={(next) => setViewing(kept[next]?.id)}
           onDelete={(shot) => {
             // Stay on the same spot in the list: show the next shot (or the previous one at the end).
@@ -359,6 +362,37 @@ export const ShootGallery: React.FC<{
     </section>
   );
 };
+
+/**
+ * When the list of shots was last checked. New shots can only show after a check answers, so a
+ * failed or late check says so (with the reason) instead of leaving the gallery quietly unchanged.
+ */
+function ListFreshness({ updatedAt, error, onRetry }: { updatedAt: number | undefined; error: string | undefined; onRetry: () => void }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const age = updatedAt ? Math.max(0, Math.round((now - updatedAt) / 1000)) : 0;
+  const late = age >= 15;
+  if (!error && !late) {
+    return <p className="m-0 font-mono text-[10px] text-neutral-500">Checking for new shots every 4 s · last checked {age} s ago</p>;
+  }
+  return (
+    <div role="alert" className={`flex flex-wrap items-center gap-2 border p-2.5 text-xs ${error
+      ? 'border-red-300 bg-red-50 text-red-800' : 'border-amber-300 bg-amber-50 text-amber-900'}`}>
+      <p className="m-0 min-w-0 flex-1">
+        <strong>New shots can't show right now.</strong>{' '}
+        {error || 'The server is taking long to answer.'} Last good check {age < 60 ? `${age} s` : `${Math.round(age / 60)} min`} ago.
+        {' '}Shots already sent are safe in the client's folder.
+      </p>
+      <button type="button" onClick={onRetry}
+        className="btn-tactile min-h-9 shrink-0 border border-line bg-panel px-3 text-[10px] font-black uppercase tracking-wider text-ink cursor-pointer">
+        Check now
+      </button>
+    </div>
+  );
+}
 
 function TypeChip({ code, types, className = '' }: { code: string; types: ShotType[] | undefined; className?: string }) {
   return (
@@ -377,16 +411,20 @@ function ShotTile({ registrationId, shot, types, deleted = false, isNew = false,
   const image = useAuthedImage(imageUrl(registrationId, shot, deleted), tile);
   return (
     <article ref={tile} className={`min-w-0 border bg-panel ${deleted ? 'border-dashed border-neutral-400 opacity-70' : 'border-line'}`}>
-      <button type="button" onClick={onOpen} disabled={!onOpen || !image.src} aria-label={`View ${shot.name}`}
-        className="relative block w-full cursor-pointer disabled:cursor-default">
-        {image.src
-          ? <img src={image.src} alt="" className={`aspect-[4/3] w-full object-contain bg-black ${deleted ? 'grayscale' : ''}`} />
-          : <span className="flex aspect-[4/3] flex-col items-center justify-center gap-1 bg-black text-[10px] text-neutral-400">
-            {image.failed && <ImageOff size={16} />}{image.failed ? 'Unavailable' : 'Loading…'}
-          </span>}
-        {!deleted && <TypeChip code={shot.type} types={types} className="absolute left-1 top-1 bg-black/80" />}
-        {isNew && <span className="absolute right-1 top-1 bg-gold px-1.5 py-0.5 text-[9px] font-black uppercase text-on-gold">New · to review</span>}
-      </button>
+      <div className="relative">
+        {image.src ? (
+          <button type="button" onClick={onOpen} disabled={!onOpen} aria-label={`View ${shot.name}`}
+            className="block w-full cursor-pointer disabled:cursor-default">
+            <img src={image.src} alt="" className={`aspect-[4/3] w-full object-contain bg-black ${deleted ? 'grayscale' : ''}`} />
+          </button>
+        ) : (
+          <div className="theme-night flex aspect-[4/3] w-full items-center justify-center bg-black">
+            <PhotoLoadStatus compact progress={image.progress} error={image.error} onRetry={image.retry} />
+          </div>
+        )}
+        {!deleted && <TypeChip code={shot.type} types={types} className="pointer-events-none absolute left-1 top-1 bg-black/80" />}
+        {isNew && <span className="pointer-events-none absolute right-1 top-1 bg-gold px-1.5 py-0.5 text-[9px] font-black uppercase text-on-gold">New · to review</span>}
+      </div>
       <div className="flex items-center justify-between gap-1 p-1">
         <span className="min-w-0 truncate font-mono text-[10px]" title={locked || shot.name}>
           {untagged(shot.name)}{shot.byName && <span className="ml-1 font-sans text-neutral-500">· {shot.byName}</span>}
@@ -411,15 +449,16 @@ function ShotTile({ registrationId, shot, types, deleted = false, isNew = false,
  * `review`: reviewing new shots (how many are left); a choice shows the next one, Keep (Enter) keeps
  * the shot as it is, Esc pauses. `locked`: someone else's shot (why it can't be changed here).
  */
-function ShotViewer({ registrationId, shots, index, canEdit, review, locked = '', menu, types, nextType, packageTypes, onMove, onDelete, onRetag, onKeep, onClose }: {
-  registrationId: string; shots: Shot[]; index: number; canEdit: boolean; review?: number; locked?: string;
+function ShotViewer({ registrationId, shots, index, canEdit, review, locked = '', menu, types, nextType, packageTypes, strip, onMove, onDelete, onRetag, onKeep, onClose }: {
+  registrationId: string; shots: Shot[]; index: number; canEdit: boolean; review?: number; locked?: string; strip?: React.ReactNode;
   onKeep?: (shot: Shot) => void;
   menu: ShotType[]; types: ShotType[] | undefined; nextType: string; packageTypes: string[];
   onMove: (index: number) => void; onDelete: (shot: Shot) => void; onRetag: (shot: Shot, code: string) => void; onClose: () => void;
 }) {
   const shot = shots[index];
   const frame = useRef<HTMLDivElement>(null);
-  const image = useAuthedImage(imageUrl(registrationId, shot, false), frame);
+  // The photo on screen downloads before the gallery tiles.
+  const image = useAuthedImage(imageUrl(registrationId, shot, false), frame, 0);
   const [menuHidden, setMenuHidden] = useState(() => readFlag(menuHiddenKey, false));
   const toggleMenu = useCallback(() => setMenuHidden((hidden) => { writeFlag(menuHiddenKey, !hidden); return !hidden; }), []);
   // A shot whose type isn't on this photographer's menu still shows it.
@@ -462,6 +501,7 @@ function ShotViewer({ registrationId, shots, index, canEdit, review, locked = ''
             <span className="ml-2 text-neutral-400">Next shots: {typeLabel(types, nextType)}</span>
           </p>
         )}
+        {strip && <div className="hidden min-w-0 max-w-2xl flex-1 sm:block">{strip}</div>}
         <div className="flex shrink-0 gap-2">
           <button type="button" onClick={toggleMenu} aria-pressed={!menuHidden}
             aria-label={menuHidden ? 'Show the menu' : 'Hide the menu to see the whole photo'}
@@ -514,7 +554,7 @@ function ShotViewer({ registrationId, shots, index, canEdit, review, locked = ''
           <div className="flex min-w-0 flex-1 items-center justify-center self-stretch">
             {image.src
               ? <img src={image.src} alt={shot.name} className="max-h-full max-w-full object-contain" />
-              : <p className="text-xs">{image.failed ? 'This shot could not be loaded.' : 'Loading…'}</p>}
+              : <PhotoLoadStatus progress={image.progress} error={image.error} onRetry={image.retry} />}
           </div>
           {!review && (
             <button type="button" aria-label="Next shot" disabled={index === shots.length - 1} onClick={() => onMove(index + 1)} className={nav}>

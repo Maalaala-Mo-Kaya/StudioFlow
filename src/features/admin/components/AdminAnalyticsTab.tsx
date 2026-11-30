@@ -28,6 +28,7 @@ import { DataTable, tableActions, tableFilterControl } from '../../../components
 import type { DataTableColumn } from '../../../components/common/DataTable';
 import { MuaPerformancePanel } from './MuaPerformancePanel';
 import { MuaPayoutsPanel } from './MuaPayoutsPanel';
+import { DayClosePanel } from './DayClosePanel';
 import { clientGroup, clientSummary } from '../../../utils/clientInfo';
 import { overviewMetrics, type OverviewMetrics } from '../overviewMetrics';
 import { buildAudit, isCountedPayment, type AuditGroup } from '../auditData';
@@ -654,6 +655,7 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
 
       <MuaPerformancePanel />
       <MuaPayoutsPanel />
+      <DayClosePanel />
 
       {/* The ledger has its own sub-tab. */}
       <button type="button" onClick={onOpenLedger}

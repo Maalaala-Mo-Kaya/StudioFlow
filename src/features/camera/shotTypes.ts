@@ -49,7 +49,7 @@ export function saveShotMenu(ids: string[]) {
 // its time, so a shot auto-sent from this laptop gets the type that was on when it was taken
 // (its file time), even if the photographer changed it before the file was sent.
 
-interface TypeChange { at: number; code: string }
+export interface TypeChange { at: number; code: string }
 const storageKey = 'studioflow-shot-type';
 let history: TypeChange[] = [{ at: 0, code: readSaved() }];
 const listeners = new Set<() => void>();
@@ -68,6 +68,17 @@ export function noteShotType(code: string, at = Date.now()) {
   history = [...history.filter((change) => change.at > at - 6 * 3600_000 || change === history[history.length - 1]), { at, code }];
   try { localStorage.setItem(storageKey, code); } catch { /* per-device convenience only */ }
   for (const listener of listeners) listener();
+}
+
+/** The changes of the current type, oldest first (for Auto-send's worker, which has no localStorage). */
+export function shotTypeHistory(): readonly TypeChange[] {
+  return history;
+}
+
+/** Calls `listener` after every change of the current type. */
+export function onShotTypeChange(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
 }
 
 /** The type that was on at `time` (ms, this device's clock). */

@@ -8,8 +8,22 @@ export function workflowError(error: unknown) {
   return error instanceof Error ? error.message : 'The station could not complete the request.';
 }
 
-export function useWorkflowData<T>(path: string | null, interval = 8_000, keepPreviousData = false, publicTopic?: string) {
-  const [result, setResult] = useState<{ path: string; dataPath?: string; data?: T; error?: string; pending?: boolean }>();
+/** Why a refresh failed, in words the station can act on. */
+function loadError(error: unknown, timedOut: boolean, timeoutMs: number) {
+  if (timedOut) return `The server did not answer within ${Math.round(timeoutMs / 1000)} s (server PC busy or Wi-Fi weak). Trying again…`;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return 'This device is offline. Check the Wi-Fi.';
+  const { status, response } = (error ?? {}) as { status?: number; response?: { message?: string } };
+  if (!status) return 'Can\'t reach the server PC. Check the Wi-Fi and that StudioFlow is running there.';
+  if (status === 401) return 'Your login has expired. Sign in again.';
+  return response?.message ? `Could not load the latest data: ${response.message}` : `Could not load the latest data (error ${status}).`;
+}
+
+/**
+ * `timeoutMs`: a request that takes longer is dropped and the next refresh tries again. Without it,
+ * one request that never answered (Wi-Fi drop mid-request) stopped every later refresh for good.
+ */
+export function useWorkflowData<T>(path: string | null, interval = 8_000, keepPreviousData = false, publicTopic?: string, timeoutMs = 60_000) {
+  const [result, setResult] = useState<{ path: string; dataPath?: string; data?: T; error?: string; pending?: boolean; at?: number }>();
   const refreshRef = useRef<() => void>(() => {});
   const refresh = useCallback(() => refreshRef.current(), []);
   const staffRealtime = useRealtimeClient();
@@ -30,19 +44,26 @@ export function useWorkflowData<T>(path: string | null, interval = 8_000, keepPr
         ...(current?.dataPath === path || keepPreviousData ? current : undefined),
         path, pending: true, error: undefined,
       }));
+      const attempt = new AbortController();
+      let timedOut = false;
+      const timer = window.setTimeout(() => { timedOut = true; attempt.abort(); }, timeoutMs);
+      const stopAttempt = () => attempt.abort();
+      signal.addEventListener('abort', stopAttempt);
       try {
         const data = await (publicTopic ? kioskPb : pb).send<T>(
-          workflowApi + path, { signal, ...(publicTopic ? { cache: 'no-store' } : {}) },
+          workflowApi + path, { signal: attempt.signal, ...(publicTopic ? { cache: 'no-store' } : {}) },
         );
-        if (!signal.aborted && request === generation) setResult({ path, dataPath: path, data });
+        if (!signal.aborted && request === generation) setResult({ path, dataPath: path, data, at: Date.now() });
       } catch (error) {
         if (!signal.aborted && request === generation) {
           console.error('Failed to refresh workflow data:', error);
           setResult((current) => ({
-            ...current, path, pending: false, error: 'Could not load the latest data.',
+            ...current, path, pending: false, error: loadError(error, timedOut, timeoutMs),
           }));
         }
       } finally {
+        window.clearTimeout(timer);
+        signal.removeEventListener('abort', stopAttempt);
         if (!signal.aborted && request === generation) {
           inFlight = false;
           if (queued) {
@@ -75,7 +96,7 @@ export function useWorkflowData<T>(path: string | null, interval = 8_000, keepPr
       window.removeEventListener('focus', scheduleRefresh);
       stop();
     };
-  }, [path, interval, keepPreviousData, refresh, realtime, publicTopic]);
+  }, [path, interval, keepPreviousData, refresh, realtime, publicTopic, timeoutMs]);
 
   const data = path !== null && (result?.dataPath === path || keepPreviousData) ? result?.data : undefined;
   const pending = path !== null && (result?.path !== path || !!result.pending);
@@ -84,6 +105,8 @@ export function useWorkflowData<T>(path: string | null, interval = 8_000, keepPr
     error: path !== null && result?.path === path ? result.error : undefined,
     loading: pending && data === undefined,
     refreshing: pending && data !== undefined,
+    /** When the data last arrived (Date.now()), for "checked 5 s ago". */
+    updatedAt: path !== null && result?.dataPath === path ? result.at : undefined,
     refresh,
   };
 }

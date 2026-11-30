@@ -16,6 +16,7 @@ import { NotifyPickupModal } from './components/NotifyPickupModal';
 import { DeleteRegistrationModal } from './components/DeleteRegistrationModal';
 import { CashierRegistrationEditor } from './components/CashierRegistrationEditor';
 import { useStudioSettings } from '../../hooks/useStudioSettings';
+import { DayCloseModal } from './components/DayCloseModal';
 
 export const CashierPage: React.FC = () => {
   const cashier = useCashierState();
@@ -26,6 +27,7 @@ export const CashierPage: React.FC = () => {
   // Add-ons the client asks for at the counter, then: print the updated job order or collect now.
   const [addOnReg, setAddOnReg] = useState<Registration | null>(null);
   const [afterAdd, setAfterAdd] = useState<{ reg: Registration; added: string[] } | null>(null);
+  const [closingDay, setClosingDay] = useState(false);
 
   return (
     <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-12 py-6 sm:py-8">
@@ -37,7 +39,10 @@ export const CashierPage: React.FC = () => {
         refundedToday={cashier.refundedToday}
         lastPaymentAt={cashier.lastPaymentAt}
         onRefresh={cashier.fetchRegistrations}
+        onCloseDay={() => setClosingDay(true)}
       />
+
+      {closingDay && <DayCloseModal onClose={() => setClosingDay(false)} />}
 
       {/* Filter Tabs & Search Bar */}
       <CashierFilterBar

@@ -15,8 +15,9 @@ window.addEventListener('unhandledrejection', (event) => {
 
 // The kiosk build (client port) and the staff build (staff port) share this entry. VITE_SURFACE is
 // a build-time constant, so each build drops the other branch and the kiosk bundle carries no
-// staff station code.
-const loadApp = import.meta.env.VITE_SURFACE === 'kiosk' ? import('./KioskApp.tsx') : import('./App.tsx')
+// staff station code. The owner build (Firebase website) carries only the owner's pages.
+const loadApp = import.meta.env.VITE_SURFACE === 'owner' ? import('./OwnerApp.tsx')
+  : import.meta.env.VITE_SURFACE === 'kiosk' ? import('./KioskApp.tsx') : import('./App.tsx')
 
 void loadApp.then(({ default: App }) => {
   createRoot(document.getElementById('root')!).render(
