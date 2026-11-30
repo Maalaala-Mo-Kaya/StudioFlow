@@ -14,6 +14,8 @@ import { ItemPackagesPanel } from './ItemPackagesPanel';
 import { CatalogItemsPanel } from './CatalogItemsPanel';
 import { PackageCatalog } from './PackageCatalog';
 import type { LevelKind } from '../../../utils/levelKinds';
+import { ListPager, ListSearch } from '../../../components/common/ListPager';
+import { usePagedList } from '../../../hooks/usePagedList';
 
 type View = 'packages' | 'sets' | 'items' | 'addons';
 
@@ -66,6 +68,10 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
 }) => {
   const { toast } = useToast();
   const [view, setView] = useState<View>('packages');
+  // Add-ons sold on their own (a single item's linked add-on is listed with the items).
+  const addOnPager = usePagedList(addOns.filter((add) => !add.catalog_item), {
+    search: (add, query) => `${add.name} ${add.code ?? ''}`.toLowerCase().includes(query),
+  });
   /** The package open in the builder: a package, 'new', or none. */
   const [building, setBuilding] = useState<Package | 'new' | null>(null);
 
@@ -334,9 +340,10 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
           </div>
         </form>
 
-        {/* Add-on List Grid */}
+        {/* Add-on List Grid: paged and searchable once long. */}
+        <ListSearch pager={addOnPager} label="Search add-ons by name or code" />
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {addOns.filter((add) => !add.catalog_item).map((add) => (
+          {addOnPager.items.map((add) => (
             <div
               key={add.id}
               className={`p-3 border-2 flex flex-wrap justify-between items-center gap-2 ${
@@ -453,6 +460,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
             </div>
           ))}
         </div>
+        <ListPager pager={addOnPager} noun="add-ons" />
       </div>
       )}
 

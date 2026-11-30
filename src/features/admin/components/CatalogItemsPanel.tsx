@@ -9,6 +9,8 @@ import { PackageKindInput } from './PackageFormInputs';
 import type { PackageKind } from '../useAdminData';
 import { PACKAGE_KIND_LABELS } from '../packageLabels';
 import { ITEM_CATEGORY_LABELS } from '../packageLabels';
+import { ListPager, Paged } from '../../../components/common/ListPager';
+import { usePagedList } from '../../../hooks/usePagedList';
 
 const CATEGORY_HELP: Record<CatalogItemCategory, string> = {
   print: 'A print size, such as 11R or wallet size. Counted in "N pcs hard printout copy".',
@@ -265,6 +267,8 @@ export const CatalogItemsPanel: React.FC<CatalogItemsPanelProps> = ({ items, sta
   const shownItems = items
     .filter((i) => (show === 'all' || (i.category || 'other') === show) && words.every((word) => i.name.toLowerCase().includes(word)))
     .sort((a, b) => CATEGORY_ORDER.indexOf(a.category || 'other') - CATEGORY_ORDER.indexOf(b.category || 'other') || a.name.localeCompare(b.name));
+  // The list layout pages through the items (the card layout pages each kind's group).
+  const itemPager = usePagedList(shownItems);
 
   const run = async (action: () => Promise<unknown>, done: string) => {
     setBusy(true);
@@ -414,7 +418,7 @@ export const CatalogItemsPanel: React.FC<CatalogItemsPanelProps> = ({ items, sta
                   </tr>
                 </thead>
                 <tbody>
-                  {shownItems.map((item) => {
+                  {itemPager.items.map((item) => {
                     const group = item.category || 'other';
                     const Icon = ICONS[group];
                     return (
@@ -437,6 +441,7 @@ export const CatalogItemsPanel: React.FC<CatalogItemsPanelProps> = ({ items, sta
               </table>
             </div>
           )}
+          <ListPager pager={itemPager} noun="items" className="mt-3" />
         </div>
       ) : CATEGORY_ORDER.filter((group) => show === 'all' || show === group).map((group) => {
         const list = shownItems.filter((i) => (i.category || 'other') === group);
@@ -451,8 +456,9 @@ export const CatalogItemsPanel: React.FC<CatalogItemsPanelProps> = ({ items, sta
               <span className="text-[10px] bg-obsidian text-gold px-2 py-0.5">{list.length}{selling ? ` · ${selling} at kiosk` : ''}</span>
             </h4>
             {!list.length && <p className="text-neutral-500 font-sans italic">None yet.</p>}
+            <Paged items={list} noun={`${ITEM_CATEGORY_LABELS[group].toLowerCase()} items`}>{(page) => (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
-              {list.map((item) => (
+              {page.map((item) => (
                 <div key={item.id} className="p-2 border border-neutral-300 bg-canvas">
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
@@ -469,6 +475,7 @@ export const CatalogItemsPanel: React.FC<CatalogItemsPanelProps> = ({ items, sta
                 </div>
               ))}
             </div>
+            )}</Paged>
           </div>
         );
       })}
