@@ -1,0 +1,122 @@
+/**
+ * Auto-send's loop, in a dedicated worker so it keeps its pace while the Photo Floor page is in
+ * the background (see workerProtocol.ts). The rules are engine.ts, unchanged; this file only runs
+ * them: a look at the folder every `roundMs`, the uploads, and the heartbeat the Camera Auto-Import
+ * panel shows ("Auto-send online").
+ */
+import { createEngine, UploadError, type AutoSendEngine } from './engine';
+import { browserFolder } from './browserFolder';
+import { typeAt } from './typeHistory';
+import type { Asleep, FromWorker, ToWorker, WorkerConfig } from './workerProtocol';
+
+// The app is type-checked with the DOM lib only (adding the webworker lib would clash with it).
+const scope = self as unknown as {
+  postMessage(message: FromWorker): void;
+  onmessage: ((event: MessageEvent<ToWorker>) => void) | null;
+};
+const uploadTimeoutMs = 180_000;
+/** Ticks are every second; a gap this long means the tab was frozen or asleep. */
+const asleepAfterMs = 10_000;
+
+let config: WorkerConfig = { stationId: '', enabled: false, apiBase: '', token: '', linkedSince: null, types: [], source: '' };
+let engine: AutoSendEngine | null = null;
+let asleep: Asleep | null = null;
+
+const post = (message: FromWorker) => scope.postMessage(message);
+
+async function uploadShot(name: string, body: Blob, uploadId: string) {
+  const { stationId, apiBase, token } = config;
+  if (!stationId) throw new UploadError('Choose this device’s camera first.', 409);
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), uploadTimeoutMs);
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase}/camera-sender/${stationId}/upload?${new URLSearchParams({ name })}`, {
+      method: 'POST', body, signal: abort.signal,
+      headers: { Authorization: token, 'Content-Type': 'application/octet-stream', 'X-Upload-Id': uploadId },
+    });
+  } catch (error) {
+    throw new UploadError(error instanceof Error ? error.message : String(error), 0);
+  } finally {
+    clearTimeout(timer);
+  }
+  const reply = await response.json().catch(() => ({})) as { status?: 'saved' | 'already'; name?: string; message?: string };
+  if (!response.ok) throw new UploadError(reply.message || `StudioFlow answered ${response.status}.`, response.status);
+  return { status: reply.status as 'saved' | 'already', name: reply.name || name };
+}
+
+async function heartbeat() {
+  const current = engine?.state();
+  if (!current || !config.stationId) return;
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 15_000);
+  try {
+    await fetch(`${config.apiBase}/camera-sender/${config.stationId}/status`, {
+      method: 'POST', signal: abort.signal,
+      headers: { Authorization: config.token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        host: 'Photo Floor page', source: config.source, waiting: current.waiting + current.held + current.rejected.length,
+        lastSentName: current.lastSentName,
+        lastSentSecondsAgo: current.lastSentAt === null ? null : Math.round((Date.now() - current.lastSentAt) / 1000),
+        error: current.error || (current.retrying[0] ? `Trying ${current.retrying[0].name} again: ${current.retrying[0].reason}` : ''),
+        via: 'browser',
+      }),
+    });
+  } catch { /* shown by the next round's upload */ } finally {
+    clearTimeout(timer);
+  }
+}
+
+function start(message: Extract<ToWorker, { type: 'start' }>) {
+  engine = createEngine({
+    folder: browserFolder(message.folder),
+    upload: uploadShot,
+    typeAt: (time) => typeAt(config.types, time),
+    linkedSince: () => config.linkedSince,
+    deviceId: message.deviceId,
+    settleMs: message.settleMs,
+  });
+  let lastTick = Date.now();
+  let lastBeat = 0;
+  let inRound = false;
+  let beating = false;
+  // Every tick: the state goes to the page (also in the middle of a long round, so the page knows
+  // the worker is alive), the heartbeat goes to the server on its own pace, and a new round starts
+  // when the last one has finished. Nothing here waits on a round.
+  setInterval(() => {
+    const now = Date.now();
+    if (now - lastTick > asleepAfterMs) asleep = { at: now, ms: now - lastTick };
+    lastTick = now;
+    const current = engine;
+    if (!current || !config.stationId || !config.enabled) return;
+    post({ type: 'state', state: current.state(), asleep });
+    if (!beating && now - lastBeat >= message.heartbeatMs) {
+      lastBeat = now;
+      beating = true;
+      void heartbeat().finally(() => { beating = false; });
+    }
+    if (inRound) return;
+    inRound = true;
+    current.round()
+      .then((state) => post({ type: 'state', state, asleep }))
+      .catch(() => { /* engine rounds report their own problems; the next tick tries again */ })
+      .finally(() => { inRound = false; });
+  }, message.roundMs);
+}
+
+scope.onmessage = (event: MessageEvent<ToWorker>) => {
+  const message = event.data;
+  if (message.type === 'start') start(message);
+  else if (message.type === 'config') config = { ...config, ...message.config };
+  else if (message.type === 'sendHeld') engine?.sendHeld();
+  else if (message.type === 'flush') {
+    if (!engine || !config.stationId || !config.enabled) {
+      post({ type: 'flushed', id: message.id, state: engine?.state() ?? null });
+      return;
+    }
+    engine.flush(message.timeoutMs).then(
+      (state) => post({ type: 'flushed', id: message.id, state }),
+      (error: unknown) => post({ type: 'flushFailed', id: message.id, message: error instanceof Error ? error.message : String(error) }),
+    );
+  }
+};

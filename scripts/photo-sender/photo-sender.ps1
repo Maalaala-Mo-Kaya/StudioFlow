@@ -286,6 +286,9 @@ while ($true) {
       $key2 = $file.FullName.ToLower()
       $present[$key2] = $true
       if ($offline) { $waiting++; continue }
+      # A long round (many shots) still reports every few seconds, so the Photo Floor does not show
+      # "not heard from" while it is busy sending. Write-SenderStatus waits 5 s between reports.
+      [void](Write-SenderStatus $lastWaiting $false)
       $shotId = $null
       if ($delivered.ContainsKey($key2)) {
         $shotId = Get-UploadId $file

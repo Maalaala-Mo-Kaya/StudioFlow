@@ -1,0 +1,55 @@
+rules_version = '2';
+
+// StudioFlow owner's website (see scripts/owner-sync/README.md).
+// - Only the studio's sync account (on the studio PC) writes the figures and the files.
+// - Only the owner accounts read them. Nobody else can read anything.
+// - The owner may ask for a file for other dates (ownerRequests): the studio PC builds it.
+//
+// The placeholders are filled in by scripts/owner-sync/setup-rules.mjs into firestore.rules.deploy:
+//   __STUDIO_UID__   the Firebase Auth user id of the studio's sync account
+//   __OWNER_UIDS__   the owner accounts' user ids, as a list: 'uid1', 'uid2'
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isStudio() {
+      return request.auth != null && request.auth.uid == '__STUDIO_UID__';
+    }
+    function isOwner() {
+      return request.auth != null && request.auth.uid in [__OWNER_UIDS__];
+    }
+
+    match /owner/{doc} {
+      allow read: if isOwner() || isStudio();
+      allow write: if isStudio();
+    }
+
+    match /ownerFiles/{key} {
+      allow read: if isOwner() || isStudio();
+      allow write: if isStudio();
+    }
+
+    match /ownerChunks/{piece} {
+      allow read: if isOwner() || isStudio();
+      allow write: if isStudio();
+    }
+
+    match /ownerRequests/{id} {
+      allow read: if isOwner() || isStudio();
+      allow create: if isOwner() && validRequest();
+      allow update: if isStudio();
+      allow delete: if isStudio() || isOwner();
+    }
+
+    function validRequest() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['kind', 'from', 'to', 'status', 'createdAt', 'by'])
+        && data.keys().hasAll(['kind', 'from', 'to', 'status', 'createdAt', 'by'])
+        && data.kind in ['audit', 'overall', 'mua', 'dayclose']
+        && data.from is string && data.from.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.to is string && data.to.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.from <= data.to
+        && data.status == 'new'
+        && data.createdAt == request.time
+        && data.by == request.auth.uid;
+    }
+  }
+}

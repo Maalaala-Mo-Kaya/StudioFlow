@@ -6,6 +6,7 @@ import { formatJobOrderNo } from '../../../utils/formatters';
 import { agoLabel, SENDER_OFFLINE_AFTER_S, sinceLabel, type CameraStatus } from '../../camera/cameraApi';
 import type { useCameraLink } from '../useCameraLink';
 import { AutoSendPanel } from '../../camera/autoSend/AutoSendPanel';
+import { AutoSendStrip } from '../../camera/autoSend/AutoSendStrip';
 import type { AutoSend } from '../../camera/autoSend/useAutoSend';
 
 type CameraLink = ReturnType<typeof useCameraLink>;
@@ -154,6 +155,62 @@ export const CameraImportPanel: React.FC<{ link: CameraLink; disabled: boolean; 
         </div>
       )}
     </section>
+  );
+};
+
+/**
+ * The camera's path to this client, for the on-set popup (which covers the Camera Auto-Import
+ * panel): sender online or not, shots waiting, import errors, Auto-send problems. When nothing
+ * arrives, this says at which step the shots are stuck.
+ */
+export const ShotFlowStatus: React.FC<{ link: CameraLink; autoSend: AutoSend; clientId: string; disabled: boolean }> = ({ link, autoSend, clientId, disabled }) => {
+  const { camera, error } = link;
+  if (!camera) return null;
+  const client = camera.client;
+  const here = client?.id === clientId;
+  const state = autoSend.status === 'running' ? autoSend.state : null;
+  const first = (client?.name ?? '').split(' ')[0];
+  return (
+    <div className="mt-3 space-y-2">
+      {/* Auto-send's state, camera off, server import errors and held shots: one line each, with the fix. */}
+      <AutoSendStrip autoSend={autoSend} camera={camera} />
+      {camera.enabled && !camera.folderOk && (
+        <Notice tone="red">The camera folder of {camera.name} can't be found on the server PC ({camera.watchFolder}). Check that the drive or share is connected.</Notice>
+      )}
+      {camera.enabled && client && !here && (
+        <Notice>{camera.name} on this device is sending to <strong className="mx-1">{client.name}</strong>, not to this client. Shots taken now go to them.</Notice>
+      )}
+      {/* Auto-send on this page reports in the strip; the Photo Sender (or a silent Auto-send elsewhere) here. */}
+      {camera.enabled && camera.sender && !(camera.sender.via === 'browser' && autoSend.status === 'running')
+        && <SenderStatus sender={camera.sender} />}
+      {error && <Notice tone="red"><span><strong>Camera import problem:</strong> {error}</span></Notice>}
+      {camera.enabled && camera.waiting > 0 && (
+        <Notice>
+          <span>
+            {camera.waiting} photo{camera.waiting === 1 ? ' is' : 's are'} in the camera folder but not assigned to anyone
+            {here ? ' (they were there before this client was linked).' : '.'}
+          </span>
+          {here && (
+            <button type="button" disabled={disabled} onClick={() => void link.claimWaiting()}
+              className="btn-tactile mt-2 sm:mt-0 sm:ml-3 shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 bg-gold text-on-gold text-[10px] font-black uppercase tracking-wider cursor-pointer disabled:opacity-50">
+              <Send className="w-3 h-3" /> Send them to {first}
+            </button>
+          )}
+        </Notice>
+      )}
+      {state && state.rejected.length > 0 && (
+        <Notice tone="red">
+          <span>Not sent (left on this laptop): {state.rejected.slice(0, 3).map((item) => `${item.name}: ${item.reason}`).join(' · ')}
+            {state.rejected.length > 3 ? ` · and ${state.rejected.length - 3} more` : ''}</span>
+        </Notice>
+      )}
+      {camera.enabled && here && (
+        <p className="m-0 font-mono text-[10px] text-neutral-500">
+          Last photo filed into this client's folder {sinceLabel(camera.lastImport)} · camera folder checked {sinceLabel(camera.lastScan)}
+          {camera.sessionImported ? ` · ${camera.sessionImported} this session` : ''}
+        </p>
+      )}
+    </div>
   );
 };
 

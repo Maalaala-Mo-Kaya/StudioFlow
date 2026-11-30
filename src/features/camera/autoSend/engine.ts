@@ -15,8 +15,16 @@
  *   only deleted later, and it does not hold up the shots behind it.
  * - Shots wait on the laptop while no client is linked, and shots taken before the client was
  *   linked are held until someone sends them on purpose (they may belong to the previous client).
- * - A shot the server refuses (not a photo, too large) is set aside, so it doesn't block the rest.
- *   No answer, a refused login or a camera turned off stops the round; it is tried again later.
+ * - A shot the server refuses (not a photo, too large) is set aside, so it doesn't block the rest,
+ *   and tried again every few minutes. No answer or a refused login stops the round; it is tried
+ *   again next round.
+ * - Sending never stops for good on an error (the studio is busy):
+ *   - A shot that fails on its own (any other error) waits a little longer before each next try
+ *     (5 s … 2 min) while the shots behind it go on. Two shots failing in one round means it is
+ *     the server (camera off, server busy): the round stops and they are tried again next round.
+ *   - Every call to the folder has a time limit, so one that never answers can't hold a round.
+ *   - A round stops starting uploads after `budgetMs`; a big backlog goes over several rounds, and
+ *     the state (shots sent, last sent) is updated after each shot.
  */
 import { tagOf, tagged, untagged } from '../shotTag';
 
@@ -58,8 +66,10 @@ export interface EngineState {
   held: number;
   /** Sent, but the laptop copy is still open in another program; deleted later. */
   stuck: number;
-  /** Shots the server refused (left on the laptop). */
+  /** Shots the server refused (left on the laptop; tried again every few minutes). */
   rejected: { name: string; reason: string }[];
+  /** Shots whose last upload failed on their own: each waits a little longer before its next try, and the others go on. */
+  retrying: { name: string; reason: string; tries: number }[];
   sent: number;
   lastSentName: string;
   lastSentAt: number | null;
@@ -77,6 +87,28 @@ export interface EngineOptions {
   deviceId: string;
   now?: () => number;
   settleMs?: number;
+  /** A round stops starting uploads after this long, so a big backlog never freezes the state (the next round goes on). */
+  budgetMs?: number;
+  /** How long a look at the folder, a read and a delete may take before they count as failed. */
+  limits?: { list: number; read: number; remove: number };
+}
+
+/** A shot that failed on its own waits this long before its next try (by the number of failures). */
+const retryDelaysMs = [5_000, 15_000, 45_000, 120_000];
+/** A shot the server refused is tried again after this long (it may have been a passing problem). */
+export const REJECT_RETRY_MS = 5 * 60_000;
+/** This many different shots failing in one round means the server has a problem, not the shots: stop the round. */
+const failuresToStop = 2;
+
+/** `work`, or a failure after `ms` (a call to the folder that never answers must not stop sending). */
+function within<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${what} did not answer within ${Math.round(ms / 1000)} s.`)), ms);
+    work.then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (error: unknown) => { clearTimeout(timer); reject(error instanceof Error ? error : new Error(String(error))); },
+    );
+  });
 }
 
 const photoFile = /\.(jpe?g|png|webp|gif|avif)$/i;
@@ -110,23 +142,29 @@ export function sendName(entry: FolderEntry, typeAt: (time: number) => string) {
 }
 
 const initial: EngineState = {
-  phase: 'idle', waiting: 0, held: 0, stuck: 0, rejected: [], sent: 0, lastSentName: '', lastSentAt: null, error: '',
+  phase: 'idle', waiting: 0, held: 0, stuck: 0, rejected: [], retrying: [], sent: 0, lastSentName: '', lastSentAt: null, error: '',
 };
 
 export function createEngine(options: EngineOptions) {
   const now = options.now ?? Date.now;
   const settleMs = options.settleMs ?? 2_000;
+  const budgetMs = options.budgetMs ?? 15_000;
+  const limits = options.limits ?? { list: 30_000, read: 60_000, remove: 15_000 };
   const seen = new Map<string, { size: number; lastModified: number }>();
   const delivered = new Map<string, string>();
-  const rejected = new Map<string, { id: string; name: string; reason: string }>();
+  const rejected = new Map<string, { id: string; name: string; reason: string; at: number }>();
+  const failing = new Map<string, { id: string; name: string; reason: string; tries: number; until: number }>();
   let heldReleasedFor: number | null = null;
   let running: Promise<EngineState> | null = null;
   let state: EngineState = initial;
 
+  const remove = (path: string) => within(options.folder.remove(path), limits.remove, 'Deleting the laptop copy');
+
   async function pass(flush: boolean): Promise<EngineState> {
+    const started = now();
     let entries: FolderEntry[];
     try {
-      entries = (await options.folder.list()).filter((entry) => isSendable(entry.name));
+      entries = (await within(options.folder.list(), limits.list, 'The folder')).filter((entry) => isSendable(entry.name));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       // A folder the rules refuse says why on its own; anything else is a read problem.
@@ -135,7 +173,7 @@ export function createEngine(options: EngineOptions) {
     }
     entries.sort((a, b) => a.lastModified - b.lastModified || (a.path < b.path ? -1 : Number(a.path > b.path)));
     const present = new Set(entries.map((entry) => entry.path));
-    for (const map of [seen, delivered, rejected]) {
+    for (const map of [seen, delivered, rejected, failing]) {
       for (const path of [...map.keys()]) if (!present.has(path)) map.delete(path);
     }
 
@@ -144,13 +182,17 @@ export function createEngine(options: EngineOptions) {
     let held = 0;
     let stuck = 0;
     let stop: UploadError | null = null;
+    /** Shots that failed on their own in this round (if the round then stops, it was the server, not them). */
+    const failedNow: string[] = [];
+    let lastFailure: UploadError | null = null;
+    let sentNow = 0;
     let { sent, lastSentName, lastSentAt } = state;
     for (const entry of entries) {
       const id = uploadId(options.deviceId, entry);
       if (delivered.has(entry.path)) {
         if (delivered.get(entry.path) === id) {
           try {
-            await options.folder.remove(entry.path);
+            await remove(entry.path);
             delivered.delete(entry.path);
           } catch {
             stuck++;
@@ -160,11 +202,16 @@ export function createEngine(options: EngineOptions) {
         // A new shot under the same name: send it like any other.
         delivered.delete(entry.path);
       }
-      if (rejected.get(entry.path)?.id === id) continue;
+      const refusal = rejected.get(entry.path);
+      if (refusal?.id === id && now() - refusal.at < REJECT_RETRY_MS) continue;
       rejected.delete(entry.path);
       if (linked === null) { waiting++; continue; }
       if (entry.lastModified < linked - LINK_GRACE_MS && heldReleasedFor !== linked) { held++; continue; }
-      if (stop) { waiting++; continue; }
+      // Out of time for this round (a big backlog): the next round goes on, so the state stays fresh.
+      if (stop || now() - started >= budgetMs) { waiting++; continue; }
+      const failed = failing.get(entry.path);
+      if (failed && failed.id !== id) failing.delete(entry.path);
+      else if (failed && !flush && now() < failed.until) { waiting++; continue; }
 
       const before = seen.get(entry.path);
       seen.set(entry.path, { size: entry.size, lastModified: entry.lastModified });
@@ -173,9 +220,9 @@ export function createEngine(options: EngineOptions) {
 
       let body: Blob;
       try {
-        body = await options.folder.read(entry.path);
+        body = await within(options.folder.read(entry.path), limits.read, 'Reading the shot');
       } catch {
-        // Still being written (or just removed): look again next time.
+        // Still being written (or just removed, or the disk is slow): look again next time.
         waiting++;
         continue;
       }
@@ -188,23 +235,41 @@ export function createEngine(options: EngineOptions) {
       } catch (error) {
         const failure = error instanceof UploadError ? error : new UploadError(error instanceof Error ? error.message : String(error), 0);
         if (failure.status === 400 || failure.status === 413) {
-          rejected.set(entry.path, { id, name: entry.name, reason: failure.message });
+          rejected.set(entry.path, { id, name: entry.name, reason: failure.message, at: now() });
           continue;
         }
         waiting++;
-        stop = failure;
+        // No answer or a refused login: nothing will go now. Stop the round, try again next one.
+        if (failure.status === 0 || failure.status === 401 || failure.status === 403) { stop = failure; continue; }
+        // Any other failure may be this shot's own: it waits a little longer each time, the others go on.
+        const tries = (failed?.id === id ? failed.tries : 0) + 1;
+        failing.set(entry.path, {
+          id, name: entry.name, reason: failure.message, tries,
+          until: now() + retryDelaysMs[Math.min(tries, retryDelaysMs.length) - 1],
+        });
+        failedNow.push(entry.path);
+        lastFailure = failure;
+        if (failedNow.length >= failuresToStop) stop = failure;
         continue;
       }
       seen.delete(entry.path);
+      failing.delete(entry.path);
       sent++;
+      sentNow++;
       lastSentName = entry.name;
       lastSentAt = now();
+      // Progress shows while a long round is still going (heartbeat, Photo Floor strip).
+      state = { ...state, sent, lastSentName, lastSentAt };
       try {
-        await options.folder.remove(entry.path);
+        await remove(entry.path);
       } catch {
         delivered.set(entry.path, id);
         stuck++;
       }
+    }
+    // The server had a problem, not the shots: they are tried again next round, without the extra wait.
+    if (stop && stop.status !== 0 && stop.status !== 401 && stop.status !== 403) {
+      for (const path of failedNow) failing.delete(path);
     }
 
     let phase: Phase = linked === null ? 'no-client' : waiting ? 'sending' : 'idle';
@@ -212,10 +277,15 @@ export function createEngine(options: EngineOptions) {
     if (stop) {
       phase = stop.status === 0 ? 'offline' : stop.status === 401 || stop.status === 403 ? 'refused' : 'paused';
       error = stop.status === 0 ? "StudioFlow can't be reached. Shots wait on this laptop." : stop.message;
+    } else if (lastFailure && !sentNow) {
+      // Only failures this round (e.g. the one shot left keeps failing): not sending right now.
+      phase = 'paused';
+      error = lastFailure.message;
     }
     state = {
       phase, waiting, held, stuck, sent, lastSentName, lastSentAt, error,
       rejected: [...rejected.values()].map(({ name, reason }) => ({ name, reason })),
+      retrying: [...failing.values()].map(({ name, reason, tries }) => ({ name, reason, tries })),
     };
     return state;
   }

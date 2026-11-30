@@ -87,11 +87,12 @@ export interface FolderListing {
 
 type CameraAction = 'scan' | 'start' | 'end' | 'claim-waiting';
 
-export function cameraAction(id: string, action: CameraAction, registration?: string) {
+export function cameraAction(id: string, action: CameraAction, registration?: string, signal?: AbortSignal) {
   return pb.send<CameraStatus>(`${workflowApi}/camera/${id}/${action}`, {
     method: 'POST',
     body: registration ? { registration } : {},
     requestKey: null,
+    signal,
   });
 }
 

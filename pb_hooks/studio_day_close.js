@@ -1,0 +1,225 @@
+// Cashier day close: at the end of the day each cashier counts what they took in (cash in the drawer,
+// GCash / Maya / card totals) and saves it here. The server works out, from the payments and refunds
+// themselves, what that cashier should have, and keeps both side by side, so the cashier, the admin
+// and the owner (online, see studio_owner_online.js) all read the same numbers.
+//
+// - Expected, per method = payments the cashier recorded that day (completed, not voided) minus
+//   refunds they gave back that day. Cash is the whole drawer, so its expected amount (saved with the
+//   count) also holds the change fund the drawer started with; the live figures don't include it.
+// - A close is never changed or deleted. Counting again saves a new close (a recount); the latest one
+//   is the day's count, and the earlier ones stay on record.
+// - The figures are live: a payment recorded after the count, or a payment voided later, shows as a
+//   change since the count (`afterClose`), so nothing moves silently.
+// - "Today" is the studio day in Asia/Manila (UTC+8).
+const METHODS = ["cash", "gcash", "maya", "card"];
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** How far back a cashier may still close a day they forgot. */
+const CLOSE_BACK_DAYS = 7;
+
+const cents = (value) => Math.round(Number(value || 0) * 100);
+const pesos = (value) => Math.round(value) / 100;
+const zero = () => ({ cash: 0, gcash: 0, maya: 0, card: 0 });
+
+function validDay(value) {
+  if (!DAY.test(value || "")) return false;
+  const instant = new Date(value + "T00:00:00Z");
+  return Number.isFinite(instant.getTime()) && instant.toISOString().slice(0, 10) === value;
+}
+function today(now = Date.now()) {
+  return new Date(now + 8 * 3600000).toISOString().slice(0, 10);
+}
+function addDays(day, count) {
+  return new Date(Date.parse(day + "T00:00:00Z") + count * 86400000).toISOString().slice(0, 10);
+}
+/** Manila day → UTC bound as PocketBase stores datetimes ("2026-11-21 16:00:00.000Z"). */
+function dayStart(day) {
+  return new Date(Date.parse(day + "T00:00:00+08:00")).toISOString().replace("T", " ");
+}
+function studioDay(value) {
+  const time = Date.parse(String(value).replace(" ", "T"));
+  return Number.isFinite(time) ? new Date(time + 8 * 3600000).toISOString().slice(0, 10) : "";
+}
+const later = (a, b) => Date.parse(String(a).replace(" ", "T")) > Date.parse(String(b).replace(" ", "T"));
+
+/** Payments and refunds of the Manila days from..to, as plain rows. */
+function movements(app, from, to) {
+  const start = dayStart(from);
+  const end = dayStart(addDays(to, 1));
+  const payments = arrayOf(new DynamicModel({
+    id: "", receipt_no: "", cashier_id: "", cashier_name: "", payment_method: "", amount: 0, status: "", created: "", voided_at: "",
+  }));
+  app.db().newQuery(`SELECT id, receipt_no, cashier_id, cashier_name, payment_method, amount, COALESCE(status, '') AS status,
+      created, COALESCE(voided_at, '') AS voided_at
+    FROM payments WHERE created >= {:start} AND created < {:end} ORDER BY created`).bind({ start, end }).all(payments);
+  const refunds = arrayOf(new DynamicModel({
+    id: "", refund_no: "", refunded_by_id: "", refunded_by: "", method: "", amount: 0, created: "",
+  }));
+  app.db().newQuery(`SELECT id, refund_no, refunded_by_id, refunded_by, method, amount, created
+    FROM refunds WHERE created >= {:start} AND created < {:end} ORDER BY created`).bind({ start, end }).all(refunds);
+  return {
+    payments: payments.map((row) => ({
+      id: row.id, receipt: row.receipt_no, cashier: row.cashier_id, name: row.cashier_name, method: row.payment_method,
+      amount: cents(row.amount), voided: (row.status || "completed") === "voided", voidedAt: row.voided_at,
+      created: row.created, day: studioDay(row.created),
+    })),
+    refunds: refunds.map((row) => ({
+      id: row.id, refund: row.refund_no, cashier: row.refunded_by_id, name: row.refunded_by, method: row.method,
+      amount: cents(row.amount), created: row.created, day: studioDay(row.created),
+    })),
+  };
+}
+
+/** What one cashier's drawer should hold for their movements (centavos, per method). */
+function tally(payments, refunds) {
+  const collected = zero();
+  const refunded = zero();
+  const voided = zero();
+  let count = 0;
+  for (const payment of payments) {
+    const method = METHODS.includes(payment.method) ? payment.method : "cash";
+    if (payment.voided) { voided[method] += payment.amount; continue; }
+    collected[method] += payment.amount;
+    count++;
+  }
+  for (const refund of refunds) refunded[METHODS.includes(refund.method) ? refund.method : "cash"] += refund.amount;
+  const expected = zero();
+  for (const method of METHODS) expected[method] = collected[method] - refunded[method];
+  return { collected, refunded, voided, expected, payments: count, voids: payments.length - count, refunds: refunds.length };
+}
+
+const toPesos = (values) => Object.fromEntries(METHODS.map((method) => [method, pesos(values[method] || 0)]));
+const sum = (values) => METHODS.reduce((total, method) => total + (values[method] || 0), 0);
+
+function closeSummary(record) {
+  const read = (field) => { try { return JSON.parse(record.getString(field) || "null"); } catch (_) { return null; } };
+  return {
+    id: record.id, closeNo: record.getString("close_no"), day: record.getString("day"),
+    cashierId: record.getString("cashier_id"), cashierName: record.getString("cashier_name"),
+    recount: record.getInt("recount"), float: record.getFloat("float"),
+    counted: read("counted") || toPesos(zero()), expected: read("expected") || toPesos(zero()),
+    difference: read("difference") || toPesos(zero()), detail: read("detail") || {},
+    note: record.getString("note"), closedAt: record.getString("created"),
+  };
+}
+
+/**
+ * Every cashier's day for the Manila days from..to: live figures from the records, the latest count
+ * and how many counts there were, and what changed since the count. `cashierId` limits it to one.
+ */
+function report(app, from, to, cashierId) {
+  const { payments, refunds } = movements(app, from, to);
+  const closes = app.findRecordsByFilter("cashier_day_closes", "day >= {:from} && day <= {:to}" + (cashierId ? " && cashier_id = {:cashier}" : ""),
+    "created", 0, 0, { from, to, cashier: cashierId || "" }).map(closeSummary);
+  const days = new Map();
+  const entry = (day, id, name) => {
+    const key = day + "|" + id;
+    if (!days.has(key)) days.set(key, { day, cashierId: id, cashierName: name || "", payments: [], refunds: [], closes: [] });
+    const found = days.get(key);
+    if (!found.cashierName && name) found.cashierName = name;
+    return found;
+  };
+  for (const payment of payments) if (!cashierId || payment.cashier === cashierId) entry(payment.day, payment.cashier, payment.name).payments.push(payment);
+  for (const refund of refunds) if (!cashierId || refund.cashier === cashierId) entry(refund.day, refund.cashier, refund.name).refunds.push(refund);
+  for (const close of closes) entry(close.day, close.cashierId, close.cashierName).closes.push(close);
+
+  const rows = [...days.values()].map((item) => {
+    const live = tally(item.payments, item.refunds);
+    const close = item.closes[item.closes.length - 1] || null;
+    let afterClose = null;
+    let difference = null;
+    let status = "open";
+    if (close) {
+      // Recorded after the count, or voided after it: the drawer was counted without them.
+      const since = tally(
+        item.payments.filter((payment) => later(payment.created, close.closedAt)),
+        item.refunds.filter((refund) => later(refund.created, close.closedAt)),
+      );
+      const voidedSince = item.payments.filter((payment) => payment.voided && payment.voidedAt && !later(payment.created, close.closedAt)
+        && later(payment.voidedAt, close.closedAt));
+      afterClose = {
+        payments: since.payments, refunds: since.refunds, voids: voidedSince.length,
+        amount: pesos(sum(since.expected) - voidedSince.reduce((total, payment) => total + payment.amount, 0)),
+        receipts: item.payments.filter((payment) => later(payment.created, close.closedAt)).map((payment) => payment.receipt).filter(Boolean),
+      };
+      // Against the records as they are now (the change fund counts as cash): a payment recorded after
+      // the count makes the day off until the cashier counts again.
+      const now = zero();
+      for (const method of METHODS) now[method] = cents(close.counted[method]) - live.expected[method] - (method === "cash" ? cents(close.float) : 0);
+      difference = toPesos(now);
+      const offNow = METHODS.some((method) => now[method] !== 0);
+      const offAtCount = METHODS.some((method) => cents(close.difference[method]) !== 0);
+      status = !offNow ? "matched" : offAtCount ? "difference" : "changed";
+    }
+    return {
+      day: item.day, cashierId: item.cashierId, cashierName: item.cashierName || (item.cashierId ? "" : "Not recorded"),
+      collected: toPesos(live.collected), refunded: toPesos(live.refunded), voided: toPesos(live.voided),
+      expected: toPesos(live.expected), expectedTotal: pesos(sum(live.expected)),
+      payments: live.payments, voids: live.voids, refunds: live.refunds,
+      receipts: item.payments.filter((payment) => !payment.voided).map((payment) => payment.receipt).filter(Boolean),
+      close, closes: item.closes.length, history: item.closes, afterClose, difference, status,
+    };
+  });
+  rows.sort((a, b) => (a.day === b.day ? a.cashierName.localeCompare(b.cashierName) : a.day < b.day ? 1 : -1));
+  return { from, to, methods: METHODS, rows };
+}
+
+/** Reads a counted amount in pesos (0 when blank). */
+function amount(value, label) {
+  if (value === undefined || value === null || value === "") return 0;
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < 0 || number > 100000000 || Math.abs(number * 100 - Math.round(number * 100)) > 1e-6) {
+    throw new BadRequestError("Enter " + label + " in pesos (0 or more, up to 2 decimals).");
+  }
+  return cents(number);
+}
+
+/** Saves a count for `account` (route: POST /api/studioflow/day-close). */
+function close(app, account, body) {
+  const day = String(body?.day || today());
+  const now = today();
+  if (!validDay(day) || day > now) throw new BadRequestError("Choose today or an earlier day.");
+  if (day < addDays(now, -CLOSE_BACK_DAYS)) throw new BadRequestError("Only the last " + CLOSE_BACK_DAYS + " days can be closed here. Ask the admin.");
+  const input = body?.counted || {};
+  const counted = zero();
+  for (const method of METHODS) counted[method] = amount(input[method], method === "cash" ? "the cash in the drawer" : "the " + method.toUpperCase() + " total");
+  // Cash is the whole drawer, so it also holds the change fund it started the day with.
+  const float = amount(body?.float, "the change fund");
+  const note = String(body?.note ?? "").trim().replace(/\s+/g, " ").slice(0, 500);
+
+  let saved;
+  app.runInTransaction((tx) => {
+    // Serialize closes (the number and the recount count).
+    tx.db().newQuery("UPDATE studio_settings SET id = id WHERE key = 'main'").execute();
+    const live = report(tx, day, day, account.id).rows[0];
+    const expected = zero();
+    if (live) for (const method of METHODS) expected[method] = cents(live.expected[method]);
+    expected.cash += float;
+    const difference = zero();
+    for (const method of METHODS) difference[method] = counted[method] - expected[method];
+    const off = METHODS.some((method) => difference[method] !== 0);
+    if (off && note.length < 3) {
+      throw new ApiError(422, "The count is " + (sum(difference) < 0 ? "short" : "over") + " by ₱" + (Math.abs(sum(difference)) / 100).toFixed(2)
+        + ". Count again, or write a note saying why.");
+    }
+    const previous = tx.findRecordsByFilter("cashier_day_closes", "day = {:day} && cashier_id = {:cashier}", "", 0, 0,
+      { day, cashier: account.id }).length;
+    const last = new DynamicModel({ n: 0 });
+    tx.db().newQuery("SELECT COALESCE(MAX(CAST(SUBSTR(close_no, 4) AS INTEGER)), 0) AS n FROM cashier_day_closes WHERE close_no GLOB 'DC-[0-9]*'").one(last);
+    const ledger = require(__hooks + "/studio_ledger.js");
+    const record = new Record(tx.findCollectionByNameOrId("cashier_day_closes"), {
+      close_no: "DC-" + String(last.n + 1).padStart(6, "0"),
+      day, cashier_id: account.id, cashier_name: ledger.actorName(account), recount: previous,
+      float: pesos(float), counted: toPesos(counted), expected: toPesos(expected), difference: toPesos(difference),
+      detail: live ? {
+        collected: live.collected, refunded: live.refunded, voided: live.voided,
+        payments: live.payments, voids: live.voids, refunds: live.refunds, receipts: live.receipts,
+      } : { payments: 0, voids: 0, refunds: 0, receipts: [] },
+      note,
+    });
+    tx.save(record);
+    saved = closeSummary(record);
+  });
+  return saved;
+}
+
+module.exports = { METHODS, close, closeSummary, report, today, addDays, validDay, CLOSE_BACK_DAYS };

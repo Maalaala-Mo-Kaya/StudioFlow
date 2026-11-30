@@ -18,8 +18,11 @@
     "test:workflow": "node --test scripts/test-studio-workflow.cjs",
     "test:catalog": "node --test scripts/test-catalog-import.cjs",
     "test:autosend": "node --test scripts/test-auto-send.cjs",
+    "test:owner": "node --test scripts/test-owner-sync.mjs",
     "check:excel": "node scripts/check-excel-math.mjs",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "build:owner": "npm run typecheck && vite build --mode owner",
+    "owner-sync": "node scripts/owner-sync/owner-sync.mjs"
   },
   "dependencies": {
     "@fontsource-variable/cinzel": "^5.3.0",
@@ -27,6 +30,7 @@
     "clsx": "^2.1.1",
     "exceljs": "^4.4.0",
     "fflate": "0.8.3",
+    "firebase": "13.3.0",
     "jspdf": "^4.2.1",
     "lucide-react": "^1.68.0",
     "mammoth": "^1.13.0",

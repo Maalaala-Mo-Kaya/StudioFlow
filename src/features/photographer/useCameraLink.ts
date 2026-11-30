@@ -7,6 +7,7 @@ import { currentShotType, noteShotType } from '../camera/shotTypes';
 
 const storageKey = 'studioflow-camera-station';
 const scanInterval = 4_000;
+const scanTimeout = 20_000;
 
 function savedStation() {
   try { return localStorage.getItem(storageKey) || ''; } catch { return ''; }
@@ -51,12 +52,22 @@ export function useCameraLink() {
       if (actionPending.current || scanning) return;
       scanning = true;
       const version = actionVersion.current;
+      // A scan that never answers would stop every later one (`scanning` stays set), so it has a limit.
+      const abort = new AbortController();
+      let timedOut = false;
+      const limit = window.setTimeout(() => { timedOut = true; abort.abort(); }, scanTimeout);
       try {
-        const status = await cameraAction(selectedId, 'scan');
+        const status = await cameraAction(selectedId, 'scan', undefined, abort.signal);
         if (active && version === actionVersion.current) { setLive(status); setError(''); }
       } catch (err) {
-        if (active && version === actionVersion.current) setError(workflowError(err));
+        if (active && version === actionVersion.current) {
+          setError(timedOut
+            ? `The server did not answer the camera check within ${scanTimeout / 1000} s (server PC busy or Wi-Fi weak). New shots may be late; it keeps trying.`
+            : !navigator.onLine ? 'This device is offline. Check the Wi-Fi: new shots can\'t reach the client until it is back.'
+              : workflowError(err));
+        }
       } finally {
+        window.clearTimeout(limit);
         scanning = false;
       }
     };

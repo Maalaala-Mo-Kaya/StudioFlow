@@ -1,5 +1,5 @@
 import React from 'react';
-import { RotateCw } from 'lucide-react';
+import { ClipboardCheck, RotateCw } from 'lucide-react';
 import { formatCurrency } from '../../../utils/formatters';
 
 interface CashierHeaderProps {
@@ -14,6 +14,8 @@ interface CashierHeaderProps {
   /** When the most recent counted payment was made ('' when there are none). */
   lastPaymentAt: string;
   onRefresh: () => void;
+  /** Opens Close my day (the end-of-day count). */
+  onCloseDay?: () => void;
 }
 
 const MANILA = 'Asia/Manila';
@@ -37,6 +39,7 @@ export const CashierHeader: React.FC<CashierHeaderProps> = ({
   refundedToday = 0,
   lastPaymentAt,
   onRefresh,
+  onCloseDay,
 }) => {
   const last = lastPaymentAt ? lastPaymentLabel(lastPaymentAt) : '';
   const refundNote = refundsToday
@@ -60,7 +63,7 @@ export const CashierHeader: React.FC<CashierHeaderProps> = ({
         </p>
       </div>
 
-      <div className="flex items-center gap-3 self-start md:self-auto">
+      <div className="flex flex-wrap items-center gap-3 self-start md:self-auto">
         <div
           className="bg-obsidian-2 border border-gold px-4 py-2.5 text-right"
           title="Payments received since midnight (Philippine time), minus refunds given today; voided payments are not counted. Starts again at ₱0 every midnight."
@@ -73,6 +76,17 @@ export const CashierHeader: React.FC<CashierHeaderProps> = ({
           </span>
           <span className="block font-mono text-[10px] text-neutral-400 mt-0.5">{hasLoaded ? summary : loading ? 'Loading payments…' : 'Payments unavailable'}</span>
         </div>
+        {onCloseDay && (
+          <button
+            type="button"
+            onClick={onCloseDay}
+            title="End of the day: count the drawer and the GCash / Maya / card totals, and check them against the system"
+            className="btn-tactile min-h-[48px] flex items-center gap-2 px-4 py-2.5 bg-gold text-on-gold text-xs font-black uppercase tracking-widest cursor-pointer"
+          >
+            <ClipboardCheck className="w-4 h-4" />
+            <span>Close my day</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={onRefresh}

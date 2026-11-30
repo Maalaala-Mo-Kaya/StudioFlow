@@ -3,7 +3,7 @@ import { downloadBlob } from '../../utils/downloadBlob.ts';
 import { muaEarningsTable, muaReportTable, type MuaPerformanceReport } from './muaPerformance.ts';
 import type { MuaPayoutReport } from './muaPayouts.ts';
 
-interface MuaExportReport {
+export interface MuaExportReport {
   performance: MuaPerformanceReport;
   payouts: MuaPayoutReport;
 }

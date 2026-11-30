@@ -2,13 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { pb } from '../../../db/pocketbase';
 import { workflowApi } from '../../../hooks/useWorkflowData';
 import type { CameraStatus } from '../cameraApi';
-import { shotTypeAt } from '../shotTypes';
-import { createEngine, UploadError, type AutoSendEngine, type EngineState } from './engine';
+import { onShotTypeChange, shotTypeHistory } from '../shotTypes';
+import type { EngineState } from './engine';
 import {
-  browserFolder, folderAccessSupported, folderPermission, isCameraFolder, pickFolder, rememberFolder, savedFolder, WRONG_FOLDER,
+  folderAccessSupported, folderPermission, isCameraFolder, pickFolder, rememberFolder, savedFolder, WRONG_FOLDER,
   type DirectoryHandle,
 } from './browserFolder';
 import { registerFlush, takeLinkStart } from './registry';
+import type { Asleep, FromWorker, ToWorker, WorkerConfig } from './workerProtocol';
 
 export type AutoSendStatus =
   | 'loading'
@@ -26,11 +27,10 @@ export type AutoSendStatus =
 const prefKey = 'studioflow-auto-send';
 const linksKey = 'studioflow-auto-send-links';
 const deviceKey = 'studioflow-device-id';
-/** How often the folder is looked at; a shot goes once it is unchanged on two looks and 1.5 s old. */
+/** How often the worker looks at the folder; a shot goes once it is unchanged on two looks and 1.5 s old. */
 const roundMs = 1_000;
 const settleMs = 1_500;
 const heartbeatMs = 5_000;
-const uploadTimeoutMs = 180_000;
 
 function readPref() {
   try { return localStorage.getItem(prefKey) === 'on'; } catch { return false; }
@@ -63,49 +63,106 @@ function linkTime(key: string, stationId: string) {
   return at;
 }
 
-async function uploadShot(stationId: string, name: string, body: Blob, uploadId: string) {
-  const abort = new AbortController();
-  const timer = window.setTimeout(() => abort.abort(), uploadTimeoutMs);
-  let response: Response;
-  try {
-    response = await fetch(pb.buildURL(`${workflowApi}/camera-sender/${stationId}/upload?${new URLSearchParams({ name })}`), {
-      method: 'POST', body, signal: abort.signal,
-      headers: { Authorization: pb.authStore.token, 'Content-Type': 'application/octet-stream', 'X-Upload-Id': uploadId },
-    });
-  } catch (error) {
-    throw new UploadError(error instanceof Error ? error.message : String(error), 0);
-  } finally {
-    window.clearTimeout(timer);
-  }
-  const reply = await response.json().catch(() => ({})) as { status?: 'saved' | 'already'; name?: string; message?: string };
-  if (!response.ok) throw new UploadError(reply.message || `StudioFlow answered ${response.status}.`, response.status);
-  return { status: reply.status as 'saved' | 'already', name: reply.name || name };
+/** The worker running the sending loop (one per started folder). */
+interface SendWorker {
+  post(message: ToWorker): void;
+  flush(timeoutMs?: number): Promise<void>;
+  stop(): void;
+  /** When the worker last said anything (it sends its state every second while sending). */
+  lastHeard(): number;
+}
+
+/** The worker silent this long (while the page itself ran) counts as dead and is started again. */
+const silentRestartMs = 60_000;
+const watchdogMs = 15_000;
+/** The flush the worker runs is limited by `timeoutMs`; the page waits this much longer at most. */
+const flushGraceMs = 10_000;
+
+function startWorker(onState: (state: EngineState, asleep: Asleep | null) => void, onCrash: () => void): SendWorker {
+  const worker = new Worker(new URL('./autoSend.worker.ts', import.meta.url), { type: 'module', name: 'studioflow-auto-send' });
+  const flushes = new Map<number, { resolve: () => void; reject: (error: Error) => void }>();
+  let nextId = 1;
+  let heard = Date.now();
+  worker.onmessage = (event: MessageEvent<FromWorker>) => {
+    heard = Date.now();
+    const message = event.data;
+    if (message.type === 'state') onState(message.state, message.asleep);
+    else {
+      const waiting = flushes.get(message.id);
+      flushes.delete(message.id);
+      if (message.type === 'flushed') {
+        if (message.state) onState(message.state, null);
+        waiting?.resolve();
+      } else waiting?.reject(new Error(message.message));
+    }
+  };
+  // An error the worker didn't catch (or a worker the browser stopped): start a new one.
+  worker.onerror = (event) => { event.preventDefault(); onCrash(); };
+  return {
+    lastHeard: () => heard,
+    post: (message) => worker.postMessage(message),
+    // Never waits forever (a dead worker would hold Call Client / Mark Done).
+    flush: (timeoutMs = 15_000) => new Promise<void>((resolve, reject) => {
+      const id = nextId++;
+      const timer = window.setTimeout(() => {
+        flushes.delete(id);
+        reject(new Error('Auto-send did not answer. Wait a moment and try again, or turn off Auto-send.'));
+      }, timeoutMs + flushGraceMs);
+      flushes.set(id, {
+        resolve: () => { window.clearTimeout(timer); resolve(); },
+        reject: (error) => { window.clearTimeout(timer); reject(error); },
+      });
+      worker.postMessage({ type: 'flush', id, timeoutMs } satisfies ToWorker);
+    }),
+    stop: () => {
+      worker.terminate();
+      for (const waiting of flushes.values()) waiting.resolve();
+      flushes.clear();
+    },
+  };
 }
 
 /**
  * Auto-send on this device: while the Photo Floor is open, sends the finished shots in the chosen
- * laptop folder to this device's camera on the server (engine.ts holds the rules).
+ * laptop folder to this device's camera on the server. The loop runs in a worker
+ * (autoSend.worker.ts), so it keeps going while EOS Utility covers the browser; engine.ts holds the rules.
  */
 export function useAutoSend(camera: CameraStatus | null) {
   const [status, setStatus] = useState<AutoSendStatus>('loading');
   const [folderName, setFolderName] = useState('');
   const [engineState, setEngineState] = useState<EngineState>();
+  const [asleep, setAsleep] = useState<Asleep | null>(null);
   const [problem, setProblem] = useState('');
+  const [restarted, setRestarted] = useState<{ at: number; why: string } | null>(null);
+  const restart = useRef<(why: string) => void>(() => {});
   const handle = useRef<DirectoryHandle | null>(null);
-  const engine = useRef<AutoSendEngine | null>(null);
+  const worker = useRef<SendWorker | null>(null);
   const releaseLock = useRef<(() => void) | null>(null);
-  const station = useRef(camera);
-  const linkedSince = useRef<number | null>(null);
-  useEffect(() => { station.current = camera; }, [camera]);
+  // What the worker needs from the page; every change is passed on to it.
+  const config = useRef<WorkerConfig>({
+    stationId: '', enabled: false, apiBase: pb.buildURL(workflowApi), token: pb.authStore.token,
+    linkedSince: null, types: shotTypeHistory(), source: '',
+  });
+  const configure = useCallback((patch: Partial<WorkerConfig>) => {
+    config.current = { ...config.current, ...patch };
+    worker.current?.post({ type: 'config', config: patch });
+  }, []);
 
   // When the current client was linked (null: no client). Shots from before that are held.
   const linkKey = camera?.enabled && camera.client ? `${camera.id}|${camera.client.id}|${camera.sessionStarted}` : '';
+  const cameraId = camera?.id ?? '';
+  const enabled = !!camera?.enabled;
   useEffect(() => {
-    linkedSince.current = linkKey && camera ? linkTime(linkKey, camera.id) : null;
-  }, [linkKey, camera]);
+    configure({ linkedSince: linkKey && cameraId ? linkTime(linkKey, cameraId) : null });
+  }, [linkKey, cameraId, configure]);
+  useEffect(() => { configure({ stationId: cameraId, enabled }); }, [cameraId, enabled, configure]);
+  // A refreshed login, and each change of the shot type, reach the worker at once.
+  useEffect(() => pb.authStore.onChange((token) => configure({ token })), [configure]);
+  useEffect(() => onShotTypeChange(() => configure({ types: shotTypeHistory() })), [configure]);
 
   const stopEngine = useCallback(() => {
-    engine.current = null;
+    worker.current?.stop();
+    worker.current = null;
     releaseLock.current?.();
     releaseLock.current = null;
   }, []);
@@ -126,18 +183,14 @@ export function useAutoSend(camera: CameraStatus | null) {
     }
     handle.current = folder;
     setFolderName(folder.name);
-    engine.current = createEngine({
-      folder: browserFolder(folder),
-      upload: (name, body, id) => {
-        const current = station.current;
-        if (!current) return Promise.reject(new UploadError('Choose this device’s camera first.', 409));
-        return uploadShot(current.id, name, body, id);
-      },
-      typeAt: shotTypeAt,
-      linkedSince: () => linkedSince.current,
-      deviceId: deviceId(),
-      settleMs,
-    });
+    const started = startWorker((state, gap) => {
+      setEngineState(state);
+      if (gap) setAsleep((current) => current?.at === gap.at ? current : gap);
+    }, () => restart.current('crashed'));
+    worker.current = started;
+    config.current = { ...config.current, source: folder.name };
+    started.post({ type: 'config', config: config.current });
+    started.post({ type: 'start', folder, deviceId: deviceId(), settleMs, roundMs, heartbeatMs });
     setProblem('');
     setStatus('running');
   }, [stopEngine]);
@@ -164,43 +217,39 @@ export function useAutoSend(camera: CameraStatus | null) {
     return () => { live = false; stopEngine(); };
   }, [startEngine, stopEngine]);
 
-  // The rounds, and the heartbeat the Camera Auto-Import panel shows ("Auto-send online").
-  const stationId = camera?.id;
-  const enabled = !!camera?.enabled;
+  // A worker that crashed or went silent is started again on the same folder (at most every 30 s).
+  // What it had sent is safe: a shot sent twice is answered "already" by the server.
+  const lastRestart = useRef(0);
   useEffect(() => {
-    if (status !== 'running' || !stationId || !enabled) return;
-    let live = true;
-    let lastBeat = 0;
-    const tick = async () => {
-      const current = engine.current;
-      if (!current) return;
-      const result = await current.round();
-      if (!live) return;
-      setEngineState(result);
-      if (Date.now() - lastBeat < heartbeatMs) return;
-      lastBeat = Date.now();
-      const waiting = result.waiting + result.held + result.rejected.length;
-      try {
-        await pb.send(`${workflowApi}/camera-sender/${stationId}/status`, {
-          method: 'POST', requestKey: null,
-          body: {
-            host: 'Photo Floor page', source: handle.current?.name || '', waiting, lastSentName: result.lastSentName,
-            lastSentSecondsAgo: result.lastSentAt === null ? null : Math.round((Date.now() - result.lastSentAt) / 1000),
-            error: result.error, via: 'browser',
-          },
-        });
-      } catch { /* shown by the next round's upload */ }
+    restart.current = (why) => {
+      const folder = handle.current;
+      if (!folder || !worker.current || Date.now() - lastRestart.current < 30_000) return;
+      lastRestart.current = Date.now();
+      console.warn(`Auto-send ${why}; starting it again.`);
+      setRestarted({ at: Date.now(), why });
+      void startEngine(folder);
     };
-    void tick();
-    const timer = window.setInterval(() => void tick(), roundMs);
-    const unregister = registerFlush(stationId, async (timeoutMs) => {
-      const current = engine.current;
-      if (!current) return;
-      const result = await current.flush(timeoutMs);
-      if (live) setEngineState(result);
-    });
-    return () => { live = false; window.clearInterval(timer); unregister(); };
-  }, [status, stationId, enabled]);
+  }, [startEngine]);
+  useEffect(() => {
+    if (status !== 'running' || !cameraId || !enabled) return;
+    let lastCheck = Date.now();
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      // The page itself was frozen or slowed down: the worker was too, so its silence means nothing yet.
+      const pageRan = now - lastCheck < watchdogMs * 2;
+      lastCheck = now;
+      const current = worker.current;
+      if (pageRan && current && now - current.lastHeard() > silentRestartMs) restart.current('stopped answering');
+    }, watchdogMs);
+    return () => window.clearInterval(timer);
+  }, [status, cameraId, enabled]);
+
+  // Before a camera changes client, the page asks the worker to send the last shots first.
+  // (The rounds and the heartbeat run in the worker.)
+  useEffect(() => {
+    if (status !== 'running' || !cameraId || !enabled) return;
+    return registerFlush(cameraId, async (timeoutMs) => { await worker.current?.flush(timeoutMs); });
+  }, [status, cameraId, enabled]);
 
   const choose = useCallback(async () => {
     try {
@@ -245,10 +294,12 @@ export function useAutoSend(camera: CameraStatus | null) {
   }, [stopEngine]);
 
   const sendHeld = useCallback(() => {
-    engine.current?.sendHeld();
+    worker.current?.post({ type: 'sendHeld' });
   }, []);
 
-  return { status, folderName, state: engineState, problem, choose, resume, stop, sendHeld };
+  /** The last time the browser froze or slept this tab (sending stopped for `ms`), or null. */
+  /** `restarted`: the last time the sending worker crashed or went silent and was started again. */
+  return { status, folderName, state: engineState, asleep, restarted, problem, choose, resume, stop, sendHeld };
 }
 
 export type AutoSend = ReturnType<typeof useAutoSend>;

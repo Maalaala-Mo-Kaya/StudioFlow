@@ -12,6 +12,9 @@
 onRecordCreateRequest((e) => {
   // The settlement route attaches its own immutable receipt snapshot.
   e.record.set("discount_snapshot", null);
+  // Who took the money is the signed-in account, never what the request says: the cashier day close
+  // (studio_day_close.js) counts each payment in that account's drawer.
+  if (e.auth && e.auth.collection().name === "users") e.record.set("cashier_id", e.auth.id);
   return e.next();
 }, "payments");
 
