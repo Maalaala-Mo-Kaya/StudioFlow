@@ -44,6 +44,8 @@ export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ rows, loading, ref
   const total = expensesTotal(shown);
   const categories = byCategory(shown);
   const drawer = expensesTotal(shown.filter((row) => row.paidFrom === 'drawer'));
+  // Expenses outside the dates shown (an older day spent, a typo in the date): say so, so none look missing.
+  const outside = rows.filter((row) => !row.voided && !shown.includes(row));
 
   const columns: DataTableColumn<Expense>[] = [
     { id: 'day', header: 'Day', width: 100, accessor: (row) => row.day },
@@ -113,6 +115,17 @@ export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ rows, loading, ref
         ))}
       </div>
 
+      {outside.length > 0 && (
+        <p role="status" className="m-0 flex flex-wrap items-center gap-2 border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
+          <span className="flex-1">
+            {outside.length} other expense{outside.length === 1 ? ' is' : 's are'} dated outside these dates ({peso(expensesTotal(outside))}
+            {', '}{[...new Set(outside.map((row) => row.day))].sort().slice(0, 3).join(', ')}{new Set(outside.map((row) => row.day)).size > 3 ? '…' : ''}).
+            {' '}All time counts them. If a date is wrong, void that expense and record it again with the right day.
+          </span>
+          <button type="button" onClick={() => setRange({ from: '', to: '' })}
+            className="btn-tactile min-h-9 border border-amber-500 px-3 text-[10px] font-black uppercase cursor-pointer">Show all</button>
+        </p>
+      )}
       {receiptError && <p role="alert" className="m-0 border border-red-300 bg-red-50 p-2.5 text-xs text-red-800">{receiptError}</p>}
       <DataTable label="Expenses" rows={shown} columns={columns} getRowId={(row) => row.id}
         loading={loading} refreshing={refreshing} error={error} onRetry={refresh} loadingMessage="Loading expenses…"

@@ -10,8 +10,12 @@ import {
 import { peso } from '../cashier/dayClose';
 
 const amountPattern = /^\d{0,8}(\.\d{0,2})?$/;
+/** How many days before today (Manila) a YYYY-MM-DD day is. */
+const daysBack = (day: string) => Math.round((Date.parse(`${manilaToday()}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86_400_000) || 0;
 const field = 'mt-1 block min-h-11 w-full border bg-panel px-3 font-sans text-sm text-ink';
 const label = 'block text-[11px] font-black uppercase tracking-wider text-ink';
+/** The red star of a required field (the same as the kiosk's). */
+const Required = () => <span aria-hidden="true" className="text-red-600"> *</span>;
 type ReadField = 'amount' | 'day' | 'payee' | 'reference' | 'description';
 
 const PAID_FROM = {
@@ -166,8 +170,15 @@ export const ExpenseForm: React.FC<{ admin?: boolean; onSaved?: (expense: Expens
 
   const value = Number(amount);
   const needsCheck = receipt !== null;
-  const ready = description.trim().length >= 2 && category && amount.trim() !== '' && value > 0
-    && (!needsCheck || checked) && reading === null;
+  // What still has to be filled in before Save (shown beside the button).
+  const missing = [
+    description.trim().length < 2 && 'what it was for',
+    !category && 'a category',
+    !(amount.trim() !== '' && value > 0) && 'the amount',
+    admin && !day && 'the day spent',
+    needsCheck && !checked && 'the “I checked” box',
+  ].filter((item): item is string => Boolean(item));
+  const ready = missing.length === 0 && reading === null;
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -274,7 +285,7 @@ export const ExpenseForm: React.FC<{ admin?: boolean; onSaved?: (expense: Expens
       )}
 
       <label className={`${label} relative`}>
-        What was it for? {fromTag('description')}
+        What was it for?<Required /> {fromTag('description')}
         <input type="text" value={description} maxLength={200} autoComplete="off" required
           placeholder="e.g. Lunch for staff, drinking water, printer ink"
           onChange={(event) => { setDescription(event.target.value); setTyping(true); setSaved(null); edited('description'); }}
@@ -297,14 +308,14 @@ export const ExpenseForm: React.FC<{ admin?: boolean; onSaved?: (expense: Expens
 
       <div className="grid gap-3 sm:grid-cols-2">
         <label className={label}>
-          Category
+          Category<Required />
           <select value={category} required onChange={(event) => setCategory(event.target.value)} className={`${field} border-neutral-400 normal-case tracking-normal`}>
             <option value="">Choose…</option>
             {active.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
         </label>
         <label className={label}>
-          Amount (₱) {fromTag('amount')}
+          Amount (₱)<Required /> {fromTag('amount')}
           <input ref={amountInput} type="text" inputMode="decimal" value={amount} placeholder="0.00" required
             onChange={(event) => { if (amountPattern.test(event.target.value)) { setAmount(event.target.value); edited('amount'); } }}
             className={`${field} ${mark('amount')} text-right font-mono font-bold`} />
@@ -314,11 +325,11 @@ export const ExpenseForm: React.FC<{ admin?: boolean; onSaved?: (expense: Expens
       {admin && (
         <div className="grid gap-3 sm:grid-cols-[minmax(0,12rem)_1fr]">
           <label className={label}>
-            Day spent {fromTag('day')}
+            Day spent<Required /> {fromTag('day')}
             <input type="date" value={day} max={manilaToday()} onChange={(event) => { setDay(event.target.value); edited('day'); }} className={`${field} ${mark('day')}`} />
           </label>
           <fieldset className="m-0 min-w-0 border-0 p-0">
-            <legend className={label}>Where did the money come from?</legend>
+            <legend className={label}>Where did the money come from?<Required /></legend>
             <div className="mt-1 grid gap-2 sm:grid-cols-2">
               {(['outside', 'drawer'] as const).map((option) => (
                 <label key={option} className={`flex cursor-pointer gap-2.5 border p-3 text-xs ${paidFrom === option ? 'border-gold bg-gold-wash' : 'border-neutral-400'}`}>
@@ -349,18 +360,32 @@ export const ExpenseForm: React.FC<{ admin?: boolean; onSaved?: (expense: Expens
         <input type="text" value={note} maxLength={500} onChange={(event) => setNote(event.target.value)} className={`${field} border-neutral-400 normal-case tracking-normal`} />
       </label>
 
+      {admin && daysBack(day) > 31 && (
+        <p role="alert" className="m-0 border border-amber-500 bg-amber-50 p-2.5 text-xs text-amber-900">
+          <b>Check the day spent:</b> {day} is {Math.round(daysBack(day) / 30)} month{Math.round(daysBack(day) / 30) === 1 ? '' : 's'} ago
+          {fromReceipt.has('day') ? ' (read from the receipt, which may have misread it)' : ''}. It counts on that day, not this month.
+        </p>
+      )}
+      {amount && value >= 10000 && (
+        <p role="alert" className="m-0 border border-amber-500 bg-amber-50 p-2.5 text-xs text-amber-900">
+          <b>Check the amount:</b> {peso(value)} is a large expense{fromReceipt.has('amount') ? ', and it was read from the receipt' : ''}. Make sure it is right before saving.
+        </p>
+      )}
       {needsCheck && (
         <label className={`flex cursor-pointer items-start gap-2.5 border p-3 text-xs ${checked ? 'border-emerald-500 bg-emerald-50 text-emerald-900' : 'border-amber-500 bg-amber-50 text-amber-900'}`}>
           <input type="checkbox" checked={checked} onChange={(event) => setChecked(event.target.checked)} className="mt-0.5 size-4 shrink-0" />
-          <span><b>I checked these details against the receipt photo.</b> The reader can misread a number: compare the amount{admin ? ', the date' : ''} and the store before saving.</span>
+          <span><b>I checked these details against the receipt photo.<Required /></b> The reader can misread a number: compare the amount{admin ? ', the date' : ''} and the store before saving.</span>
         </label>
       )}
 
       {error && <p role="alert" className="m-0 border border-red-300 bg-red-50 p-3 text-xs text-red-800">{error}</p>}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="m-0 text-[11px] text-neutral-600">
-          {admin ? PAID_FROM[paidFrom].text : 'Cash taken from your drawer today: Close my day expects that much less cash.'}
-        </p>
+        <div className="m-0 min-w-0 flex-1 text-[11px] text-neutral-600">
+          <p className="m-0"><span className="text-red-600">*</span> Required. {admin ? PAID_FROM[paidFrom].text : 'Cash taken from your drawer today: Close my day expects that much less cash.'}</p>
+          {missing.length > 0 && reading === null && (
+            <p className="m-0 mt-0.5 font-bold text-amber-800">Still needed: {missing.join(', ')}.</p>
+          )}
+        </div>
         <button type="submit" disabled={!ready || saving}
           className="btn-tactile inline-flex min-h-11 items-center gap-2 bg-gold px-5 text-xs font-black uppercase tracking-wider text-on-gold cursor-pointer disabled:opacity-50">
           <Plus className="size-4" aria-hidden="true" /> {saving ? 'Saving…' : 'Save expense'}

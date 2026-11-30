@@ -117,6 +117,8 @@ export interface StudioSettings {
   makeup_look_walkin?: boolean;
   /** Admin → DEV CON: the MUA station is off; clients with makeup go straight to the photographers. */
   mua_station_off?: boolean;
+  /** School level kinds the kiosk does not take right now (utils/levelKinds.ts); empty = every level. */
+  kiosk_levels_off?: string[] | null;
 }
 
 export type RevenueCategory = 'studio' | 'mua';
@@ -322,6 +324,8 @@ export interface Package {
   is_active?: boolean;
   /** Which kiosk form offers it: school, walk-in, or both. Empty = school. */
   client_kind?: ClientKind | 'both' | '';
+  /** School level kinds it is for (utils/levelKinds.ts: 'college', 'shs'…); empty = every level. */
+  levels?: string[] | null;
 }
 
 export interface AddOn {

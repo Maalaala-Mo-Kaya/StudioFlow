@@ -30,6 +30,7 @@ import type { DataTableColumn } from '../../../components/common/DataTable';
 import { MuaPerformancePanel } from './MuaPerformancePanel';
 import { MuaPayoutsPanel } from './MuaPayoutsPanel';
 import { DayClosePanel } from './DayClosePanel';
+import { peso } from '../../cashier/dayClose';
 import { expensesTotal, manilaToday, type ExpenseList } from '../../expenses/expenses';
 import { useWorkflowData } from '../../../hooks/useWorkflowData';
 import { clientGroup, clientSummary } from '../../../utils/clientInfo';
@@ -565,7 +566,7 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
         ] as const).map(([label, amount]) => <div key={label}
           className={`border-2 p-4 ${label === 'Studio net after expenses' ? 'border-gold bg-gold-wash' : 'border-line bg-panel'}`}>
           <p className="text-xs font-black uppercase text-gold-soft">{label}</p>
-          <p className={`font-mono text-xl font-black ${amount < 0 ? 'text-red-600' : ''}`}>{formatCurrency(amount, { exact: true })}</p>
+          <p className={`font-mono text-xl font-black ${amount < 0 ? 'text-red-600' : ''}`}>{amount < 0 ? peso(amount) : formatCurrency(amount, { exact: true })}</p>
         </div>)}
         <p className="text-xs text-neutral-600 sm:col-span-3">
           Net of refunds. Mixed partial payments, excess cash, and charges awaiting review stay unallocated. Settlement and refunds can move cash between categories.

@@ -18,6 +18,7 @@ import {
 import { isMakeupArtistService, registrationAddOns } from './registrationAddOns';
 import { makeRegistrationQuote, recaptureSignature, reconcileRegistration, registrationTerms, termsKey } from './registrationRecovery';
 import { keepValidPicks, missingPicks, optionGroups, picksPayload, type OptionPicks } from '../../utils/packageOptions';
+import { levelKey, packageLevels } from '../../utils/levelKinds';
 import {
   emailPattern, mobilePattern, packageRequiredMessage, registrationFields, registrationNameLimit, validationProps,
   type RegistrationErrors,
@@ -64,6 +65,7 @@ export function useRegistrationForm() {
   const [selectedOrgId, setSelectedOrgId] = useState(initial?.selectedOrgId ?? '');
   const [preferredLevelId, setPreferredLevelId] = useState(initial?.preferredLevelId ?? '');
   const [preferredCourseId, setPreferredCourseId] = useState(initial?.preferredCourseId ?? '');
+  const [levelKind, setLevelKind] = useState(initial?.levelKind ?? '');
   const [section, setSection] = useState(initial?.section ?? '');
   const [department, setDepartment] = useState(initial?.department ?? '');
   const [mobileNumber, setMobileNumber] = useState(initial?.mobileNumber ?? '');
@@ -101,8 +103,21 @@ export function useRegistrationForm() {
     return () => { active = false; };
   }, []);
 
-  const levels = registrationCatalog?.levels.filter((level) => level.organization === selectedOrgId) ?? [];
-  const selectedLevelId = levels.find((level) => level.id === preferredLevelId)?.id ?? '';
+  // Packages for some school levels only: when the levels have different packages, a school client
+  // picks their level first (College, Senior High…) and sees only the packages for it; their school
+  // and level choices later are limited to that level.
+  const levelKinds = registrationCatalog?.levelKinds ?? [];
+  const schoolPackages = packages.filter((pkg) => ['school', 'both'].includes(pkg.client_kind || 'school'));
+  const asksLevel = clientKind === 'school' && levelKinds.length > 1 && schoolPackages.some((pkg) => packageLevels(pkg).length > 0);
+  const chosenLevelKind = levelKinds.some((kind) => kind.key === levelKind) ? levelKind : '';
+  const clientLevel = clientKind !== 'school' ? '' : asksLevel ? chosenLevelKind : levelKinds.length === 1 ? levelKinds[0].key : '';
+  const allLevels = registrationCatalog?.levels ?? [];
+  const schoolsForLevel = clientLevel
+    ? organizations.filter((school) => allLevels.some((level) => level.organization === school.id && levelKey(level.name) === clientLevel))
+    : organizations;
+  const levels = allLevels.filter((level) => level.organization === selectedOrgId && (!clientLevel || levelKey(level.name) === clientLevel));
+  // One level of that kind at the school (the usual case): it is chosen for them.
+  const selectedLevelId = levels.find((level) => level.id === preferredLevelId)?.id ?? (clientLevel && levels.length === 1 ? levels[0].id : '');
   const courses = registrationCatalog?.schoolCourses.flatMap((assignment) =>
     assignment.school_id === selectedOrgId && assignment.level === selectedLevelId && assignment.expand?.course_id
       ? [assignment.expand.course_id] : []
@@ -164,9 +179,15 @@ export function useRegistrationForm() {
     );
   }, []);
 
-  // Packages offered to this type of client (older packages without a type are school packages).
-  const kindPackages = clientKind
-    ? packages.filter((pkg) => [clientKind, 'both'].includes(pkg.client_kind || 'school'))
+  // Packages offered to this type of client (older packages without a type are school packages),
+  // and for a school client, to their level (none until the level is picked, when it is asked).
+  const forLevel = (pkg: (typeof packages)[number]) => {
+    const keys = packageLevels(pkg);
+    if (!keys.length) return true;
+    return clientLevel ? keys.includes(clientLevel) : keys.some((key) => levelKinds.some((kind) => kind.key === key));
+  };
+  const kindPackages = clientKind && !(asksLevel && !chosenLevelKind)
+    ? packages.filter((pkg) => [clientKind, 'both'].includes(pkg.client_kind || 'school') && (clientKind === 'walkin' || forLevel(pkg)))
     : [];
 
   // Add-ons offered to this type of client (older add-ons without a type are offered to both).
@@ -190,7 +211,7 @@ export function useRegistrationForm() {
 
   const draft: RegistrationDraft = {
     requestId, chosenKind: clientKind || chosenKind, selectedPackageId, selectedAddOns, optionPicks, paymentType,
-    familyName, givenName, middleName, gender, studentId, selectedOrgId, preferredLevelId, preferredCourseId,
+    familyName, givenName, middleName, gender, studentId, selectedOrgId, preferredLevelId, preferredCourseId, levelKind,
     section, department, mobileNumber, email, sessionTypeId, eventDate, eventVenue, clientOrg, notes, makeupLookNote,
     termsAccepted, hadSignature: !!signatureBlob, step: stepId, reached: reachedId, notices, reviewNeeded,
     quote: registrationCatalog ? makeRegistrationQuote(selectedPackage, { selected, defaultAddOn }, termsKey(registrationCatalog, clientKind)) : undefined,
@@ -311,7 +332,7 @@ export function useRegistrationForm() {
         if (!eventVenue.trim()) fieldErrors.event_venue = 'Enter the event venue.';
       }
     } else {
-      if (!organizations.some((school) => school.id === selectedOrgId)) fieldErrors.organization = 'Select your school, campus, or organization.';
+      if (!schoolsForLevel.some((school) => school.id === selectedOrgId)) fieldErrors.organization = 'Select your school, campus, or organization.';
       if (!selectedLevelId) fieldErrors.level = 'Select your academic level.';
       if (!selectedCourseId) fieldErrors.course = 'Select a course or strand for this school and academic level.';
     }
@@ -324,7 +345,7 @@ export function useRegistrationForm() {
     const optionsMissing = selectedPackage && clientGender ? missingPicks(packageOptionGroups, clientGender, validPicks) : null;
     if (optionsMissing) fieldErrors.package_options = optionsMissing;
     if (!termsAccepted) fieldErrors.terms_accepted = 'Agree to the Terms & Conditions to proceed.';
-    if (!selectedPackage) fieldErrors.package = packageRequiredMessage;
+    if (!selectedPackage) fieldErrors.package = asksLevel && !chosenLevelKind ? 'Choose your level first, then a package.' : packageRequiredMessage;
     if (!signatureBlob) fieldErrors.signature = 'Provide your digital signature on the signature pad.';
     return fieldErrors;
   };
@@ -456,6 +477,7 @@ export function useRegistrationForm() {
     setSelectedOrgId('');
     setPreferredLevelId('');
     setPreferredCourseId('');
+    setLevelKind('');
     setSection('');
     setDepartment('');
     setChosenKind('');
@@ -512,8 +534,21 @@ export function useRegistrationForm() {
     notes,
     setNotes,
     walkinTerms,
+    // School level asked before the packages
+    levelKinds,
+    asksLevel,
+    levelKind: chosenLevelKind,
+    setLevelKind: (key: string) => {
+      if (key === chosenLevelKind) return;
+      setLevelKind(key);
+      // A package not for the new level is let go (with its option picks).
+      const current = packages.find((pkg) => pkg.id === selectedPackageId);
+      const keys = packageLevels(current);
+      if (current && keys.length && !keys.includes(key)) { setSelectedPackageId(null); setOptionPicks({}); }
+      clearErrors('package', 'organization', 'level', 'course');
+    },
     // Master Data
-    organizations,
+    organizations: schoolsForLevel,
     levels,
     courses,
     packages: kindPackages,

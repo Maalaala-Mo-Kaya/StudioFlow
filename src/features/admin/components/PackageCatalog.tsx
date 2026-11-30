@@ -10,6 +10,7 @@ import { optionGroups } from '../../../utils/packageOptions';
 import { packagePhotoUrls } from '../../../utils/packagePhotos';
 import type { PackageKind } from '../useAdminData';
 import { PACKAGE_KIND_LABELS } from '../packageLabels';
+import { packageLevels } from '../../../utils/levelKinds';
 import { MuaRequirementBadge, RevenueBadge } from './PackageFormInputs';
 
 type Layout = 'cards' | 'list';
@@ -245,6 +246,7 @@ const PackageDetails: React.FC<{ pkg: Package }> = ({ pkg }) => {
     <>
       <div className="flex flex-wrap gap-1">
         <span className="px-2 py-0.5 text-[10px] font-bold uppercase border border-neutral-400">{PACKAGE_KIND_LABELS[kindOf(pkg)]}</span>
+        {packageLevels(pkg).length > 0 && kindOf(pkg) !== 'walkin' && <span className="px-2 py-0.5 text-[10px] font-bold uppercase border border-gold text-gold-soft" title="Shown at the kiosk only to these school levels">{packageLevels(pkg).join(' / ')} only</span>}
         <MuaRequirementBadge required={pkg.requires_mua} revenue={pkg.revenue_category} />
         <RevenueBadge value={pkg.revenue_category} />
         {!pkg.structure && <span className="px-2 py-0.5 text-[10px] font-bold uppercase border border-amber-500 text-amber-800">Not built yet: open to build</span>}
@@ -309,7 +311,7 @@ const PackageRows: React.FC<{
                 {!pkg.structure && <span className="ml-2 text-[9px] font-bold uppercase text-amber-700">Not built yet</span>}
               </td>
               <td className="p-2 text-right font-black text-gold-soft whitespace-nowrap">{formatCurrency(pkg.amount)}</td>
-              <td className="p-2 text-[10px] uppercase whitespace-nowrap">{PACKAGE_KIND_LABELS[kindOf(pkg)]}</td>
+              <td className="p-2 text-[10px] uppercase whitespace-nowrap">{PACKAGE_KIND_LABELS[kindOf(pkg)]}{packageLevels(pkg).length > 0 && kindOf(pkg) !== 'walkin' ? ` · ${packageLevels(pkg).join(' / ')} only` : ''}</td>
               <td className="p-2"><RevenueBadge value={pkg.revenue_category} /></td>
               {/* The controls work on their own, without opening the details. */}
               <td className="p-2" onClick={(event) => event.stopPropagation()}>

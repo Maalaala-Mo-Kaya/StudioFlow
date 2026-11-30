@@ -4,6 +4,7 @@ import type { RevenueCategory } from '../../../types';
 import { formatCurrency } from '../../../utils/formatters';
 import { revenueLabels } from '../packageLabels';
 import type { PackageKind } from '../useAdminData';
+import { levelLabel, type LevelKind } from '../../../utils/levelKinds';
 
 /** Where a package's or add-on's money goes: two clear buttons (Studio / MUA), like "Offered To". */
 export function RevenueInput({ value, onChange, addOn = false }: {
@@ -96,6 +97,44 @@ export function DefaultAddOnInput({ checked, onChange, disabled }: {
 }
 
 /** Which kiosk form offers the package. */
+/**
+ * School levels the package is for (none ticked = every level). The kiosk asks a school client's
+ * level first when the levels have different packages, and shows only theirs.
+ */
+export const PackageLevelsInput: React.FC<{ kinds: readonly LevelKind[]; value: readonly string[]; onChange: (value: string[]) => void }> = ({ kinds, value, onChange }) => {
+  // Levels saved on the package that no school has any more stay visible, so they can be unticked.
+  const shown = [...kinds, ...value.filter((key) => !kinds.some((kind) => kind.key === key)).map((key) => ({ key, label: key }))];
+  const toggle = (key: string) => onChange(value.includes(key) ? value.filter((item) => item !== key) : [...value, key]);
+  return (
+    <fieldset>
+      <legend className="block text-[11px] font-black uppercase mb-1">School levels</legend>
+      {shown.length === 0 ? (
+        <p className="m-0 text-[11px] text-neutral-500">No school levels yet (Schools &amp; Courses). The package is offered to every level.</p>
+      ) : (
+        <>
+          <div className="flex flex-wrap gap-1.5">
+            <button type="button" aria-pressed={value.length === 0} onClick={() => onChange([])}
+              className={`btn-tactile min-h-[38px] px-3 border text-[10px] font-black uppercase cursor-pointer ${value.length === 0 ? 'bg-obsidian text-gold border-line' : 'bg-canvas text-neutral-600 border-neutral-300'}`}>
+              Every level
+            </button>
+            {shown.map((kind) => (
+              <button key={kind.key} type="button" aria-pressed={value.includes(kind.key)} onClick={() => toggle(kind.key)}
+                className={`btn-tactile min-h-[38px] px-3 border text-[10px] font-black uppercase cursor-pointer ${value.includes(kind.key) ? 'bg-obsidian text-gold border-line' : 'bg-canvas text-neutral-600 border-neutral-300'}`}>
+                {value.includes(kind.key) ? '✓ ' : ''}{kind.label} only
+              </button>
+            ))}
+          </div>
+          <p className="m-0 mt-1 text-[11px] leading-snug text-neutral-500">
+            {value.length === 0
+              ? 'Shown to every school client. Pick a level to offer it to those students only.'
+              : `Shown only to ${levelLabel(value, shown)} students. When the levels have different packages, the kiosk first asks the client their level.`}
+          </p>
+        </>
+      )}
+    </fieldset>
+  );
+};
+
 export const PackageKindInput: React.FC<{ value: PackageKind; onChange: (value: PackageKind) => void }> = ({ value, onChange }) => (
   <fieldset>
     <legend className="block text-[11px] font-black uppercase mb-1">Offered To</legend>

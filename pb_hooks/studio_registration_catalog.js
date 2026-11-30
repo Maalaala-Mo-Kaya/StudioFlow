@@ -22,16 +22,37 @@ function configuration(app) {
   const sellable = (collection, source, fields) => list(collection, "is_active = true", "created,id")
     .map((item) => ({ ...project(item, fields), requires_mua: !!workflow.serviceRequirement(item, source) }));
   const settings = list("studio_settings", "key = 'main'", "id")[0];
-  const organizations = list("organizations", "is_active = true", "name,id")
+  // School levels the kiosk doesn't take right now (Admin → Client Types & Sessions): their levels,
+  // and schools left with no level on, are not offered.
+  const levelRules = require(__hooks + "/studio_levels.js");
+  const off = new Set(levelRules.levelsOff(app));
+  const allSchools = list("organizations", "is_active = true", "name,id")
     .map((record) => project(record, ["name", "code", "is_active"]));
-  const activeSchools = new Set(organizations.map(({ id }) => id));
+  const activeSchools = new Set(allSchools.map(({ id }) => id));
   const levels = list("levels", "", "order,name,id").map((record) => project(record, ["name", "organization"]))
-    .filter((level) => activeSchools.has(level.organization));
+    .filter((level) => activeSchools.has(level.organization) && !off.has(levelRules.levelKey(level.name)));
+  const organizations = off.size ? allSchools.filter((school) => levels.some((level) => level.organization === school.id)) : allSchools;
+  const openLevels = new Set(levels.map(({ id }) => id));
   const courses = new Map(list("courses", "", "name,id").map((record) => [record.id, project(record, ["name", "code"])]));
   const schoolCourses = list("school_courses", "", "course_id.name,id").map((record) => {
     const assignment = project(record, ["school_id", "level", "course_id"]);
     return { ...assignment, expand: { course_id: courses.get(assignment.course_id) } };
-  }).filter((assignment) => activeSchools.has(assignment.school_id) && assignment.expand.course_id);
+  }).filter((assignment) => activeSchools.has(assignment.school_id) && openLevels.has(assignment.level) && assignment.expand.course_id);
+
+  // The level kinds at the active schools (studio_levels.js) that are on, in the schools' level order,
+  // each named as most schools name it: the kiosk asks "College or Senior High?" with these.
+  const kinds = new Map();
+  for (const level of levels) {
+    const key = levelRules.levelKey(level.name);
+    if (!key) continue;
+    if (!kinds.has(key)) kinds.set(key, { key, names: new Map() });
+    const names = kinds.get(key).names;
+    const name = String(level.name).trim();
+    names.set(name, (names.get(name) || 0) + 1);
+  }
+  const levelKinds = [...kinds.values()].map(({ key, names }) => ({
+    key, label: [...names.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0],
+  }));
 
   const data = {
     schoolEnabled: settings ? settings.getBool("school_enabled") : true,
@@ -39,12 +60,13 @@ function configuration(app) {
     walkinTerms: settings ? workflow.json(settings, "walkin_terms") : null,
     organizations,
     levels,
+    levelKinds,
     schoolCourses,
     sessionTypes: list("session_types", "is_active = true", "order,name,id")
       .map((record) => project(record, ["name", "code", "on_location", "is_active"])),
     packages: sellable("packages", "package", [
       "collectionId", "collectionName", "name", "code", "amount", "description", "tagline", "client_kind",
-      "inclusions", "freebies", "option_groups", "photo_selection_limit", "structure", "photos", "is_active",
+      "inclusions", "freebies", "option_groups", "photo_selection_limit", "structure", "photos", "is_active", "levels",
     ]),
     addOns: sellable("add_ons", "add_on", [
       "name", "code", "amount", "client_kind", "default_when_no_mua", "catalog_item", "revenue_category", "is_active",

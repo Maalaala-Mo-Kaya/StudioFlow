@@ -29,6 +29,8 @@ export interface PackageBuilderData {
   photo_selection_limit: number;
   requires_mua: boolean;
   client_kind: PackageKind;
+  /** School level kinds it is for ([] = every level). */
+  levels: string[];
   revenue_category: RevenueCategory | '';
   /** The kiosk line under the price; empty shows "with <frame>". */
   tagline: string;
@@ -195,6 +197,7 @@ export function useAdminData() {
       photo_selection_limit: Math.max(0, Math.floor(data.photo_selection_limit || 0)),
       requires_mua: data.requires_mua,
       client_kind: data.client_kind,
+      levels: data.client_kind === 'walkin' ? [] : data.levels,
       revenue_category: data.revenue_category,
       tagline: data.tagline.trim(),
       structure: data.structure,

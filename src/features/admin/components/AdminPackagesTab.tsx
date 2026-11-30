@@ -13,10 +13,13 @@ import { PackageBuilder } from './PackageBuilder';
 import { ItemPackagesPanel } from './ItemPackagesPanel';
 import { CatalogItemsPanel } from './CatalogItemsPanel';
 import { PackageCatalog } from './PackageCatalog';
+import type { LevelKind } from '../../../utils/levelKinds';
 
 type View = 'packages' | 'sets' | 'items' | 'addons';
 
 interface AdminPackagesTabProps {
+  /** School level kinds (Schools & Courses), for a package's "School levels". */
+  levelKinds?: readonly LevelKind[];
   staffAccounts: StaffUser[];
   packages: Package[];
   addOns: AddOn[];
@@ -43,6 +46,7 @@ const TABS: { id: View; label: string; icon: React.ComponentType<{ className?: s
 ];
 
 export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
+  levelKinds = [],
   staffAccounts,
   packages,
   addOns,
@@ -217,6 +221,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
         <div className="space-y-4">
           {building && (
             <PackageBuilder key={building === 'new' ? 'new' : building.id} items={catalogItems} sets={itemPackages} packages={packages}
+              levelKinds={levelKinds}
               pkg={building === 'new' ? null : building} onSave={onSavePackage} onSaveItem={onSaveCatalogItem} onSavePose={onSaveItemPackage}
               onClose={() => setBuilding(null)} />
           )}

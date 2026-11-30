@@ -17,7 +17,8 @@ import {
 import { InclusionTreeView } from '../../../components/common/InclusionTreeView';
 import { PhotoLimitInput } from './PhotoLimitInput';
 import { ItemSelect } from './ItemPackagesPanel';
-import { MuaRequirementInput, PackageKindInput, RevenueInput } from './PackageFormInputs';
+import { MuaRequirementInput, PackageKindInput, PackageLevelsInput, RevenueInput } from './PackageFormInputs';
+import { packageLevels, type LevelKind } from '../../../utils/levelKinds';
 import { PackageDetailsModal } from '../../registration/components/PackageDetailsModal';
 import { MAX_PACKAGE_PHOTOS, packagePhotoUrls, shrinkPhoto, type PhotoDraft } from '../../../utils/packagePhotos';
 
@@ -33,6 +34,8 @@ interface PackageBuilderProps {
   onSaveItem: (id: string | null, data: { name: string; category: CatalogItemCategory }) => Promise<CatalogItem>;
   onSavePose: (id: string | null, data: { name: string; items: ItemPackage['items'] }) => Promise<ItemPackage>;
   onClose: () => void;
+  /** The school level kinds in Schools & Courses, for "School levels". */
+  levelKinds?: readonly LevelKind[];
 }
 
 const FOR_LABELS = { all: 'Everyone', female: 'Girls', male: 'Boys' } as const;
@@ -385,13 +388,14 @@ function FreebieRow({ name, choice, onChoice, onRemove, onUp, onDown }: {
 }
 
 /** ③ Builds a package: its own poses (copied from saved poses or made here), frame, shots, exchanges and freebies. */
-export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, packages, pkg, onSave, onSaveItem, onSavePose, onClose }) => {
+export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, packages, pkg, onSave, onSaveItem, onSavePose, onClose, levelKinds = [] }) => {
   const { toast } = useToast();
   const titleList = useId();
   const [code, setCode] = useState(pkg?.code ?? '');
   const [name, setName] = useState(pkg?.name ?? '');
   const [amount, setAmount] = useState(pkg?.amount ?? 0);
   const [kind, setKind] = useState<PackageKind>((pkg?.client_kind || 'school') as PackageKind);
+  const [levels, setLevels] = useState<string[]>(() => packageLevels(pkg));
   const [revenue, setRevenue] = useState<RevenueCategory | ''>(pkg ? pkg.revenue_category || '' : 'studio');
   const [requiresMua, setRequiresMua] = useState(!!pkg?.requires_mua);
   const [photoLimit, setPhotoLimit] = useState(pkg?.photo_selection_limit ?? 0);
@@ -566,7 +570,7 @@ export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, pac
       await onSave(pkg?.id ?? null, {
         code, name, amount, photo_selection_limit: structure.unlimited_shots ? photoLimit : 0,
         requires_mua: requiresMua,
-        client_kind: kind, revenue_category: revenue, tagline, photos,
+        client_kind: kind, levels: kind === 'walkin' ? [] : levels, revenue_category: revenue, tagline, photos,
         structure: {
           ...structure,
           inclusions: structure.inclusions.map((e) => (e.type === 'pose' ? { ...e, title: poseTitle(e, catalog).trim(), items: filledRows(e.items) } : e)),
@@ -694,6 +698,7 @@ export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, pac
             </label>
           </div>
           <PackageKindInput value={kind} onChange={setKind} />
+          {kind !== 'walkin' && <PackageLevelsInput kinds={levelKinds} value={levels} onChange={setLevels} />}
           <RevenueInput value={revenue} onChange={(value) => { setRevenue(value); if (value !== 'mua') setRequiresMua(false); }} />
           <MuaRequirementInput checked={requiresMua} onChange={setRequiresMua} revenue={revenue} amount={amount} />
 

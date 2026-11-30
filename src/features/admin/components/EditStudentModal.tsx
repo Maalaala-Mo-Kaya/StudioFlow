@@ -1,3 +1,4 @@
+import { levelKey, packageLevels } from '../../../utils/levelKinds';
 import React, { useState } from 'react';
 import { RecordActionButton } from '../../../components/common/RecordActionButton';
 import { Modal } from '../../../components/common/Modal';
@@ -135,9 +136,12 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
 
   const cents = (value: number | undefined) => Math.round((value || 0) * 100);
   const clientKind = walkIn ? 'walkin' : 'school';
-  // Packages on sale for this type of client, plus the order's own package (even if retired since).
+  // Packages on sale for this type of client (and a school client's level), plus the order's own
+  // package (even if retired since). The server refuses a package not for the client's level.
+  const levelName = cashierCatalog?.levels.find((level) => level.id === levelId)?.name ?? reg.expand?.level?.name ?? '';
+  const forLevel = (pkg: Package) => walkIn || !packageLevels(pkg).length || !levelName || packageLevels(pkg).includes(levelKey(levelName));
   const packageChoices = packages.filter((pkg) => pkg.id === reg.package
-    || (pkg.is_active && [clientKind, 'both'].includes(pkg.client_kind || 'school')));
+    || (pkg.is_active && [clientKind, 'both'].includes(pkg.client_kind || 'school') && forLevel(pkg)));
   const selectedPkg = packages.find((p) => p.id === packageId);
   const packageChanged = Boolean(selectedPkg) && packageId !== reg.package;
   // Package options: sent only when changed (or with a new package); otherwise the picks saved at

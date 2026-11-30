@@ -7,7 +7,8 @@ import { useToast } from '../../../context/ToastContext';
 import { useStudioSettings } from '../../../hooks/useStudioSettings';
 import { ConfirmModal } from '../../../components/common/ConfirmModal';
 import { Modal } from '../../../components/common/Modal';
-import type { SessionType } from '../../../types';
+import type { Level, Organization, Package, SessionType } from '../../../types';
+import { levelKey, levelKindsOf, packageLevels } from '../../../utils/levelKinds';
 
 const label = 'block text-[11px] font-black text-ink uppercase tracking-wider mb-1.5';
 const input = 'w-full min-h-[42px] text-xs sm:text-sm px-3 py-2 border border-neutral-400 bg-canvas focus:bg-panel font-semibold';
@@ -87,6 +88,31 @@ export const AdminClientTypesTab: React.FC = () => {
     }
   };
 
+  // School levels at the kiosk: the level kinds of the active schools (Schools & Courses), each on or
+  // off; with one on, the kiosk shows only that level's schools and packages.
+  const [schoolData, setSchoolData] = useState<{ levels: Level[]; schools: Organization[]; packages: Package[] } | null>(null);
+  useEffect(() => {
+    let live = true;
+    void Promise.all([
+      pb.collection('levels').getFullList<Level>({ sort: 'order,name', requestKey: null }),
+      pb.collection('organizations').getFullList<Organization>({ filter: 'is_active = true', requestKey: null }),
+      pb.collection('packages').getFullList<Package>({ filter: 'is_active = true', requestKey: null }),
+    ]).then(([levels, schools, packages]) => { if (live) setSchoolData({ levels, schools, packages }); })
+      .catch((err: unknown) => console.error('Failed to load the school levels:', err));
+    return () => { live = false; };
+  }, []);
+  const activeLevels = schoolData ? schoolData.levels.filter((level) => schoolData.schools.some((school) => school.id === level.organization)) : [];
+  const levelKinds = levelKindsOf(activeLevels);
+  const levelsOff = Array.isArray(settings?.kiosk_levels_off) ? settings.kiosk_levels_off : [];
+  const toggleLevel = (key: string, label: string, value: boolean) => {
+    const next = value ? levelsOff.filter((item) => item !== key) : [...new Set([...levelsOff, key])];
+    if (!value && levelKinds.every((kind) => next.includes(kind.key))) {
+      toast.error('Keep at least one level on. To stop school registrations, switch School / Graduation off.');
+      return;
+    }
+    void saveSettings({ kiosk_levels_off: next }, `${label} ${value ? 'switched ON' : 'switched OFF'} at the kiosk.`);
+  };
+
   const removeSession = async () => {
     if (!deleting) return;
     try {
@@ -134,6 +160,40 @@ export const AdminClientTypesTab: React.FC = () => {
           Changes apply to the kiosk right away.
         </p>
       </div>
+
+      {/* School levels at the kiosk */}
+      {settings && studio.schoolEnabled && (
+        <div className="bg-panel border-2 border-line shadow-lux p-6">
+          <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-ink m-0 pb-3 border-b-2 border-line mb-4">
+            School Levels at the Kiosk
+          </h3>
+          {!schoolData && <p role="status" className="m-0 text-xs text-neutral-600">Loading the schools’ levels…</p>}
+          {schoolData && levelKinds.length === 0 && (
+            <p className="m-0 text-xs text-neutral-600">No active school has levels yet. Add them in Schools &amp; Courses.</p>
+          )}
+          {levelKinds.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {levelKinds.map((kind) => {
+                const schools = new Set(activeLevels.filter((level) => levelKey(level.name) === kind.key).map((level) => level.organization)).size;
+                const schoolPackages = (schoolData?.packages ?? []).filter((pkg) => (pkg.client_kind || 'school') !== 'walkin');
+                const only = schoolPackages.filter((pkg) => packageLevels(pkg).includes(kind.key)).length;
+                const every = schoolPackages.filter((pkg) => packageLevels(pkg).length === 0).length;
+                return (
+                  <Switch key={kind.key} Icon={GraduationCap} title={kind.label}
+                    hint={`${schools} active school${schools === 1 ? '' : 's'} · ${only} package${only === 1 ? '' : 's'} for ${kind.label} only · ${every} for every level`}
+                    on={!levelsOff.includes(kind.key)} disabled={saving}
+                    onChange={(value) => toggleLevel(kind.key, kind.label, value)} />
+                );
+              })}
+            </div>
+          )}
+          <p className="mt-3 text-[11px] text-neutral-500">
+            Taken from the levels of the active schools. With one level on, the kiosk shows only that level’s schools and packages, without asking.
+            With several on and packages set to one level (Packages &amp; Add-ons → School levels), the kiosk asks the client’s level first.
+            A level switched off is refused at the kiosk; the cashier and the admin can still register it at the counter.
+          </p>
+        </div>
+      )}
 
       {/* Preferred makeup look */}
       <div className="bg-panel border-2 border-line shadow-lux p-6">

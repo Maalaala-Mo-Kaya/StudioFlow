@@ -21,6 +21,7 @@ const AdminQrCodesTab = lazy(() => import('./qrCodes/AdminQrCodesTab').then((mod
 import { AdminDevConTab } from './components/AdminDevConTab';
 import { AdminOwnerTab } from './components/AdminOwnerTab';
 import { AdminExpensesTab } from '../expenses/ExpensesPanel';
+import { levelKindsOf } from '../../utils/levelKinds';
 
 export const AdminPage: React.FC = () => {
   const admin = useAdminData();
@@ -105,6 +106,7 @@ export const AdminPage: React.FC = () => {
           {/* TAB 3: PACKAGES & ADD-ONS (T020) */}
           {admin.activeTab === 'packages' && admin.hasLoaded && (
             <AdminPackagesTab
+              levelKinds={levelKindsOf(admin.levels.filter((level) => admin.organizations.some((school) => school.id === level.organization && school.is_active !== false)))}
               staffAccounts={admin.staffAccounts}
               packages={admin.packages}
               addOns={admin.addOns}
