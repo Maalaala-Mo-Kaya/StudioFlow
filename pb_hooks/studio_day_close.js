@@ -4,7 +4,8 @@
 // and the owner (online, see studio_owner_online.js) all read the same numbers.
 //
 // - Expected, per method = payments the cashier recorded that day (completed, not voided) minus
-//   refunds they gave back that day. Cash is the whole drawer, so its expected amount (saved with the
+//   refunds they gave back that day, and for cash also minus the expenses they paid from the drawer
+//   that day (studio_expenses.js, paid_from 'drawer', not voided). Cash is the whole drawer, so its expected amount (saved with the
 //   count) also holds the change fund the drawer started with; the live figures don't include it.
 // - A close is never changed or deleted. Counting again saves a new close (a recount); the latest one
 //   is the day's count, and the earlier ones stay on record.
@@ -56,7 +57,19 @@ function movements(app, from, to) {
   }));
   app.db().newQuery(`SELECT id, refund_no, refunded_by_id, refunded_by, method, amount, created
     FROM refunds WHERE created >= {:start} AND created < {:end} ORDER BY created`).bind({ start, end }).all(refunds);
+  const expenses = arrayOf(new DynamicModel({
+    // amount: a float placeholder (an expense may have centavos; 0 would scan as an integer).
+    id: "", expense_no: "", recorded_by_id: "", recorded_by: "", amount: 0.5, voided: 0, voided_at: "", spent_on: "", created: "",
+  }));
+  if (app.hasTable("expenses")) {
+    app.db().newQuery(`SELECT id, expense_no, recorded_by_id, recorded_by, amount, CAST(COALESCE(voided, 0) AS INTEGER) AS voided, COALESCE(voided_at, '') AS voided_at, spent_on, created
+      FROM expenses WHERE paid_from = 'drawer' AND spent_on >= {:from} AND spent_on <= {:to} ORDER BY created`).bind({ from, to }).all(expenses);
+  }
   return {
+    expenses: expenses.map((row) => ({
+      id: row.id, expense: row.expense_no, cashier: row.recorded_by_id, name: row.recorded_by, amount: cents(row.amount),
+      voided: Number(row.voided) === 1, voidedAt: row.voided_at, created: row.created, day: row.spent_on,
+    })),
     payments: payments.map((row) => ({
       id: row.id, receipt: row.receipt_no, cashier: row.cashier_id, name: row.cashier_name, method: row.payment_method,
       amount: cents(row.amount), voided: (row.status || "completed") === "voided", voidedAt: row.voided_at,
@@ -70,7 +83,7 @@ function movements(app, from, to) {
 }
 
 /** What one cashier's drawer should hold for their movements (centavos, per method). */
-function tally(payments, refunds) {
+function tally(payments, refunds, expenses = []) {
   const collected = zero();
   const refunded = zero();
   const voided = zero();
@@ -82,9 +95,13 @@ function tally(payments, refunds) {
     count++;
   }
   for (const refund of refunds) refunded[METHODS.includes(refund.method) ? refund.method : "cash"] += refund.amount;
+  const counted = expenses.filter((expense) => !expense.voided);
+  const spent = counted.reduce((total, expense) => total + expense.amount, 0);
   const expected = zero();
   for (const method of METHODS) expected[method] = collected[method] - refunded[method];
-  return { collected, refunded, voided, expected, payments: count, voids: payments.length - count, refunds: refunds.length };
+  // Expenses paid from the drawer are cash that left it.
+  expected.cash -= spent;
+  return { collected, refunded, voided, expected, spent, payments: count, voids: payments.length - count, refunds: refunds.length, expenses: counted.length };
 }
 
 const toPesos = (values) => Object.fromEntries(METHODS.map((method) => [method, pesos(values[method] || 0)]));
@@ -107,23 +124,24 @@ function closeSummary(record) {
  * and how many counts there were, and what changed since the count. `cashierId` limits it to one.
  */
 function report(app, from, to, cashierId) {
-  const { payments, refunds } = movements(app, from, to);
+  const { payments, refunds, expenses } = movements(app, from, to);
   const closes = app.findRecordsByFilter("cashier_day_closes", "day >= {:from} && day <= {:to}" + (cashierId ? " && cashier_id = {:cashier}" : ""),
     "created", 0, 0, { from, to, cashier: cashierId || "" }).map(closeSummary);
   const days = new Map();
   const entry = (day, id, name) => {
     const key = day + "|" + id;
-    if (!days.has(key)) days.set(key, { day, cashierId: id, cashierName: name || "", payments: [], refunds: [], closes: [] });
+    if (!days.has(key)) days.set(key, { day, cashierId: id, cashierName: name || "", payments: [], refunds: [], expenses: [], closes: [] });
     const found = days.get(key);
     if (!found.cashierName && name) found.cashierName = name;
     return found;
   };
   for (const payment of payments) if (!cashierId || payment.cashier === cashierId) entry(payment.day, payment.cashier, payment.name).payments.push(payment);
   for (const refund of refunds) if (!cashierId || refund.cashier === cashierId) entry(refund.day, refund.cashier, refund.name).refunds.push(refund);
+  for (const expense of expenses) if (!cashierId || expense.cashier === cashierId) entry(expense.day, expense.cashier, expense.name).expenses.push(expense);
   for (const close of closes) entry(close.day, close.cashierId, close.cashierName).closes.push(close);
 
   const rows = [...days.values()].map((item) => {
-    const live = tally(item.payments, item.refunds);
+    const live = tally(item.payments, item.refunds, item.expenses);
     const close = item.closes[item.closes.length - 1] || null;
     let afterClose = null;
     let difference = null;
@@ -133,12 +151,17 @@ function report(app, from, to, cashierId) {
       const since = tally(
         item.payments.filter((payment) => later(payment.created, close.closedAt)),
         item.refunds.filter((refund) => later(refund.created, close.closedAt)),
+        item.expenses.filter((expense) => later(expense.created, close.closedAt)),
       );
       const voidedSince = item.payments.filter((payment) => payment.voided && payment.voidedAt && !later(payment.created, close.closedAt)
         && later(payment.voidedAt, close.closedAt));
+      // An expense voided after the count: that cash is back in the drawer's expected amount.
+      const unspentSince = item.expenses.filter((expense) => expense.voided && expense.voidedAt && !later(expense.created, close.closedAt)
+        && later(expense.voidedAt, close.closedAt));
       afterClose = {
-        payments: since.payments, refunds: since.refunds, voids: voidedSince.length,
-        amount: pesos(sum(since.expected) - voidedSince.reduce((total, payment) => total + payment.amount, 0)),
+        payments: since.payments, refunds: since.refunds, voids: voidedSince.length, expenses: since.expenses + unspentSince.length,
+        amount: pesos(sum(since.expected) - voidedSince.reduce((total, payment) => total + payment.amount, 0)
+          + unspentSince.reduce((total, expense) => total + expense.amount, 0)),
         receipts: item.payments.filter((payment) => later(payment.created, close.closedAt)).map((payment) => payment.receipt).filter(Boolean),
       };
       // Against the records as they are now (the change fund counts as cash): a payment recorded after
@@ -155,6 +178,8 @@ function report(app, from, to, cashierId) {
       collected: toPesos(live.collected), refunded: toPesos(live.refunded), voided: toPesos(live.voided),
       expected: toPesos(live.expected), expectedTotal: pesos(sum(live.expected)),
       payments: live.payments, voids: live.voids, refunds: live.refunds,
+      spent: pesos(live.spent), expenses: live.expenses,
+      expenseNos: item.expenses.filter((expense) => !expense.voided).map((expense) => expense.expense).filter(Boolean),
       receipts: item.payments.filter((payment) => !payment.voided).map((payment) => payment.receipt).filter(Boolean),
       close, closes: item.closes.length, history: item.closes, afterClose, difference, status,
     };
@@ -213,7 +238,8 @@ function close(app, account, body) {
       detail: live ? {
         collected: live.collected, refunded: live.refunded, voided: live.voided,
         payments: live.payments, voids: live.voids, refunds: live.refunds, receipts: live.receipts,
-      } : { payments: 0, voids: 0, refunds: 0, receipts: [] },
+        spent: live.spent, expenses: live.expenses, expenseNos: live.expenseNos,
+      } : { payments: 0, voids: 0, refunds: 0, receipts: [], spent: 0, expenses: 0, expenseNos: [] },
       note,
     });
     tx.save(record);

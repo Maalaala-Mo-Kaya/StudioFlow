@@ -19,6 +19,7 @@ import {
   QrCode,
   TriangleAlert,
   Globe,
+  Receipt,
 } from 'lucide-react';
 import type { AdminTab } from '../useAdminData';
 
@@ -132,6 +133,13 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
       parent: 'metrics',
     },
     {
+      id: 'expenses',
+      label: 'Expenses',
+      shortLabel: 'Expenses',
+      icon: Receipt,
+      parent: 'metrics',
+    },
+    {
       id: 'students',
       label: 'Clients Directory',
       shortLabel: 'Clients',
@@ -222,7 +230,9 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
 
   const activeItem = navItems.find((n) => n.id === activeTab) || navItems[0];
   // Sub-tabs show only while their section (or the sub-tab itself) is open.
-  const visibleItems = navItems.filter((n) => !n.parent || activeTab === n.parent || activeTab === n.id);
+  // A sub-tab shows while its parent or any of its siblings is open.
+  const visibleItems = navItems.filter((n) => !n.parent || activeTab === n.parent
+    || navItems.some((s) => s.parent === n.parent && s.id === activeTab));
   const hasChildren = (item: NavItem) => navItems.some((n) => n.parent === item.id);
   /** A section whose sub-tab is the open page: outlined, not filled, so only one item looks selected. */
   const childOpen = (item: NavItem) => navItems.some((n) => n.parent === item.id && n.id === activeTab);

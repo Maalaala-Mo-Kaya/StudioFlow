@@ -20,6 +20,7 @@ import { MuaTeamSettings } from './components/MuaTeamSettings';
 const AdminQrCodesTab = lazy(() => import('./qrCodes/AdminQrCodesTab').then((module) => ({ default: module.AdminQrCodesTab })));
 import { AdminDevConTab } from './components/AdminDevConTab';
 import { AdminOwnerTab } from './components/AdminOwnerTab';
+import { AdminExpensesTab } from '../expenses/ExpensesPanel';
 
 export const AdminPage: React.FC = () => {
   const admin = useAdminData();
@@ -64,6 +65,7 @@ export const AdminPage: React.FC = () => {
               request={admin.request}
               view={admin.activeTab === 'ledger' ? 'ledger' : 'overview'}
               onOpenLedger={() => admin.setActiveTab('ledger')}
+              onOpenExpenses={() => admin.setActiveTab('expenses')}
               metrics={admin.metrics}
               organizations={admin.organizations}
               registrations={admin.registrations}
@@ -196,6 +198,7 @@ export const AdminPage: React.FC = () => {
               <AdminQrCodesTab />
             </Suspense>
           )}
+          {admin.activeTab === 'expenses' && <AdminExpensesTab />}
           {admin.activeTab === 'owner' && <AdminOwnerTab />}
           {admin.activeTab === 'devcon' && <AdminDevConTab />}
 
