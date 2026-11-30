@@ -93,13 +93,13 @@ function Running({ camera, folderName, state, onSendHeld }: {
         </span>
       </p>
       {state?.phase === 'no-client' && (
-        <Line tone="amber">No client is linked to {camera.name}. Shots wait on this laptop until you Call or Select a client.</Line>
+        <Line tone="amber">No client is linked to {camera.name}. Shots taken now wait on this laptop until you Call or Select a client (shots of the last client still go to them).</Line>
       )}
       {state?.error && <Line tone="red">{state.error}</Line>}
       {!!state?.held && client && (
         <Line tone="amber">
           <span>
-            {state.held} shot{state.held === 1 ? ' was' : 's were'} taken before {client.name} was linked, so {state.held === 1 ? 'it waits' : 'they wait'} on this laptop.
+            {state.held} shot{state.held === 1 ? ' was' : 's were'} taken while no client was linked to {camera.name}, so {state.held === 1 ? 'it waits' : 'they wait'} on this laptop.
           </span>
           <button type="button" onClick={onSendHeld} className={`${button} mt-2 bg-gold text-on-gold sm:mt-0 sm:ml-3`}>
             <Send className="size-3" aria-hidden="true" /> Send them to {client.name.split(' ')[0]}

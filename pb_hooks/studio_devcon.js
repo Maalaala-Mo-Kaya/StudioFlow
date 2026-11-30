@@ -93,7 +93,7 @@ function wipe(e, options) {
         session_skip = '[]', waiting_count = 0, last_import = '', last_error = '', scan_lock = 0`).execute();
       // Photography task sessions (added with the per-photographer tasks), when the columns exist.
       const columns = new Set(tx.tableColumns("camera_stations"));
-      const extra = [["session_task", "''"], ["session_photographer", "''"], ["session_finishing", "0"]]
+      const extra = [["session_task", "''"], ["session_photographer", "''"], ["session_finishing", "0"], ["link_log", "'[]'"]]
         .filter(([name]) => columns.has(name)).map(([name, value]) => `${name} = ${value}`);
       if (extra.length) tx.db().newQuery(`UPDATE camera_stations SET ${extra.join(", ")}`).execute();
     }

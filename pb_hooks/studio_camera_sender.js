@@ -99,7 +99,18 @@ function publish(root, partial, name) {
   throw new Error("No free file name for " + name);
 }
 
+// When the shot was taken, in this PC's time: the sender sends the file's time and its own time now
+// (both on the laptop's clock), so only their difference counts. null when it didn't say.
+function shotTime(e, arrived) {
+  const taken = Number(e.request.header.get("X-Shot-Time"));
+  const senderNow = Number(e.request.header.get("X-Sender-Now"));
+  if (!Number.isFinite(taken) || !Number.isFinite(senderNow) || taken <= 0 || senderNow <= 0) return null;
+  return arrived - Math.max(0, senderNow - taken);
+}
+
 function upload(e) {
+  // Before the body is read: a big file takes a while, and the shot's age is counted from the send.
+  const arrived = Date.now();
   const station = authStation(e);
   const watch = watchFolder(station);
   const name = String(e.request.url.query().get("name") || "").trim();
@@ -136,15 +147,50 @@ function upload(e) {
     try { already = toString($os.readFile(marker), 300); } catch (_) { /* not received yet */ }
     // The partial copy is removed in `finally`.
     if (already !== null) return e.json(200, { status: "already", name: already });
+    const remember = (saved) => {
+      try {
+        $os.mkdirAll($filepath.join(watch, receivedDir), 0o750);
+        $os.writeFile(marker, saved, 0o640);
+      } catch (error) {
+        e.app.logger().warn("Photo Sender: could not record an upload id", "camera", station.id, "error", text(error));
+      }
+      if (Math.random() < 0.05) cleanReceived(watch);
+    };
+    const camera = require(__hooks + "/studio_camera_import.js");
+    const taken = shotTime(e, arrived);
+    const forClient = String(e.request.header.get("X-Shot-For") || "");
+    if (forClient && !/^[a-z0-9]{15}$/.test(forClient)) throw new BadRequestError("Unknown client.");
+    if (taken !== null || forClient) {
+      // RAW import turned off for this camera: the RAW stays on the laptop (sent if it is turned on
+      // again). Only senders that send the shot time get this answer (they know it); older Photo
+      // Senders would retry it forever, so they keep the old path (left unimported in the camera folder).
+      if (rawFormats.has(ext) && !station.getBool("import_raw")) {
+        return e.json(409, { status: "raw-off", message: "RAW import is off for this camera. The RAW file stays on the laptop." });
+      }
+      // Filed straight to the client the camera was linked to when the shot was taken (or, sent on
+      // purpose, to the camera's client now), never through the camera folder.
+      const result = camera.fileUpload(e.app, station.id, $filepath.join(watch, partial), name, taken, {
+        forClient, uploader: e.auth?.id || "",
+      });
+      if (result.status === "unassigned") {
+        // No client was linked when it was taken. Auto-send keeps it on the laptop ("held"); the
+        // Photo Sender has no such choice, so it becomes a waiting file of the camera.
+        if (e.request.header.get("X-When-Unassigned") === "keep") {
+          return e.json(409, { status: "unassigned", message: "No client was linked to this camera when this shot was taken. It waits on the laptop." });
+        }
+        const waiting = camera.addWaiting(e.app, station.id, () => publish(root, partial, result.name));
+        if (!waiting.done) throw new ApiError(503, "The camera is busy. The shot will be sent again.");
+        partial = "";
+        remember(waiting.value);
+        return e.json(200, { status: "saved", name: waiting.value, size: written, waiting: true });
+      }
+      partial = "";
+      remember(result.name);
+      return e.json(200, { status: result.status, name: result.name, size: written, parked: !!result.parked });
+    }
     const saved = publish(root, partial, name);
     partial = "";
-    try {
-      $os.mkdirAll($filepath.join(watch, receivedDir), 0o750);
-      $os.writeFile(marker, saved, 0o640);
-    } catch (error) {
-      e.app.logger().warn("Photo Sender: could not record an upload id", "camera", station.id, "error", text(error));
-    }
-    if (Math.random() < 0.05) cleanReceived(watch);
+    remember(saved);
     // File it into the linked client's folder now, instead of on the next scan (a Photo Floor page
     // scans every few seconds, after a settle delay this shot doesn't need: it was written whole and
     // its size checked above). If another scan is running, that one or the next files it.

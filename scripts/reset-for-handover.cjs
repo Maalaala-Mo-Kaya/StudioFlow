@@ -95,6 +95,10 @@ function clearClientRecords(dbFile, clearRosters) {
       if (tables.has('camera_stations')) {
         db.exec(`UPDATE camera_stations SET active_registration = '', session_started = '', session_imported = 0,
           session_skip = NULL, waiting_count = 0, last_scan = '', last_import = '', last_error = '', scan_lock = 0`);
+        // Which client each camera had when (it names the test clients being deleted).
+        if (db.prepare("SELECT 1 FROM pragma_table_info('camera_stations') WHERE name = 'link_log'").get()) {
+          db.exec("UPDATE camera_stations SET link_log = '[]'");
+        }
       }
       db.exec('COMMIT');
     } catch (error) {

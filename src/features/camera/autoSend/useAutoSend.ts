@@ -141,20 +141,22 @@ export function useAutoSend(camera: CameraStatus | null) {
   // What the worker needs from the page; every change is passed on to it.
   const config = useRef<WorkerConfig>({
     stationId: '', enabled: false, apiBase: pb.buildURL(workflowApi), token: pb.authStore.token,
-    linkedSince: null, types: shotTypeHistory(), source: '',
+    linkedSince: null, clientId: '', types: shotTypeHistory(), source: '',
   });
   const configure = useCallback((patch: Partial<WorkerConfig>) => {
     config.current = { ...config.current, ...patch };
     worker.current?.post({ type: 'config', config: patch });
   }, []);
 
-  // When the current client was linked (null: no client). Shots from before that are held.
-  const linkKey = camera?.enabled && camera.client ? `${camera.id}|${camera.client.id}|${camera.sessionStarted}` : '';
+  // The current link (null: no client). It tells held shots (taken while no client was linked) from
+  // the rest; which client each shot goes to is decided by the server, from when it was taken.
+  const clientId = camera?.enabled && camera.client ? camera.client.id : '';
+  const linkKey = clientId ? `${camera?.id}|${clientId}|${camera?.sessionStarted}` : '';
   const cameraId = camera?.id ?? '';
   const enabled = !!camera?.enabled;
   useEffect(() => {
-    configure({ linkedSince: linkKey && cameraId ? linkTime(linkKey, cameraId) : null });
-  }, [linkKey, cameraId, configure]);
+    configure({ linkedSince: linkKey && cameraId ? linkTime(linkKey, cameraId) : null, clientId });
+  }, [linkKey, cameraId, clientId, configure]);
   useEffect(() => { configure({ stationId: cameraId, enabled }); }, [cameraId, enabled, configure]);
   // A refreshed login, and each change of the shot type, reach the worker at once.
   useEffect(() => pb.authStore.onChange((token) => configure({ token })), [configure]);

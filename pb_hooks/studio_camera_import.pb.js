@@ -25,6 +25,25 @@ routerAdd("POST", "/api/studioflow/camera/browse", (e) => {
   return e.json(200, camera.createFolder(String(body.path || ""), body.name));
 }, $apis.requireAuth("users"));
 
+// Late shots kept on the server (their client could no longer take photos): the admin adds one to
+// that client after all, or sets it aside (never deleted). studio_camera_import.js listParked.
+routerAdd("GET", "/api/studioflow/camera-parked", (e) => {
+  const workflow = require(__hooks + "/studio_workflow.js");
+  const camera = require(__hooks + "/studio_camera_import.js");
+  workflow.staff(e.app, e.auth, ["admin"]);
+  return e.json(200, camera.listParked(e.app));
+}, $apis.requireAuth("users"));
+
+routerAdd("POST", "/api/studioflow/camera-parked", (e) => {
+  const workflow = require(__hooks + "/studio_workflow.js");
+  const camera = require(__hooks + "/studio_camera_import.js");
+  const account = workflow.staff(e.app, e.auth, ["admin"]);
+  const body = e.requestInfo().body || {};
+  const result = camera.resolveParked(e.app, String(body.station || ""), String(body.registration || ""), String(body.name || ""), String(body.action || ""));
+  e.app.logger().info("Kept late shot " + result.status, "by", account.getString("username"), "registration", String(body.registration || ""), "file", result.name);
+  return e.json(200, { ...result, shots: camera.listParked(e.app) });
+}, $apis.requireAuth("users"));
+
 routerAdd("POST", "/api/studioflow/camera/{id}/{action}", (e) => {
   const workflow = require(__hooks + "/studio_workflow.js");
   const camera = require(__hooks + "/studio_camera_import.js");
@@ -117,6 +136,8 @@ onRecordAfterCreateSuccess((e) => {
 
 onRecordAfterUpdateSuccess((e) => {
   e.next();
+  // Turning the camera off or changing its folder ends its session: shots taken after go to no one.
+  require(__hooks + "/studio_camera_import.js").logLink(e.app, e.record.id);
   require(__hooks + "/studio_station_events.js").notify(e.app);
 }, "camera_stations");
 

@@ -13,8 +13,14 @@
  * - The laptop copy is deleted only after the server has the whole file. If it can't be deleted
  *   (EOS or a preview still has it open), the shot is remembered as sent: it is never sent again,
  *   only deleted later, and it does not hold up the shots behind it.
- * - Shots wait on the laptop while no client is linked, and shots taken before the client was
- *   linked are held until someone sends them on purpose (they may belong to the previous client).
+ * - Each shot says when it was taken (its file time and this laptop's time now, so the laptop's
+ *   clock being off doesn't matter), and the server files it to the client the camera was linked
+ *   to then, however late it arrives: a shot taken just before Mark Done, or before someone switched
+ *   the camera from another device, still goes to the client it was taken of. A shot taken while no
+ *   client was linked is refused ("unassigned") and stays on the laptop: it waits while no client
+ *   is linked, and is "held" once one is, until someone sends it to that client on purpose.
+ * - A file time that can't be this laptop's save time (much older or newer than when the file
+ *   appeared, e.g. EOS stamping the camera's own clock) is replaced by the time the file appeared.
  * - A shot the server refuses (not a photo, too large) is set aside, so it doesn't block the rest,
  *   and tried again every few minutes. No answer or a refused login stops the round; it is tried
  *   again next round.
@@ -48,13 +54,23 @@ export interface SendFolder {
 /** An upload the server answered with an error (status 0: no answer at all). */
 export class UploadError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  /** "unassigned": no client was linked to the camera when the shot was taken. */
+  code: string;
+  constructor(message: string, status: number, code = '') {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
-export type Upload = (name: string, body: Blob, uploadId: string) => Promise<{ status: 'saved' | 'already'; name: string }>;
+export interface ShotInfo {
+  /** When the shot was taken (this laptop's clock). */
+  takenAt: number;
+  /** Send it to this client (the camera's client now) whenever it was taken: a held shot sent on purpose. */
+  forClient?: string;
+}
+
+export type Upload = (name: string, body: Blob, uploadId: string, shot: ShotInfo) => Promise<{ status: 'saved' | 'already'; name: string }>;
 
 export type Phase = 'sending' | 'idle' | 'no-client' | 'offline' | 'refused' | 'paused';
 
@@ -62,7 +78,7 @@ export interface EngineState {
   phase: Phase;
   /** Shots still to send (being written, waiting for the server, or no client linked). */
   waiting: number;
-  /** Shots taken before the linked client was linked: sent only through sendHeld(). */
+  /** Shots taken while no client was linked (the server said so), with a client linked now: sent only through sendHeld(). */
   held: number;
   /** Sent, but the laptop copy is still open in another program; deleted later. */
   stuck: number;
@@ -71,6 +87,14 @@ export interface EngineState {
   /** Shots whose last upload failed on their own: each waits a little longer before its next try, and the others go on. */
   retrying: { name: string; reason: string; tries: number }[];
   sent: number;
+  /** RAW files kept on this laptop because RAW import is off for the camera (not waiting: never sent while off). */
+  rawKept: number;
+  /**
+   * The last new shot whose file time was far from when it appeared (EOS stamping the camera's own
+   * clock, set wrong): `offsetMs` > 0 the camera is ahead. Its time of appearing was used instead, so
+   * it still went to the right client. Cleared by the next new shot with a right time.
+   */
+  clockOff: { name: string; offsetMs: number } | null;
   lastSentName: string;
   lastSentAt: number | null;
   error: string;
@@ -83,6 +107,14 @@ export interface EngineOptions {
   typeAt: (time: number) => string;
   /** When the current client was linked (this laptop's clock), or null when none is. */
   linkedSince: () => number | null;
+  /** The camera's client now (its id), for held shots sent on purpose. */
+  currentClient?: () => string;
+  /**
+   * The camera's "Also import RAW files" setting, as last heard from the server (`at`: when, this
+   * engine's clock), or null while not known yet. RAW files are sent only while it is on. Leave it
+   * out to send every RAW file.
+   */
+  importRaw?: () => { value: boolean; at: number } | null;
   /** Part of every upload id, so two laptops never share one. */
   deviceId: string;
   now?: () => number;
@@ -111,12 +143,14 @@ function within<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
   });
 }
 
+/** A file time further than this from when the file appeared is not this laptop's save time. */
+export const FILE_TIME_TRUST_MS = { before: 120_000, after: 5_000 };
+
 const photoFile = /\.(jpe?g|png|webp|gif|avif)$/i;
 const rawFile = /\.(3fr|arw|cr2|cr3|crw|dng|erf|iiq|kdc|mef|mos|nef|nrw|orf|pef|raf|rw2|rwl|sr2|srf|srw|x3f)$/i;
-/** A shot this much older than the link is still the linked client's (clock rounding, slow writes). */
-export const LINK_GRACE_MS = 5_000;
 
 export const isPhoto = (name: string) => photoFile.test(name);
+export const isRaw = (name: string) => rawFile.test(name);
 export const isSendable = (name: string) => !/^[.~$]/.test(name) && (photoFile.test(name) || rawFile.test(name));
 
 /** A short stable hash (two FNV-1a passes), as hex. */
@@ -136,13 +170,13 @@ export function uploadId(deviceId: string, entry: FolderEntry) {
 }
 
 /** The name a shot is sent under: a photo gets the type it was taken with, unless it has one. */
-export function sendName(entry: FolderEntry, typeAt: (time: number) => string) {
+export function sendName(entry: FolderEntry, typeAt: (time: number) => string, takenAt = entry.lastModified) {
   if (!isPhoto(entry.name)) return untagged(entry.name);
-  return tagOf(entry.name) ? entry.name : tagged(entry.name, typeAt(entry.lastModified));
+  return tagOf(entry.name) ? entry.name : tagged(entry.name, typeAt(takenAt));
 }
 
 const initial: EngineState = {
-  phase: 'idle', waiting: 0, held: 0, stuck: 0, rejected: [], retrying: [], sent: 0, lastSentName: '', lastSentAt: null, error: '',
+  phase: 'idle', waiting: 0, held: 0, stuck: 0, rejected: [], retrying: [], sent: 0, rawKept: 0, clockOff: null, lastSentName: '', lastSentAt: null, error: '',
 };
 
 export function createEngine(options: EngineOptions) {
@@ -154,6 +188,19 @@ export function createEngine(options: EngineOptions) {
   const delivered = new Map<string, string>();
   const rejected = new Map<string, { id: string; name: string; reason: string; at: number }>();
   const failing = new Map<string, { id: string; name: string; reason: string; tries: number; until: number }>();
+  /** Shots the server said no client was linked for when they were taken (path → upload id). */
+  const unassigned = new Map<string, string>();
+  /** When each file was first seen; `first`: in the first look, when the time it appeared is unknown. */
+  const appeared = new Map<string, { at: number; first: boolean }>();
+  let looks = 0;
+  let clockOff: EngineState['clockOff'] = null;
+  /** When the server last refused a RAW file because RAW import is off (it wins over an older setting heard before). */
+  let rawRefusedAt = -Infinity;
+  const rawAllowed = () => {
+    if (!options.importRaw) return true;
+    const setting = options.importRaw();
+    return !!setting?.value && setting.at > rawRefusedAt;
+  };
   let heldReleasedFor: number | null = null;
   let running: Promise<EngineState> | null = null;
   let state: EngineState = initial;
@@ -173,14 +220,30 @@ export function createEngine(options: EngineOptions) {
     }
     entries.sort((a, b) => a.lastModified - b.lastModified || (a.path < b.path ? -1 : Number(a.path > b.path)));
     const present = new Set(entries.map((entry) => entry.path));
-    for (const map of [seen, delivered, rejected, failing]) {
+    for (const map of [seen, delivered, rejected, failing, unassigned, appeared]) {
       for (const path of [...map.keys()]) if (!present.has(path)) map.delete(path);
     }
+    const firstLook = looks++ === 0;
+    for (const entry of entries) {
+      if (!appeared.has(entry.path)) appeared.set(entry.path, { at: now(), first: firstLook });
+    }
+    // When the shot was taken: its file time, unless that can't be this laptop's save time.
+    const takenAt = (entry: FolderEntry) => {
+      const seenAt = appeared.get(entry.path);
+      if (!seenAt || seenAt.first) return entry.lastModified;
+      const trusted = entry.lastModified >= seenAt.at - FILE_TIME_TRUST_MS.before && entry.lastModified <= seenAt.at + FILE_TIME_TRUST_MS.after;
+      // A new shot says whether the camera's clock is right (shown on the Photo Floor).
+      clockOff = trusted ? null : { name: entry.name, offsetMs: entry.lastModified - seenAt.at };
+      return trusted ? entry.lastModified : seenAt.at;
+    };
 
     const linked = options.linkedSince();
+    // Held shots go to the client linked now once someone chose to send them there.
+    const released = linked !== null && heldReleasedFor === linked ? options.currentClient?.() ?? '' : '';
     let waiting = 0;
     let held = 0;
     let stuck = 0;
+    let rawKept = 0;
     let stop: UploadError | null = null;
     /** Shots that failed on their own in this round (if the round then stops, it was the server, not them). */
     const failedNow: string[] = [];
@@ -202,11 +265,20 @@ export function createEngine(options: EngineOptions) {
         // A new shot under the same name: send it like any other.
         delivered.delete(entry.path);
       }
+      // RAW import off for the camera (or not known yet): the RAW stays here, not waiting (Mark Done
+      // never waits on it), and goes once it is turned on.
+      // (Checked for each file: a refusal in this round stops the other RAW files at once.)
+      if (isRaw(entry.name) && !rawAllowed()) { rawKept++; continue; }
       const refusal = rejected.get(entry.path);
       if (refusal?.id === id && now() - refusal.at < REJECT_RETRY_MS) continue;
       rejected.delete(entry.path);
-      if (linked === null) { waiting++; continue; }
-      if (entry.lastModified < linked - LINK_GRACE_MS && heldReleasedFor !== linked) { held++; continue; }
+      // Taken while no client was linked: it waits (no client now) or is held (until sent on purpose).
+      const noClient = unassigned.get(entry.path) === id;
+      if (noClient && !released) {
+        if (linked === null) waiting++;
+        else held++;
+        continue;
+      }
       // Out of time for this round (a big backlog): the next round goes on, so the state stays fresh.
       if (stop || now() - started >= budgetMs) { waiting++; continue; }
       const failed = failing.get(entry.path);
@@ -230,10 +302,25 @@ export function createEngine(options: EngineOptions) {
 
       let reply: Awaited<ReturnType<Upload>>;
       try {
-        reply = await options.upload(sendName(entry, options.typeAt), body, id);
+        const taken = takenAt(entry);
+        reply = await options.upload(sendName(entry, options.typeAt, taken), body, id,
+          noClient ? { takenAt: taken, forClient: released } : { takenAt: taken });
         if (reply?.status !== 'saved' && reply?.status !== 'already') throw new UploadError('StudioFlow did not confirm the upload.', 502);
       } catch (error) {
         const failure = error instanceof UploadError ? error : new UploadError(error instanceof Error ? error.message : String(error), 0);
+        if (failure.code === 'raw-off') {
+          // The setting was turned off since it was last heard: keep this and the other RAW files here.
+          rawRefusedAt = now();
+          rawKept++;
+          continue;
+        }
+        if (failure.code === 'unassigned') {
+          unassigned.set(entry.path, id);
+          failing.delete(entry.path);
+          if (linked === null) waiting++;
+          else held++;
+          continue;
+        }
         if (failure.status === 400 || failure.status === 413) {
           rejected.set(entry.path, { id, name: entry.name, reason: failure.message, at: now() });
           continue;
@@ -254,6 +341,7 @@ export function createEngine(options: EngineOptions) {
       }
       seen.delete(entry.path);
       failing.delete(entry.path);
+      unassigned.delete(entry.path);
       sent++;
       sentNow++;
       lastSentName = entry.name;
@@ -283,7 +371,7 @@ export function createEngine(options: EngineOptions) {
       error = lastFailure.message;
     }
     state = {
-      phase, waiting, held, stuck, sent, lastSentName, lastSentAt, error,
+      phase, waiting, held, stuck, sent, rawKept, clockOff, lastSentName, lastSentAt, error,
       rejected: [...rejected.values()].map(({ name, reason }) => ({ name, reason })),
       retrying: [...failing.values()].map(({ name, reason, tries }) => ({ name, reason, tries })),
     };
@@ -300,7 +388,7 @@ export function createEngine(options: EngineOptions) {
   return {
     round,
     state: () => state,
-    /** Sends the shots taken before the current client was linked, too. */
+    /** Sends the held shots (taken while no client was linked) to the current client. */
     sendHeld() {
       heldReleasedFor = options.linkedSince();
     },

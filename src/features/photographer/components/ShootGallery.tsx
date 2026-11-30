@@ -91,13 +91,24 @@ export const ShootGallery: React.FC<{
   const live = useWorkflowData<ShootData>(`/shoot/${registrationId}/photos`, 4_000, true, undefined, 15_000);
   // A delete, restore or type answer is newer than the last poll, until the next poll arrives.
   const [override, setOverride] = useState<{ base?: ShootData; data: ShootData }>();
-  const [busy, setBusy] = useState(false);
+  // Changes are sent one after another, in the order chosen: a fast reviewer's next choice waits its
+  // turn instead of being dropped while the previous one is still on its way.
+  const [working, setWorking] = useState(0);
+  const busy = working > 0;
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const inTurn = useCallback(<T,>(work: () => Promise<T>) => {
+    const run = queue.current.then(work, work);
+    queue.current = run.catch(() => undefined);
+    return run;
+  }, []);
   const [viewing, setViewing] = useState<string>();
   const [showDeleted, setShowDeleted] = useState(false);
   const [autoView, setAutoView] = useState(() => readFlag(autoViewKey, true));
   const data = override && override.base === live.data ? override.data : live.data;
   const { refresh } = live;
-  const base = live.data;
+  // The latest poll, for an answer that arrives after it (a queued change runs later than it was chosen).
+  const base = useRef(live.data);
+  useEffect(() => { base.current = live.data; });
   const cardInput = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState<{ done: number; total: number }>();
   const menu = useMemo(() => menuTypes(listing), [listing]);
@@ -137,10 +148,11 @@ export const ShootGallery: React.FC<{
     setReviewing(true);
     setViewing(undefined);
   }, [latestPending, autoView]);
-  const markReviewed = useCallback((shot: Shot) => {
+  const markReviewed = useCallback((shot: Shot, done = true) => {
     setReviewed((current) => {
       const next = new Set(current ?? []);
-      next.add(shotKey(shot));
+      if (done) next.add(shotKey(shot));
+      else next.delete(shotKey(shot));
       writeReviewed(registrationId, next);
       return next;
     });
@@ -190,42 +202,51 @@ export const ShootGallery: React.FC<{
     if (failed.length) toast.error(`${failed.length} file${failed.length === 1 ? '' : 's'} not added. ${failed[0]}`);
   };
 
-  const change = useCallback(async (action: 'delete' | 'restore', shots: Shot[]) => {
-    if (busy || !shots.length) return;
-    setBusy(true);
-    try {
-      const result = await pb.send<ShootData>(`${workflowApi}/shoot/${registrationId}/${action}`, {
-        method: 'POST', body: { photos: shots.map(({ id, name }) => ({ id, name })) },
-      });
-      setOverride({ base, data: result });
-      if (action === 'restore') toast.success(`Restored ${result.moved?.join(', ') || 'the photo'}.`);
-    } catch (error) {
-      toast.error(workflowError(error));
-      refresh();
-    } finally {
-      setBusy(false);
-    }
-  }, [busy, registrationId, toast, refresh, base]);
+  /** Resolves false when the server refused or could not be reached (nothing changed). */
+  const change = useCallback((action: 'delete' | 'restore', shots: Shot[]) => {
+    if (!shots.length) return Promise.resolve(false);
+    setWorking((count) => count + 1);
+    return inTurn(async () => {
+      try {
+        const result = await pb.send<ShootData>(`${workflowApi}/shoot/${registrationId}/${action}`, {
+          method: 'POST', body: { photos: shots.map(({ id, name }) => ({ id, name })) }, requestKey: null,
+        });
+        setOverride({ base: base.current, data: result });
+        if (action === 'restore') toast.success(`Restored ${result.moved?.join(', ') || 'the photo'}.`);
+        return true;
+      } catch (error) {
+        toast.error(workflowError(error));
+        refresh();
+        return false;
+      } finally {
+        setWorking((count) => count - 1);
+      }
+    });
+  }, [inTurn, registrationId, toast, refresh]);
 
   // Sets what kind of picture one shot is. The type for the next shots stays as it is (a
   // photographer may alternate, toga and without toga): it changes only in "Next shots are".
-  const retag = useCallback(async (shot: Shot, code: string) => {
-    if (busy || shot.type === code) return;
-    setBusy(true);
-    try {
-      const result = await pb.send<ShootData>(`${workflowApi}/shoot/${registrationId}/retag`, {
-        method: 'POST', body: { photo: { id: shot.id, name: shot.name }, code },
-      });
-      setOverride({ base, data: result });
-      const renamed = result.photos.find((photo) => photo.name === result.renamed);
-      if (renamed) setViewing((open) => open === shot.id ? renamed.id : open);
-    } catch (error) {
-      toast.error(workflowError(error));
-      refresh();
-    } finally {
-      setBusy(false);
-    }
-  }, [busy, registrationId, toast, refresh, base]);
+  const retag = useCallback((shot: Shot, code: string) => {
+    if (shot.type === code) return Promise.resolve(true);
+    setWorking((count) => count + 1);
+    return inTurn(async () => {
+      try {
+        const result = await pb.send<ShootData>(`${workflowApi}/shoot/${registrationId}/retag`, {
+          method: 'POST', body: { photo: { id: shot.id, name: shot.name }, code }, requestKey: null,
+        });
+        setOverride({ base: base.current, data: result });
+        const renamed = result.photos.find((photo) => photo.name === result.renamed);
+        if (renamed) setViewing((open) => open === shot.id ? renamed.id : open);
+        return true;
+      } catch (error) {
+        toast.error(workflowError(error));
+        refresh();
+        return false;
+      } finally {
+        setWorking((count) => count - 1);
+      }
+    });
+  }, [inTurn, registrationId, toast, refresh]);
 
   if (!data) {
     return <DataFeedback loading={live.loading} error={live.error} onRetry={refresh}
@@ -243,21 +264,21 @@ export const ShootGallery: React.FC<{
   const lockedFor = (shot: Shot) => !isAdmin && shot.by && shot.by !== userId
     ? `Taken by ${shot.byName || 'another photographer'}: only they can delete it or change its type.` : '';
   const pendingKeys = new Set(pending.map(shotKey));
-  // In the review, a choice counts only when it can be carried out now.
+  // In the review, a choice counts only when it can be carried out now. The next shot shows at once;
+  // if the server then refuses (or can't be reached), this shot comes back to be reviewed again.
   const chooseType = (shot: Shot, code: string) => {
-    if (busy || !canEdit || lockedFor(shot)) return;
+    if (!canEdit || lockedFor(shot)) return;
     markReviewed(shot);
-    void retag(shot, code);
+    void retag(shot, code).then((done) => { if (!done) markReviewed(shot, false); });
   };
   // Keep: the shot is right as it is (its type already shows). Next one.
   const keep = (shot: Shot) => {
-    if (busy) return;
     markReviewed(shot);
   };
   const remove = (shot: Shot) => {
-    if (busy || !canEdit || lockedFor(shot)) return;
+    if (!canEdit || lockedFor(shot)) return;
     markReviewed(shot);
-    void change('delete', [shot]);
+    void change('delete', [shot]).then((done) => { if (!done) markReviewed(shot, false); });
   };
 
   return (
@@ -344,7 +365,7 @@ export const ShootGallery: React.FC<{
       )}
 
       {reviewShot ? (
-        <ShotViewer key="review" registrationId={registrationId} shots={[reviewShot]} index={0} canEdit={canEdit && !busy}
+        <ShotViewer key="review" registrationId={registrationId} shots={[reviewShot]} index={0} canEdit={canEdit}
           review={pending.length} menu={menu} types={listing?.types} nextType={shotType} packageTypes={packageTypes} strip={statusStrip}
           onMove={() => {}} onDelete={remove} onRetag={chooseType} onKeep={keep} onClose={() => setReviewing(false)} />
       ) : index >= 0 && (

@@ -21,6 +21,8 @@ export interface WorkerConfig {
   token: string;
   /** When the current client was linked (this laptop's clock), null when none is. */
   linkedSince: number | null;
+  /** The camera's client now ('' = none): held shots sent on purpose go to them. */
+  clientId: string;
   /** The shot type changes on this device, oldest first. */
   types: readonly TypeChange[];
   /** The folder name, for the heartbeat. */

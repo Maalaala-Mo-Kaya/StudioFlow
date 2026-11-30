@@ -69,9 +69,24 @@ export const AutoSendStrip: React.FC<{ autoSend: AutoSend; camera: CameraStatus 
       </>,
     });
   }
+  if (status === 'running' && state?.rawKept) {
+    lines.push({
+      tone: 'quiet',
+      text: `${state.rawKept} RAW file${state.rawKept === 1 ? ' stays' : 's stay'} on this laptop: "Also import RAW files" is off for ${camera.name}. `
+        + 'They are sent if it is turned on.',
+    });
+  }
+  if (status === 'running' && state?.clockOff) {
+    const minutes = Math.max(1, Math.round(Math.abs(state.clockOff.offsetMs) / 60_000));
+    lines.push({
+      tone: 'amber',
+      text: `The camera's clock looks wrong: ${state.clockOff.name} is stamped about ${minutes} min ${state.clockOff.offsetMs > 0 ? 'ahead of' : 'behind'} this laptop. `
+        + "Shots still go to the right client (the time they arrived is used), but set the camera's date and time when you can.",
+    });
+  }
   if (status === 'running' && state && state.held > 0 && camera.client) {
     lines.push({
-      tone: 'amber', text: `${state.held} shot${state.held === 1 ? ' was' : 's were'} taken before ${first} was linked and ${state.held === 1 ? 'waits' : 'wait'} on this laptop.`,
+      tone: 'amber', text: `${state.held} shot${state.held === 1 ? ' was' : 's were'} taken while no client was linked and ${state.held === 1 ? 'waits' : 'wait'} on this laptop.`,
       action: <Action onClick={autoSend.sendHeld} icon="send">Send to {first}</Action>,
     });
   }
