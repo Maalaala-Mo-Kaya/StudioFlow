@@ -7,12 +7,17 @@ interface PurchaseLine {
   amount: number;
 }
 
+type AddOnLine = PurchaseLine & { auto_applied?: boolean; revenue_category?: string; requires_mua?: boolean };
+
 interface JobOrderBreakdownProps {
   selectedPackage?: PurchaseLine;
   optionLines?: readonly string[];
-  addOns: readonly (PurchaseLine & { auto_applied?: boolean })[];
+  addOns: readonly AddOnLine[];
   addOnsClassName?: string;
 }
+
+/** Make-up artist (MUA) add-ons: services and MUA items, charged on top of the package. */
+const isMuaLine = (item: AddOnLine) => item.revenue_category === 'mua' || !!item.requires_mua;
 
 export function JobOrderBreakdown({
   selectedPackage, optionLines = [], addOns, addOnsClassName = '',
@@ -37,7 +42,7 @@ export function JobOrderBreakdown({
           </div>
         ) : (
           <p className="border border-dashed border-neutral-700 p-3 text-center text-[11px] text-neutral-400 italic">
-            Please select a package from Section 03
+            Choose a package to see it here
           </p>
         )}
         {selectedPackage && optionLines.length > 0 && (
@@ -51,11 +56,20 @@ export function JobOrderBreakdown({
           </ul>
         )}
       </div>
-      {addOns.length > 0 && (
-        <div className="space-y-1.5">
-          <p className="font-mono text-[9px] font-bold uppercase tracking-widest text-neutral-400">Selected add-ons ({addOns.length})</p>
+      {([
+        ['Add-ons · Studio', 'Prints, frames and other studio products.', addOns.filter((item) => !isMuaLine(item))],
+        ['Add-ons · MUA (make-up artist)', 'Added on top of the package price.', addOns.filter(isMuaLine)],
+      ] as const).map(([title, note, lines]) => lines.length > 0 && (
+        <div key={title} className="space-y-1.5">
+          <div className="flex items-baseline justify-between gap-2">
+            <p className="font-mono text-[9px] font-bold uppercase tracking-widest text-neutral-400">{title} ({lines.length})</p>
+            <span className="shrink-0 font-mono text-[10px] font-black text-gold-soft">
+              +{formatCurrency(lines.reduce((sum, item) => sum + item.amount, 0), { exact: true })}
+            </span>
+          </div>
+          <p className="text-[10px] text-neutral-400">{note}</p>
           <ul className={`space-y-1 ${addOnsClassName}`}>
-            {addOns.map((item, index) => (
+            {lines.map((item, index) => (
               <li key={index} className="flex items-baseline justify-between gap-2 border border-neutral-800 bg-obsidian-2 px-2 py-1 text-[11px]">
                 <div className="flex min-w-0 items-start gap-1.5 text-neutral-300">
                   <Sparkles className="mt-0.5 size-3 shrink-0 text-gold" aria-hidden="true" />
@@ -68,7 +82,7 @@ export function JobOrderBreakdown({
             ))}
           </ul>
         </div>
-      )}
+      ))}
     </div>
   );
 }

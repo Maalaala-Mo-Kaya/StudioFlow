@@ -7,7 +7,7 @@ import { MasterListLookup } from './components/MasterListLookup';
 import { ClientInfoSection } from './components/ClientInfoSection';
 import { ContactDetailsSection } from './components/ContactDetailsSection';
 import { PackageSelectionSection } from './components/PackageSelectionSection';
-import { TermsAndSignatureSection } from './components/TermsAndSignatureSection';
+import { SignatureSection, TermsSection } from './components/TermsAndSignatureSection';
 import { RegistrationSummarySidebar } from './components/RegistrationSummarySidebar';
 import { RegistrationStepBar } from './components/RegistrationSteps';
 import { ClientKindPicker, LevelPicker } from './components/ClientKindPicker';
@@ -18,6 +18,7 @@ import { RegistrationFieldError } from './components/RegistrationFieldError';
 import { genderOptions, validationProps, type RegistrationErrors } from './registrationValidation';
 import { availableChoices, chosenOptionLines, requiredPicks, type OptionPicks } from '../../utils/packageOptions';
 import { formatCurrency } from '../../utils/formatters';
+import { isMakeupArtistService } from './registrationAddOns';
 import { ConfirmModal } from '../../components/common/ConfirmModal';
 import type { RegistrationStepId as StepId } from './registrationDraft';
 
@@ -50,19 +51,20 @@ export const RegisterPage: React.FC = () => {
   const showSchool = form.clientKind === 'school';
   const gender = form.gender === 'male' || form.gender === 'female' ? form.gender : '';
   const hasOptions = form.packageOptionGroups.length > 0;
-  const stepIds: StepId[] = ['package', ...(hasOptions ? ['options' as const] : []), 'about', 'school', 'extras', 'sign'];
+  const stepIds: StepId[] = ['terms', 'package', ...(hasOptions ? ['options' as const] : []), 'about', 'school', 'extras', 'sign'];
   const labels: Record<StepId, string> = {
-    package: 'Package', options: 'Options', about: 'About you',
+    terms: 'Terms', package: 'Package', options: 'Options', about: 'About you',
     school: form.isWalkIn ? 'Session' : 'School', extras: 'Add-ons', sign: 'Review & sign',
   };
   // The fields each step asks for (an error on one of them opens that step).
   const fieldsOf = (id: StepId): Field[] => ({
-    package: ['client_kind', 'package'] as Field[],
+    terms: ['client_kind', 'terms_accepted'] as Field[],
+    package: ['package'] as Field[],
     options: ['gender', 'package_options'] as Field[],
     about: ['family_name', 'given_name', 'email', 'mobile_number', ...(hasOptions ? [] : ['gender', 'package_options'])] as Field[],
     school: ['organization', 'level', 'course', 'session_type', 'event_date', 'event_venue'] as Field[],
     extras: ['makeup_look', 'makeup_look_note'] as Field[],
-    sign: ['terms_accepted', 'signature'] as Field[],
+    sign: ['signature'] as Field[],
   })[id];
 
   const { stepId, setStepId, reachedId, setReachedId } = form;
@@ -137,6 +139,11 @@ export const RegisterPage: React.FC = () => {
   const level = form.levels.find((item) => item.id === form.selectedLevelId);
   const course = form.courses.find((item) => item.id === form.selectedCourseId);
   const addOns = form.addOnsList.filter((addon) => form.selectedAddOns.includes(addon.id));
+  // Studio and MUA add-ons are listed apart: MUA ones are charged on top of the package price.
+  const chosenAddOns = [...addOns, ...(form.defaultAddOn ? [form.defaultAddOn] : [])];
+  const muaAddOns = chosenAddOns.filter(isMakeupArtistService);
+  const studioAddOns = chosenAddOns.filter((addon) => !isMakeupArtistService(addon));
+  const addOnLine = (list: typeof chosenAddOns) => list.map((addon) => `${addon.name} (+${formatCurrency(addon.amount)})`).join(' · ');
   const isLast = index === stepIds.length - 1;
 
   const genderPicker = (
@@ -188,7 +195,7 @@ export const RegisterPage: React.FC = () => {
           </div>
         </div>
         <p className="text-xs sm:text-sm text-neutral-300 mt-4 max-w-3xl leading-relaxed">
-          Choose your package, tell us about you, then review and sign. One step at a time.
+          Read and agree to the Studio Terms &amp; Conditions, choose your package, tell us about you, then review and sign. One step at a time.
         </p>
       </div>
       <RegistrationStepBar steps={stepIds.map((id) => ({ id, label: labels[id] }))} current={index} reached={reached} onSelect={goTo} />
@@ -241,12 +248,28 @@ export const RegisterPage: React.FC = () => {
             className="animate-enter-delay-1 bg-panel border-2 border-line shadow-lux"
           >
             <div className="p-5 sm:p-8 space-y-8">
-              {current === 'package' && (<>
+              {/* ① The Studio Terms & Conditions come first, before any package is chosen. Their wording
+                  depends on the type of client, so that is asked here too. */}
+              {current === 'terms' && (<>
                 {form.availableKinds.length > 1 && (
                   <ClientKindPicker kinds={form.availableKinds} value={form.clientKind}
-                    onChange={(kind) => { form.setClientKind(kind); guideTo('[data-guide="level"]', '[data-guide="packages"]'); }}
+                    onChange={(kind) => { form.setClientKind(kind); guideTo('[data-guide="terms"]'); }}
                     errors={form.errors} />
                 )}
+                <div data-guide="terms" className="scroll-mt-4">
+                  {form.clientKind ? (
+                    <TermsSection termsAccepted={form.termsAccepted} onTermsAcceptedChange={form.setTermsAccepted}
+                      errors={form.errors} walkIn={form.isWalkIn}
+                      clauses={form.isWalkIn ? form.walkinTerms : undefined} />
+                  ) : (
+                    <p className="border border-dashed border-neutral-400 p-4 text-sm text-neutral-600">
+                      Choose the type of client above to read the Studio Terms &amp; Conditions.
+                    </p>
+                  )}
+                </div>
+              </>)}
+
+              {current === 'package' && (<>
                 {form.asksLevel && <div data-guide="level" className="scroll-mt-4">
                   <LevelPicker kinds={form.levelKinds} value={form.levelKind}
                     onChange={(kind) => { form.setLevelKind(kind); guideTo('[data-guide="packages"]'); }} />
@@ -268,7 +291,7 @@ export const RegisterPage: React.FC = () => {
                   amountDueNow={amountDueNow}
                   errors={form.errors}
                   gender={gender}
-                  emptyMessage={!form.clientKind ? 'Choose the type of client above to see the packages.'
+                  emptyMessage={!form.clientKind ? 'Choose the type of client in step 1 to see the packages.'
                     : form.asksLevel && !form.levelKind ? 'Choose your level above to see its packages.' : undefined}
                 />
                 </div>
@@ -418,13 +441,11 @@ export const RegisterPage: React.FC = () => {
                       ['school', labels.school, form.isWalkIn
                         ? [form.selectedSession?.name, form.eventDate, form.eventVenue, form.clientOrg].filter(Boolean).join(' · ') || '—'
                         : [school?.name, level?.name, course?.code || course?.name, form.section, form.studentId && `ID ${form.studentId}`].filter(Boolean).join(' · ') || '—'],
-                      ['extras', 'Add-ons & payment', [
-                        ...addOns.map((addon) => `${addon.name} (+${formatCurrency(addon.amount)})`),
-                        ...(form.defaultAddOn ? [`${form.defaultAddOn.name} (+${formatCurrency(form.defaultAddOn.amount)})`] : []),
-                        form.paymentType === 'downpayment' ? '50% downpayment' : 'Full payment',
-                      ].join(' · ')],
+                      ['extras', 'Add-ons · Studio', addOnLine(studioAddOns) || 'None'],
+                      ['extras', 'Add-ons · MUA (on top of the package price)', addOnLine(muaAddOns) || 'None'],
+                      ['extras', 'Payment', form.paymentType === 'downpayment' ? '50% downpayment' : 'Full payment'],
                     ] as [StepId, string, string][]).map(([id, title, value]) => (
-                      <div key={id} className="flex items-start justify-between gap-3 p-3">
+                      <div key={title} className="flex items-start justify-between gap-3 p-3">
                         <div className="min-w-0">
                           <dt className="text-[10px] font-black uppercase tracking-wider text-gold-soft">{title}</dt>
                           <dd className="mt-0.5 text-sm font-semibold text-ink break-words">{value}</dd>
@@ -441,14 +462,12 @@ export const RegisterPage: React.FC = () => {
                     </div>
                   </dl>
                 </section>
-                <TermsAndSignatureSection
-                  termsAccepted={form.termsAccepted}
-                  onTermsAcceptedChange={form.setTermsAccepted}
-                  onSignatureChange={form.handleSignatureChange}
-                  errors={form.errors}
-                  walkIn={form.isWalkIn}
-                  clauses={form.isWalkIn ? form.walkinTerms : undefined}
-                />
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 border border-line bg-canvas p-3 text-xs text-neutral-700">
+                  <span>{form.termsAccepted ? 'You agreed to the Studio Terms & Conditions in step 1.' : 'Agree to the Studio Terms & Conditions in step 1 before submitting.'}</span>
+                  <button type="button" onClick={() => goTo(0)}
+                    className="font-black uppercase text-gold-soft underline underline-offset-2 hover:text-gold cursor-pointer">Read them again</button>
+                </p>
+                <SignatureSection onSignatureChange={form.handleSignatureChange} errors={form.errors} />
               </>)}
             </div>
 

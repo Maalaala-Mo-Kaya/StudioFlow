@@ -3,7 +3,7 @@ import type { AddOn, ClientKind, Level, Organization, Package, SchoolCourse, Ses
 import type { OptionPicks } from '../../utils/packageOptions';
 import type { LevelKind } from '../../utils/levelKinds';
 
-export const registrationSteps = ['package', 'options', 'about', 'school', 'extras', 'sign'] as const;
+export const registrationSteps = ['terms', 'package', 'options', 'about', 'school', 'extras', 'sign'] as const;
 export type RegistrationStepId = typeof registrationSteps[number];
 
 export interface RegistrationConfiguration {
@@ -91,7 +91,7 @@ export function readRegistrationDraft(): RegistrationDraft | null {
     const value = saved.draft;
     if (!value || typeof value.requestId !== 'string') return null;
     const text = Object.fromEntries(textFields.map((field) => [field, typeof value[field] === 'string' ? value[field] : ''])) as TextFields;
-    const validStep = (step: unknown) => registrationSteps.find((id) => id === step) ?? 'package';
+    const validStep = (step: unknown) => registrationSteps.find((id) => id === step) ?? 'terms';
     const quote = value.quote && typeof value.quote.terms === 'string' && typeof value.quote.options === 'string'
       ? {
         package: item(value.quote.package), automatic: item(value.quote.automatic),

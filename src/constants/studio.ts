@@ -11,8 +11,15 @@ export const STUDIO_INFO = {
   facebook: 'www.fb.com/hi-light studio',
 } as const;
 
+/**
+ * Make-up artist add-ons are charged on top of the package. Shown in the kiosk's Studio Terms &
+ * Conditions for every client type (added to the walk-in terms when the admin's list lacks it).
+ */
+export const MUA_ADDON_CLAUSE = 'Make-up Artist (MUA) add-ons (make-up, grooming and other MUA services) are NOT part of the package price: they are added on top of the selected package, and the total job order is the package price plus all Studio and MUA add-ons.';
+
 export const REGISTRATION_TERMS_CLAUSES: ReadonlyArray<string> = [
   'Hair and make-up are included only when listed in the selected package or purchased as an add-on.',
+  MUA_ADDON_CLAUSE,
   'Strictly NO Make-up retouch inside the studio.',
   'Check your schedules before paying (Date & Time of pictorial).',
   'Please keep this receipt for verification and claiming of your pictures.',

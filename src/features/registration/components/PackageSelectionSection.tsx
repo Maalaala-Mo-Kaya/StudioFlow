@@ -370,7 +370,7 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
       {([
         ['Studio Add-ons', 'Add prints, frames, or other studio products to your package.', false,
           addOnsList.filter((addon) => !isMakeupArtistService(addon))],
-        ['Makeup Artist Services', 'Choose one optional makeup or grooming service for your pictorial.', true,
+        ['Makeup Artist Services', 'Choose one optional makeup or grooming service for your pictorial. Make-up artist (MUA) add-ons are added on top of your package price.', true,
           addOnsList.filter(isMakeupArtistService)],
       ] as const).map(([title, description, single, list]) => list.length > 0 && (
         <fieldset key={title} className="mb-6 mt-5 min-w-0 border-t border-line pt-3">
