@@ -11,7 +11,8 @@ import {
   orderFreebies,
 } from '../../../utils/formatters';
 import { CopyPathButton } from '../../../components/common/CopyPathButton';
-import { clientDetail, clientGroup } from '../../../utils/clientInfo';
+import { clientGroup } from '../../../utils/clientInfo';
+import { CourseBadge } from './CourseBadge';
 
 /** What the client bought: the package's inclusions, the options they picked and the freebies. */
 export const BoughtDetails: React.FC<{ registration: Registration; dark?: boolean }> = ({ registration: reg, dark = false }) => {
@@ -137,6 +138,7 @@ export const PhotographerQueueCard: React.FC<PhotographerQueueCardProps> = ({
           <p className="m-0 font-mono text-xs font-black text-red-500">{formatJobOrderNo(reg.job_order_no)}</p>
           {shotHere && <p className="m-0 mt-1 text-[10px] font-black uppercase tracking-wider text-neutral-500">Already shot on this camera</p>}
         </div>
+        <CourseBadge registration={reg} compact />
         <div className="mt-auto text-[10px] font-mono">
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1 text-neutral-500"><Folder className="w-3 h-3 text-gold" /> Folder</span>
@@ -208,14 +210,14 @@ export const PhotographerQueueCard: React.FC<PhotographerQueueCardProps> = ({
         >
           {clientGroup(reg, true) || 'School Organization'}
         </div>
-        <div
-          className={`font-mono text-[11px] mt-0.5 ${
-            selected ? 'text-neutral-400' : 'text-neutral-500'
-          }`}
-        >
-          {clientDetail(reg, true) || 'General Program'}{' '}
-          {reg.section ? `• Sec ${reg.section}` : ''}
+        <div className="mt-2">
+          <CourseBadge registration={reg} dark={selected} compact={compact} />
         </div>
+        {reg.section && (
+          <div className={`font-mono text-[11px] mt-1 ${selected ? 'text-neutral-400' : 'text-neutral-500'}`}>
+            Section {reg.section}
+          </div>
+        )}
 
         {/* Package Spec Box */}
         <div

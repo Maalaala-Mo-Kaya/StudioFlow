@@ -1,6 +1,8 @@
 import { DataFeedback } from '../../components/common/DataFeedback';
 import React, { useEffect, useRef, useState } from 'react';
 import { Aperture, Camera, CheckCircle2, ChevronDown, ChevronUp, FolderInput, Images, ListChecks, Maximize2, Undo2, Users, Volume2 } from 'lucide-react';
+import { CourseBadge } from './components/CourseBadge';
+import { clientDetail } from '../../utils/clientInfo';
 import { Modal } from '../../components/common/Modal';
 import { formatClientName, formatJobOrderNo, formatQueueNumber } from '../../utils/formatters';
 import { usePhotographerQueue } from './usePhotographerQueue';
@@ -292,6 +294,7 @@ export const PhotographerPage: React.FC = () => {
                         <p className="mt-0.5 text-lg font-black uppercase leading-snug text-white wrap-break-word">{formatClientName(selected)}</p>
                         <p className="font-mono text-[11px] text-neutral-400">{formatJobOrderNo(selected.job_order_no)}</p>
                         {selectedTask && <p className="mt-1 text-xs font-bold text-gold">{selectedTask.name}</p>}
+                        <div className="mt-2"><CourseBadge registration={selected} dark /></div>
                       </div>
                       {station?.enabled && (
                         <span className="inline-flex shrink-0 items-center gap-1 border border-emerald-700 px-1.5 py-0.5 font-mono text-[9px] font-black uppercase text-emerald-400">
@@ -367,7 +370,8 @@ export const PhotographerPage: React.FC = () => {
           // What the client bought is on the Selected card (Show what was bought).
           <Modal title={formatClientName(selected)} icon={Camera} size="full"
             onClose={() => setOnSetOpenId('')}
-            subtitle={<>On set · {formatJobOrderNo(selected.job_order_no)} · {formatQueueNumber(selected.queue_number)}</>}>
+            subtitle={<>On set · {formatJobOrderNo(selected.job_order_no)} · {formatQueueNumber(selected.queue_number)}
+              {clientDetail(selected, true) && <> · <strong className="text-gold">{clientDetail(selected)}</strong>{clientDetail(selected, true) !== clientDetail(selected) && ` (${clientDetail(selected, true)})`}</>}</>}>
             <div className="flex flex-wrap items-center gap-2">
               {sendingHere ? (
                 <span role="status" className="inline-flex min-h-10 items-center gap-2 border border-emerald-700 bg-obsidian-2 px-3 font-mono text-[11px] font-black uppercase tracking-wider text-emerald-400">
