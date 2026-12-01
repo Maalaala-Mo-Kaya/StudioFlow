@@ -1,7 +1,8 @@
 import { CopyPathButton } from '../../components/common/CopyPathButton';
 import { DataFeedback } from '../../components/common/DataFeedback';
 import { useRef, useState } from 'react';
-import { Check, Columns2, ImageOff, Images, Maximize2, StickyNote, Tags } from 'lucide-react';
+import { Check, Columns2, FolderOutput, ImageOff, Images, Maximize2, StickyNote, Tags } from 'lucide-react';
+import { ForEditsPanel } from '../edits/ForEditsPanel';
 import { ChooserGroupViewer } from './ChooserGroupViewer';
 import { untagged, type ShotType } from '../camera/shotTypes';
 import { ClientResponseError } from 'pocketbase';
@@ -117,6 +118,7 @@ export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
   const [filter, setFilter] = useState('');
   // Opens on the clients still to choose: the ones the chooser works through.
   const [done, setDone] = useState<Done>('not_selected');
+  const [section, setSection] = useState<'clients' | 'edits'>('clients');
   // The client whose details are open in a popup (by id, so it shows the latest status).
   const [openId, setOpenId] = useState<string | null>(null);
   const page = pages[done] ?? 1;
@@ -183,7 +185,17 @@ export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
   return (
     <StationLayout title="Photo Chooser" badge="Photo Selection" liveLabel="Live Status"
       description="Manage client photo selections and completed selections." refresh={refresh} embedded={embedded}>
-      {gallery ? <PhotoGallery key={gallery.student.id} initial={gallery} close={() => { setGallery(undefined); setOpenId(null); refresh(); }} /> : (
+      {gallery ? <PhotoGallery key={gallery.student.id} initial={gallery} close={() => { setGallery(undefined); setOpenId(null); refresh(); }} /> : <>
+        {/* Photo selection, or For Edits: send the chosen photos to the editor (studio_edits.js). */}
+        <div role="tablist" aria-label="Chooser sections" className="mb-3 flex flex-wrap gap-2">
+          {([['clients', 'Photo selection', Images], ['edits', 'For Edits', FolderOutput]] as const).map(([id, label, Icon]) => (
+            <button key={id} type="button" role="tab" aria-selected={section === id} onClick={() => setSection(id)}
+              className={`btn-tactile min-h-10 px-4 inline-flex items-center gap-2 border-2 text-xs font-black uppercase tracking-wider cursor-pointer ${section === id ? 'border-gold bg-gold-wash text-ink' : 'border-line bg-panel text-neutral-600'}`}>
+              <Icon className="size-4" aria-hidden="true" /> {label}
+            </button>
+          ))}
+        </div>
+        {section === 'edits' ? <ForEditsPanel /> : (
         <StationTabs label="Photo selection views" active={done} onChange={setDone} tabs={[
           { id: 'not_selected', label: 'Not Yet Selected', count: data?.counts?.notSelected },
           { id: 'selected', label: 'Already Selected', count: data?.counts?.selected },
@@ -291,7 +303,8 @@ export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
             previous={page > 1 ? () => setPages((current) => ({ ...current, [done]: page - 1 })) : undefined}
             next={data?.hasMore ? () => setPages((current) => ({ ...current, [done]: page + 1 })) : undefined} />
         </StationTabs>
-      )}
+        )}
+      </>}
     </StationLayout>
   );
 }

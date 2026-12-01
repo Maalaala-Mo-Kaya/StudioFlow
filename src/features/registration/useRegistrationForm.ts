@@ -379,9 +379,10 @@ export function useRegistrationForm() {
       const formData = new FormData();
       formData.append('registration_version', registrationCatalog.version);
       formData.append('registration_request_id', requestId);
-      formData.append('family_name', familyName.trim());
-      formData.append('given_name', givenName.trim());
-      formData.append('middle_name', middleName.trim());
+      // Names are saved in capitals (the server does it too).
+      formData.append('family_name', familyName.trim().toUpperCase());
+      formData.append('given_name', givenName.trim().toUpperCase());
+      formData.append('middle_name', middleName.trim().toUpperCase());
       formData.append('gender', gender);
       formData.append('client_kind', clientKind);
       if (isWalkIn) {
@@ -558,11 +559,12 @@ export function useRegistrationForm() {
     refreshCatalog,
     masterList,
     // Form State & Setters
-    familyName,
+    // In capitals, as they are saved (a draft restored from before is shown so too).
+    familyName: familyName.toUpperCase(),
     setFamilyName: changeField('family_name', setFamilyName),
-    givenName,
+    givenName: givenName.toUpperCase(),
     setGivenName: changeField('given_name', setGivenName),
-    middleName,
+    middleName: middleName.toUpperCase(),
     setMiddleName: changeField('middle_name', setMiddleName),
     gender,
     setGender: changeField('gender', setGender),

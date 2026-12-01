@@ -1,0 +1,200 @@
+import { useMemo, useRef, useState } from 'react';
+import { FolderOutput, ImageOff, Images, Send } from 'lucide-react';
+import { DataTable, tableActions, tableFilterControl, type DataTableColumn } from '../../components/common/DataTable';
+import { Modal } from '../../components/common/Modal';
+import { ConfirmModal } from '../../components/common/ConfirmModal';
+import { pb } from '../../db/pocketbase';
+import { useToast } from '../../context/ToastContext';
+import { useAuthedImage } from '../../hooks/useAuthedImage';
+import { useWorkflowData, workflowApi, workflowError } from '../../hooks/useWorkflowData';
+import { formatJobOrderNo } from '../../utils/formatters';
+import { untagged } from '../camera/shotTypes';
+import { ChooserGroupViewer, type ViewerPhoto } from '../workflow/ChooserGroupViewer';
+
+/** A client whose chosen photos can go (or went) to the editor (pb_hooks/studio_edits.js). */
+interface ForEditsItem {
+  id: string;
+  name: string;
+  jobOrderNo: string;
+  school: string;
+  course: string;
+  packageName: string;
+  selectedCount: number;
+  /** ready: chosen, not sent yet · sent: sent as chosen · changed: chosen again since it was sent. */
+  state: 'ready' | 'sent' | 'changed';
+  /** Why it can't be sent now ('' = it can). */
+  block: string;
+  sent: { at: string; byName: string; count: number; path: string } | null;
+}
+
+interface Listing { items: ForEditsItem[]; root: string }
+interface GalleryPhoto extends ViewerPhoto { selected: boolean; note?: string }
+type View = 'todo' | 'sent' | 'all';
+
+const stateLabel: Record<ForEditsItem['state'], string> = {
+  ready: 'Ready to send', sent: 'Sent to edits', changed: 'Chosen again since sent',
+};
+const stateTone: Record<ForEditsItem['state'], string> = {
+  ready: 'border-amber-600 text-amber-700', sent: 'border-emerald-700 text-emerald-700', changed: 'border-red-600 text-red-700',
+};
+const button = 'btn-tactile min-h-10 px-3 inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider cursor-pointer disabled:cursor-default disabled:opacity-50';
+
+/**
+ * FOR EDITS: after a client has chosen their photos, the chooser or an admin presses SEND TO EDITS and
+ * a copy of the chosen photos goes to the central FOR EDITS folder for the editor. Lists the clients
+ * to send, the ones sent, and the ones who chose again since; View photos shows the chosen photos.
+ * Used in Admin → For Edits and on the Photo Chooser.
+ */
+export function ForEditsPanel() {
+  const { toast } = useToast();
+  const { data, loading, refreshing, error, refresh } = useWorkflowData<Listing>('/for-edits', 15_000, true);
+  const [view, setView] = useState<View>('todo');
+  const [search, setSearch] = useState('');
+  const [sending, setSending] = useState('');
+  const [asking, setAsking] = useState<ForEditsItem | null>(null);
+  const [viewing, setViewing] = useState<ForEditsItem | null>(null);
+
+  const items = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    return (data?.items ?? []).filter((item) => (view === 'all' || (view === 'sent' ? item.state === 'sent' : item.state !== 'sent'))
+      && (!needle || [item.name, item.jobOrderNo, item.school, item.course].some((text) => text.toLowerCase().includes(needle))));
+  }, [data, view, search]);
+  const counts = useMemo(() => {
+    const all = data?.items ?? [];
+    return { todo: all.filter((item) => item.state !== 'sent').length, sent: all.filter((item) => item.state === 'sent').length, all: all.length };
+  }, [data]);
+
+  const send = async (item: ForEditsItem) => {
+    setSending(item.id);
+    try {
+      const result = await pb.send<{ copied: number; kept: number; path: string }>(`${workflowApi}/for-edits/${item.id}/send`, { method: 'POST', requestKey: null });
+      toast.success(`${item.name}: ${result.copied} photo${result.copied === 1 ? '' : 's'} copied to FOR EDITS`
+        + `${result.kept ? ` (${result.kept} already there)` : ''}.`);
+      refresh();
+    } catch (err) {
+      toast.error(workflowError(err));
+      refresh();
+    } finally {
+      setSending('');
+    }
+  };
+
+  const columns: DataTableColumn<ForEditsItem>[] = [
+    { id: 'job', width: 110, header: 'Job Order №', accessor: (item) => formatJobOrderNo(item.jobOrderNo), cellClassName: 'whitespace-nowrap font-mono font-bold' },
+    { id: 'name', header: 'Client', minWidth: 140, cell: (item) => <>
+      <span className="font-bold">{item.name}</span>
+      <span className="block text-[11px] text-neutral-500">{[item.school, item.course].filter(Boolean).join(' · ')}</span>
+    </> },
+    { id: 'count', width: 90, header: 'Photos', accessor: (item) => `${item.selectedCount}` },
+    { id: 'state', minWidth: 170, header: 'Status', cell: (item) => <>
+      <span className={`inline-block border px-1.5 py-0.5 text-[10px] font-black uppercase ${stateTone[item.state]}`}>{stateLabel[item.state]}</span>
+      {item.sent && (
+        <span className="block mt-0.5 text-[11px] text-neutral-500">
+          Sent {new Date(item.sent.at).toLocaleString()}{item.sent.byName ? ` by ${item.sent.byName}` : ''}
+        </span>
+      )}
+    </> },
+    { id: 'actions', width: 300, header: 'Actions', cell: (item) => (
+      <div className={tableActions + ' gap-2'}>
+        <button type="button" className={`${button} border border-line text-ink`} onClick={() => setViewing(item)}>
+          <Images className="size-3.5" aria-hidden="true" /> View photos
+        </button>
+        {item.state !== 'sent' && (
+          <button type="button" className={`${button} bg-gold text-on-gold`} disabled={!!item.block || sending === item.id}
+            title={item.block || 'Copy the chosen photos to the FOR EDITS folder'} onClick={() => setAsking(item)}>
+            <Send className="size-3.5" aria-hidden="true" /> {sending === item.id ? 'Sending…' : item.state === 'changed' ? 'Send again' : 'Send to edits'}
+          </button>
+        )}
+      </div>
+    ) },
+  ];
+
+  return (
+    <section aria-label="For edits" className="space-y-3">
+      <div className="flex flex-wrap items-center gap-3 border-2 border-line bg-panel p-3">
+        <FolderOutput className="size-5 text-gold shrink-0" aria-hidden="true" />
+        <div className="min-w-0 flex-1">
+          <p className="m-0 text-xs font-black uppercase tracking-wider text-ink">For Edits</p>
+          <p className="m-0 text-[11px] text-neutral-600">
+            After a client has chosen, <strong>Send to edits</strong> copies their chosen photos (and the notes for the editor) into
+            {' '}<span className="font-mono break-all">{data?.root ?? 'the FOR EDITS folder'}</span>. The client&apos;s own photos are not changed.
+          </p>
+        </div>
+      </div>
+      <DataTable label="Clients for edits" rows={items} columns={columns} getRowId={(item) => item.id}
+        loading={loading} refreshing={refreshing} error={error} onRetry={refresh} loadingMessage="Looking up chosen photos…"
+        searching={Boolean(search.trim())}
+        emptyMessage={view === 'todo' ? 'No chosen photos are waiting to be sent to edits.' : view === 'sent' ? 'Nothing has been sent to edits yet.' : 'No client has chosen photos yet.'}
+        headerClassName="uppercase tracking-wide" tableClassName="min-w-[760px]" viewportClassName="min-h-44"
+        toolbar={
+          <div className="flex flex-wrap items-end gap-2 p-2">
+            <div role="tablist" aria-label="For edits views" className="flex gap-1">
+              {([['todo', 'To send', counts.todo], ['sent', 'Sent', counts.sent], ['all', 'All', counts.all]] as const).map(([id, label, count]) => (
+                <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => setView(id)}
+                  className={`${button} border ${view === id ? 'border-gold bg-gold-wash text-ink' : 'border-line text-neutral-600'}`}>
+                  {label} <span className="font-mono">{count}</span>
+                </button>
+              ))}
+            </div>
+            <label className="block min-w-48 flex-1">
+              <span className="mb-1 block text-[11px] font-bold uppercase">Search</span>
+              <input type="search" value={search} onChange={(event) => setSearch(event.target.value)}
+                placeholder="Name, job order, school or course" className={`${tableFilterControl} w-full`} />
+            </label>
+          </div>
+        } />
+      <ConfirmModal
+        isOpen={!!asking}
+        title={asking?.state === 'changed' ? 'Send again to edits' : 'Send to edits'}
+        message={asking ? <>
+          Copy the {asking.selectedCount} chosen photo{asking.selectedCount === 1 ? '' : 's'} of <strong>{asking.name}</strong> to FOR EDITS?
+          {asking.state === 'changed' && ' Photos already there are kept (the editor may have worked on them); photos no longer chosen are moved to _NO_LONGER_SELECTED.'}
+        </> : ''}
+        confirmText={asking?.state === 'changed' ? 'Send again' : 'Send to edits'}
+        onConfirm={async () => { const item = asking; setAsking(null); if (item) await send(item); }}
+        onClose={() => setAsking(null)}
+      />
+      {viewing && <ChosenPhotos item={viewing} onClose={() => setViewing(null)} />}
+    </section>
+  );
+}
+
+/** The client's chosen photos (read from their selected folder through the Chooser's image route). */
+function ChosenPhotos({ item, onClose }: { item: ForEditsItem; onClose: () => void }) {
+  const path = `/chooser/${item.id}`;
+  const gallery = useWorkflowData<{ photos: GalleryPhoto[] }>(path, 60_000, true);
+  const photos = (gallery.data?.photos ?? []).filter((photo) => photo.selected);
+  const [open, setOpen] = useState<number | null>(null);
+  return (
+    <Modal title="Chosen photos" subtitle={`${item.name} · ${formatJobOrderNo(item.jobOrderNo)} · ${item.selectedCount} chosen`} icon={Images} size="xl" onClose={onClose}>
+      {item.sent && <p className="mb-3 text-[11px] text-neutral-600">In FOR EDITS: <span className="font-mono break-all">{item.sent.path}</span></p>}
+      {gallery.loading && !gallery.data && <p className="text-sm text-neutral-600">Loading photos…</p>}
+      {gallery.error && <p role="alert" className="text-sm text-red-700">{gallery.error}</p>}
+      {gallery.data && !photos.length && <p className="text-sm text-neutral-600">No chosen photos found in the client&apos;s folder.</p>}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+        {photos.map((photo, index) => <Tile key={photo.id} path={path} photo={photo} onOpen={() => setOpen(index)} />)}
+      </div>
+      {open !== null && (
+        <ChooserGroupViewer title={item.name} photos={photos} path={path} selected={new Set(photos.map((photo) => photo.id))}
+          disabled summary={`${photos.length} chosen`} startIndex={open} onToggle={() => {}} onClose={() => setOpen(null)} />
+      )}
+    </Modal>
+  );
+}
+
+function Tile({ path, photo, onOpen }: { path: string; photo: GalleryPhoto; onOpen: () => void }) {
+  const tile = useRef<HTMLButtonElement>(null);
+  const image = useAuthedImage(`${workflowApi}${path}/image/${photo.id}?${new URLSearchParams({ group: photo.group, name: photo.name })}`, tile);
+  return (
+    <button ref={tile} type="button" onClick={onOpen} title={photo.note ? `Note: ${photo.note}` : 'Full screen'}
+      className="block border-2 border-line bg-panel text-left cursor-pointer hover:border-gold">
+      {image.src && !image.failed
+        ? <img src={image.src} alt="" className="aspect-square w-full object-cover bg-neutral-100" />
+        : <span className="aspect-square flex flex-col items-center justify-center gap-1 bg-neutral-100 text-xs text-neutral-600">
+          {image.failed ? <><ImageOff size={20} /> Image unavailable</> : 'Loading photo…'}
+        </span>}
+      <span className="block truncate px-1.5 py-1 font-mono text-[11px]">{untagged(photo.name)}</span>
+      {photo.note && <span className="block px-1.5 pb-1 text-[10px] text-neutral-600 line-clamp-2">Note: {photo.note}</span>}
+    </button>
+  );
+}
