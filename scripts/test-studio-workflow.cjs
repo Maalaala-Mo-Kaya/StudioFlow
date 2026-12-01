@@ -19,8 +19,11 @@ const api = '/api/studioflow';
 const { clientFolderName } = require('../pb_hooks/studio_photo_names.cjs');
 
 test('photo repository names retain the official number and normalize client names', () => {
-  assert.equal(clientFolderName('0018', 'Dela Cruz', 'Juan', ''), '0018_Dela_Cruz_Juan');
-  assert.equal(clientFolderName('0018', '  Dela / Cruz ', 'Juan', 'Santos*'), '0018_Dela_Cruz_Juan_Santos');
+  assert.equal(clientFolderName('0018', 'Dela Cruz', 'Juan', ''), '0018_DELA_CRUZ_JUAN');
+  // Upper case however the client typed it; keepCase finds folders made before that rule.
+  assert.equal(clientFolderName('0018', 'cando', 'manuel', 'm'), '0018_CANDO_MANUEL_M');
+  assert.equal(clientFolderName('0018', 'Dela Cruz', 'Juan', '', undefined, true), '0018_Dela_Cruz_Juan');
+  assert.equal(clientFolderName('0018', '  Dela / Cruz ', 'Juan', 'Santos*'), '0018_DELA_CRUZ_JUAN_SANTOS');
   assert.equal(clientFolderName('0018', 'X'.repeat(500), 'Juan', ''), '0018_' + 'X'.repeat(115));
   const unicode = clientFolderName('0018', '😀'.repeat(100), '', '');
   assert.equal(unicode, '0018_' + '😀'.repeat(28));
@@ -459,7 +462,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   await registrations(plain, admin, { job_order_no: '12345' }, 403);
   await registrations(plain, admin, { queue_number: 123 }, 403);
   // The client folder is made at the first payment, named <job no>_<Last>_<First> (no record ID).
-  const clientFolder = (student) => join(photos, 'WORKFLOW', 'MEDIA', `${student.job_order_no}_Dela_Cruz_Juan_Carlos_D`);
+  const clientFolder = (student) => join(photos, 'WORKFLOW', 'MEDIA', `${student.job_order_no}_DELA_CRUZ_JUAN_CARLOS_D`);
   await assert.rejects(stat(join(photos, 'WORKFLOW', 'MEDIA')), { code: 'ENOENT' }, 'An unpaid registration has no folder yet.');
   await pay(plain, 1000);
   const paidPlain = (await registrations(plain)).payload;
@@ -701,6 +704,11 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     [['second.png', 'Remove the blemish\nbrighten']]);
   const notesText = await readFile(join(path, basename(path), 'EDITOR_NOTES.txt'), 'utf8');
   assert.match(notesText, /second\.png\r\n {4}Remove the blemish\r\n {4}brighten/);
+  // The editor's working copy: EDITING_<job>_<NAME>/ holds real copies of the picks and the notes.
+  const editingDir = join(path, 'EDITING_' + basename(path).toUpperCase());
+  assert.deepEqual((await readdir(editingDir)).sort(), ['EDITOR_NOTES.txt', 'first.png', 'second.png', 'third.png']);
+  assert.deepEqual(await readFile(join(editingDir, 'third.png')), await readFile(join(path, basename(path), 'third.png')));
+  assert.equal((await stat(join(editingDir, 'third.png'))).nlink, 1, 'A copy, not a hard link to the original.');
   await override(false);
   const limited = await open();
   assert.deepEqual([limited.limit, limited.limitOverride], [2, false]);
@@ -708,6 +716,9 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   // Back to the earlier selection (third.png only, no notes): the notes file is removed.
   await choose(limited, limited.photos.filter((photo) => photo.name === 'third.png'));
   assert.deepEqual(await readdir(join(path, basename(path))), ['third.png']);
+  // Photos no longer picked leave the editing folder for _NO_LONGER_SELECTED/, never deleted.
+  assert.deepEqual((await readdir(editingDir)).sort(), ['_NO_LONGER_SELECTED', 'third.png']);
+  assert.deepEqual((await readdir(join(editingDir, '_NO_LONGER_SELECTED'))).sort(), ['first.png', 'second.png']);
 
   // Fixture for a process interrupted after the exclusive hard-link but before
   // source removal. Include a second move blocked by an unrelated destination.
@@ -1134,7 +1145,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   await pay(event, 2500);
   assert.equal((await registrations(event)).payload.status, 'paid');
   const walkinFolder = (await send(`${api}/photo-folder/${event.id}`, { method: 'POST', token: photographer })).payload.path;
-  assert.match(walkinFolder.replaceAll('\\', '/'), /\/WALK-IN\/\d{4}-\d{2}\/\d{5}_Reyes_Family$/, 'Walk-in photos are filed by month, with no record ID in the name.');
+  assert.match(walkinFolder.replaceAll('\\', '/'), /\/WALK-IN\/\d{4}-\d{2}\/\d{5}_REYES_FAMILY$/, 'Walk-in photos are filed by month, with no record ID in the name.');
   // School clients cannot pick walk-in packages, and each type can be switched off.
   const schoolForm = await register(standard);
   assert.equal(schoolForm.client_kind, 'school');
@@ -2613,7 +2624,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.match(execFileSync(process.execPath, migrateArgs, { encoding: 'utf8' }), /Preview only/);
   assert.deepEqual(await readFile(join(oldSelected, 'kept.png')), png);
   assert.match(execFileSync(process.execPath, [...migrateArgs, '--apply'], { encoding: 'utf8' }), /Committed 1 repositories/);
-  const migratedLeaf = '00050_Corrected_Name_Juan_Carlos';
+  const migratedLeaf = '00050_CORRECTED_NAME_JUAN_CARLOS';
   const migratedPath = join(photos, 'ORGANIZATION', 'COURSE', migratedLeaf);
   assert.deepEqual(await readFile(join(migratedPath, migratedLeaf, 'kept.png')), png);
   assert.deepEqual(await readFile(join(migratedPath, 'legacy.png')), png);
@@ -2650,7 +2661,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   await pay(afterRestartClient, 1000);
   const { job_order_no: finalJob } = (await registrations(afterRestartClient)).payload;
   assert.ok(Number(finalJob) > Math.max(...numbers.map(Number)));
-  const finalLeaf = finalJob + '_Dela_Cruz_Juan_Carlos';
+  const finalLeaf = finalJob + '_DELA_CRUZ_JUAN_CARLOS';
   assert.deepEqual((await readdir(join(photos, 'WORKFLOW', 'MEDIA', finalLeaf))).sort(), [finalLeaf, 'Unselected'].sort());
 
   await t.test('only eligible unpaid forms can be archived, with an audit trail', async () => {
