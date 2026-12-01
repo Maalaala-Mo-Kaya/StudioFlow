@@ -6,6 +6,7 @@ import type { AddOn, Registration } from '../../../types';
 import { Modal } from '../../../components/common/Modal';
 import { useToast } from '../../../context/ToastContext';
 import { formatClientName, formatCurrency, formatJobOrderNo } from '../../../utils/formatters';
+import { addOnOfferedTo } from '../../../utils/levelKinds';
 import { getRegistrationAddOns } from '../../../utils/registrationAddOns';
 import { isPhotographed } from '../../../utils/releaseReadiness';
 import { isWalkIn } from '../../../utils/clientInfo';
@@ -46,8 +47,9 @@ export const CashierAddOnModal: React.FC<{
     return () => { live = false; };
   }, [attempt]);
 
-  // Offered to this client, not already on the order, and not the automatic no-makeup add-on.
-  const choices = (catalog ?? []).filter((add) => [kind, 'both'].includes(add.client_kind || 'both')
+  // Offered to this client (their type and school level: an add-on for some levels only is priced for
+  // them), not already on the order, and not the automatic no-makeup add-on.
+  const choices = (catalog ?? []).filter((add) => addOnOfferedTo(add, kind, reg.expand?.level?.name)
     && !add.default_when_no_mua && !onOrder.some((item) => item.id === add.id));
   const chosen = choices.filter((add) => picked.includes(add.id));
   const extra = chosen.reduce((sum, add) => sum + (add.amount || 0), 0);

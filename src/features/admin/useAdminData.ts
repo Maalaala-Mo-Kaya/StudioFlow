@@ -537,7 +537,7 @@ export function useAdminData() {
 
   const handleAddAddOn = async (
     name: string, code: string, amount: number, requiresMua: boolean,
-    clientKind: PackageKind, revenueCategory: RevenueCategory | '', defaultWhenNoMua: boolean,
+    clientKind: PackageKind, revenueCategory: RevenueCategory | '', defaultWhenNoMua: boolean, levels: string[] = [],
   ) => {
     if (!name.trim()) return;
     try {
@@ -549,6 +549,7 @@ export function useAdminData() {
         client_kind: clientKind,
         revenue_category: revenueCategory,
         default_when_no_mua: defaultWhenNoMua,
+        levels,
         is_active: true,
       });
       loadAllData();
@@ -567,6 +568,7 @@ export function useAdminData() {
     clientKind: PackageKind,
     revenueCategory: RevenueCategory | '',
     defaultWhenNoMua: boolean,
+    levels: string[] = [],
   ) => {
     try {
       await pb.collection('add_ons').update(id, {
@@ -577,6 +579,7 @@ export function useAdminData() {
         client_kind: clientKind,
         revenue_category: revenueCategory,
         default_when_no_mua: defaultWhenNoMua,
+        levels,
       });
       loadAllData();
     } catch (err) {

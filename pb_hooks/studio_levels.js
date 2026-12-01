@@ -4,7 +4,8 @@
 // *kinds*: the level's name made comparable (studio_levels.levelKey, mirrored in
 // src/utils/levelKinds.ts). "College" → college, "Senior High School" / "SHS" / "Grade 12" → shs,
 // anything else its own name in lower case ("elementary", "graduate school").
-// packages.levels = [] (or missing) means every level.
+// packages.levels / add_ons.levels = [] (or missing) means every level. An add-on with levels is for
+// school clients of those levels only (its price is set for them), never for walk-in clients.
 
 function levelKey(name) {
   const key = String(name || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -14,7 +15,7 @@ function levelKey(name) {
   return key;
 }
 
-/** The level kinds a package is for ([] = every level). */
+/** The level kinds a package (or add-on) is for ([] = every level). */
 function packageLevels(pkg) {
   let value = [];
   try { value = JSON.parse(pkg.getString("levels") || "[]"); } catch (_) { value = []; }
@@ -49,6 +50,12 @@ function cleanRecord(record) {
   record.set("levels", cleanLevels(value, record.getString("client_kind")));
 }
 
+/** The level kind of a school level record ("" when there is none). */
+function kindOf(app, levelId) {
+  if (!levelId) return "";
+  try { return levelKey(app.findRecordById("levels", levelId).getString("name")); } catch (_) { return ""; }
+}
+
 /** Whether `pkg` is offered to a client of school level `levelId` (true when the package has no levels). */
 function offeredToLevel(app, pkg, levelId) {
   const levels = packageLevels(pkg);
@@ -68,4 +75,4 @@ function levelNames(app, keys) {
   return keys.map((key) => names.get(key) || key).join(" or ");
 }
 
-module.exports = { cleanLevels, cleanRecord, levelKey, levelNames, levelsOff, offeredToLevel, packageLevels };
+module.exports = { cleanLevels, cleanRecord, kindOf, levelKey, levelNames, levelsOff, offeredToLevel, packageLevels };

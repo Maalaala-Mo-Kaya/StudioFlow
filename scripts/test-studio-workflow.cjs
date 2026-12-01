@@ -3289,6 +3289,59 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     // Every level again: the restriction is cleared.
     assert.deepEqual((await send(records('packages', shsOnly.id), { method: 'PATCH', token: admin, body: { levels: [] } })).payload.levels, []);
     await register(shsOnly);
+
+    // Add-ons for some school levels only: the same service at a different price per level.
+    const makeupShs = await create('add_ons', { code: 'HMU-SHS', name: 'Hair and make up (SHS)', amount: 150, is_active: true,
+      revenue_category: 'mua', requires_mua: true, levels: ['Senior High'] });
+    assert.deepEqual(makeupShs.levels, ['shs']);
+    const makeupCollege = await create('add_ons', { code: 'HMU-COL', name: 'Hair and make up (College)', amount: 250, is_active: true,
+      revenue_category: 'mua', requires_mua: true, levels: ['college'] });
+    const walkinAddOn = await create('add_ons', { code: 'WALK-ADD', name: 'Walk-in extra', amount: 10, is_active: true,
+      revenue_category: 'studio', client_kind: 'walkin', levels: ['college'] });
+    assert.deepEqual(walkinAddOn.levels, [], 'A walk-in-only add-on has no school levels.');
+    // A no-makeup default for Senior High only, on top of the one for every level.
+    const listAddOns = async (filter) => (await send(records('add_ons') + '?' + new URLSearchParams({ filter, perPage: '200' }), { token: admin })).payload.items;
+    const generalDefault = (await listAddOns('default_when_no_mua = true && is_active = true'))
+      .find((item) => !(item.levels ?? []).length && (item.client_kind || 'both') !== 'walkin');
+    const wardrobeShs = await create('add_ons', { code: 'WARD-SHS', name: 'No make up (for wardrobe) SHS', amount: 50, is_active: true,
+      revenue_category: 'mua', default_when_no_mua: true, levels: ['shs'] });
+    await send(records('add_ons'), { method: 'POST', token: admin, status: 400, body: { code: 'WARD-SHS2', name: 'Second SHS default',
+      amount: 60, is_active: true, revenue_category: 'mua', default_when_no_mua: true, levels: ['shs'] } });
+    assert.deepEqual((await registrationCatalog()).addOns.find((item) => item.id === makeupShs.id).levels, ['shs']);
+
+    // The server refuses an add-on for another level, at the kiosk.
+    const shsStudent = { level: shs.id, course: strand };
+    const wrongAddOn = await register(standard, [{ id: makeupCollege.id }], 400, shsStudent);
+    assert.match(wrongAddOn.message + JSON.stringify(wrongAddOn.data), /College clients only/);
+    await register(standard, [{ id: makeupShs.id }], 400);
+    const shsMakeup = await register(standard, [{ id: makeupShs.id }], 200, shsStudent);
+    assert.ok(shsMakeup.add_ons.some((item) => item.id === makeupShs.id && item.amount === 150));
+    const collegeMakeup = await register(standard, [{ id: makeupCollege.id }]);
+    assert.ok(collegeMakeup.add_ons.some((item) => item.id === makeupCollege.id && item.amount === 250));
+    // No makeup: a Senior High client gets the Senior High default, a College client the one for every level.
+    const shsPlain = await register(standard, [], 200, shsStudent);
+    assert.deepEqual(shsPlain.add_ons.filter((item) => item.auto_applied).map((item) => item.id), [wardrobeShs.id]);
+    const collegePlain = await register(standard);
+    assert.deepEqual(collegePlain.add_ons.filter((item) => item.auto_applied).map((item) => item.id), generalDefault ? [generalDefault.id] : []);
+
+    // The cashier at the counter, and the admin, may add only the client's level's add-ons.
+    await pay(shsPlain, shsPlain.total_amount);
+    await registrations(shsPlain, cashier, { add_ons: [...shsPlain.add_ons.map(({ id }) => ({ id })), { id: makeupCollege.id }] }, 400);
+    const counter = (await registrations(shsPlain, cashier, { add_ons: [...shsPlain.add_ons.map(({ id }) => ({ id })), { id: makeupShs.id }] })).payload;
+    assert.ok(counter.add_ons.some((item) => item.id === makeupShs.id));
+    await registrations(collegePlain, admin, { add_ons: [{ id: makeupShs.id }] }, 400);
+
+    // A client moved to another level: an add-on made for the old level must be swapped first; the
+    // automatic add-on follows the new level.
+    const moved = await registrations(shsMakeup, admin, { level: level.id, course: course.id }, 400);
+    assert.match(moved.payload.message, /Senior High School clients only. Swap it/);
+    const movedPlain = (await registrations(await register(standard, [], 200, shsStudent), admin, { level: level.id, course: course.id })).payload;
+    assert.deepEqual(movedPlain.add_ons.filter((item) => item.auto_applied).map((item) => item.id), generalDefault ? [generalDefault.id] : []);
+
+    // Left as they were for the other tests.
+    for (const item of [makeupShs, makeupCollege, walkinAddOn, wardrobeShs]) {
+      await send(records('add_ons', item.id), { method: 'PATCH', token: admin, body: { is_active: false, default_when_no_mua: false } });
+    }
   });
 
   await t.test('expenses: cashier drawer cash comes off the day close, admin records any, never deleted', async () => {

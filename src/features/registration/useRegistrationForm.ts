@@ -190,9 +190,19 @@ export function useRegistrationForm() {
     ? packages.filter((pkg) => [clientKind, 'both'].includes(pkg.client_kind || 'school') && (clientKind === 'walkin' || forLevel(pkg)))
     : [];
 
-  // Add-ons offered to this type of client (older add-ons without a type are offered to both).
+  // Add-ons offered to this type of client (older add-ons without a type are offered to both) and,
+  // for a school client, to their level: an add-on for some levels only (its price is set for them)
+  // shows once the level is known (the level chosen at the school step, or asked first), never to
+  // walk-in clients. The server refuses any other.
+  const chosenLevel = allLevels.find((level) => level.id === selectedLevelId);
+  const addOnLevel = chosenLevel ? levelKey(chosenLevel.name) : clientLevel;
+  const forClientLevel = (item: (typeof addOnsList)[number]) => {
+    const keys = packageLevels(item);
+    if (!keys.length) return true;
+    return clientKind === 'school' && !!addOnLevel && keys.includes(addOnLevel);
+  };
   const kindAddOns = clientKind
-    ? addOnsList.filter((item) => [clientKind, 'both'].includes(item.client_kind || 'both'))
+    ? addOnsList.filter((item) => [clientKind, 'both'].includes(item.client_kind || 'both') && forClientLevel(item))
     : [];
   const selectedPackage = kindPackages.find((pkg) => pkg.id === selectedPackageId);
   const { manualAddOns, selected, defaultAddOn, requiresMua: asksLook, totalAmount } =

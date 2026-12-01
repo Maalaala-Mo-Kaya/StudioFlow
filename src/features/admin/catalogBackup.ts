@@ -39,6 +39,8 @@ export interface CatalogBackup {
   add_ons: {
     id: string; code: string; name: string; amount: number; client_kind: string; revenue_category: string;
     requires_mua: boolean; default_when_no_mua: boolean; is_active: boolean;
+    /** School level kinds it is for ([] = every level); missing in backups made before. */
+    levels?: string[];
   }[];
 }
 
@@ -62,7 +64,7 @@ export function makeBackup(data: { items: CatalogItem[]; poses: ItemPackage[]; p
     add_ons: data.addOns.filter((a) => !a.catalog_item).map((a) => ({
       id: a.id, code: a.code || '', name: a.name, amount: Number(a.amount) || 0, client_kind: a.client_kind || 'both',
       revenue_category: a.revenue_category || '', requires_mua: !!a.requires_mua, default_when_no_mua: !!a.default_when_no_mua,
-      is_active: a.is_active !== false,
+      is_active: a.is_active !== false, levels: packageLevels(a),
     })),
   };
 }
@@ -285,7 +287,7 @@ export async function restoreCatalog(pb: PocketBase, backup: CatalogBackup, upda
       ?? addOns.find((r) => !r.catalog_item && (b.code ? key(r.code || '') === key(b.code) : key(r.name) === key(b.name)));
     await put('add_ons', 'Add-on', b.name, found, b.id, {
       code: b.code, name: b.name, amount: b.amount, client_kind: b.client_kind, revenue_category: revenueOf(b, `${b.name} (add-on)`),
-      requires_mua: b.requires_mua, default_when_no_mua: b.default_when_no_mua, is_active: b.is_active,
+      requires_mua: b.requires_mua, default_when_no_mua: b.default_when_no_mua, is_active: b.is_active, levels: b.levels ?? [],
     });
   }
   return result;

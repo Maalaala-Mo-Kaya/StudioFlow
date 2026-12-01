@@ -9,8 +9,9 @@ export function registrationAddOns(
   const manualAddOns = offeredAddOns.filter((item) => !item.default_when_no_mua);
   const selected = manualAddOns.filter((item) => selectedIds.includes(item.id));
   const requiresMua = !!selectedPackage && (!!selectedPackage.requires_mua || selected.some((item) => item.requires_mua));
+  // A default made for the client's level wins over one for every level (as on the server).
   const defaultAddOn = selectedPackage && !requiresMua
-    ? offeredAddOns.find((item) => item.default_when_no_mua)
+    ? offeredAddOns.filter((item) => item.default_when_no_mua).sort((a, b) => (b.levels?.length ?? 0) - (a.levels?.length ?? 0))[0]
     : undefined;
   const totalAmount = selectedPackage
     ? [selectedPackage, ...selected, ...(defaultAddOn ? [defaultAddOn] : [])]
