@@ -47,6 +47,20 @@ function SessionActions({ registration, station, photographerId, busy, onStart, 
   }} />;
 }
 
+const onSetKey = 'studioflow-photo-floor-on-set';
+
+function savedOnSet(): { selected: string; open: string } {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(onSetKey) || '{}') as { selected?: unknown; open?: unknown };
+    return {
+      selected: typeof saved.selected === 'string' ? saved.selected : '',
+      open: typeof saved.open === 'string' ? saved.open : '',
+    };
+  } catch {
+    return { selected: '', open: '' };
+  }
+}
+
 export const PhotographerPage: React.FC = () => {
   const {
     queue,
@@ -73,7 +87,9 @@ export const PhotographerPage: React.FC = () => {
   // New shots of the on-set client this device hasn't reviewed yet (from the shoot gallery).
   const [pendingReview, setPendingReview] = useState({ id: '', count: 0 });
   const [reviewCheck, setReviewCheck] = useState<{ registration: Registration; count: number; proceed: () => void }>();
-  const [selectedWithoutCamera, setSelectedWithoutCamera] = useState('');
+  // Kept in this tab's sessionStorage, so a reload (or the page coming back after the Wi-Fi dropped)
+  // keeps the on-set client selected and their popup open instead of dropping them into the queue.
+  const [selectedWithoutCamera, setSelectedWithoutCamera] = useState(() => savedOnSet().selected);
   const [queueBusy, setQueueBusy] = useState(false);
   const queueActionPending = useRef(false);
   const station = camera.camera;
@@ -89,7 +105,20 @@ export const PhotographerPage: React.FC = () => {
   const busy = queueBusy || camera.busy;
   // The on-set client's full card opens in a popup when they are selected. Closing it only hides the card:
   // the client stays selected (and the camera linked) until Mark Done.
-  const [onSetOpenId, setOnSetOpenId] = useState('');
+  const [onSetOpenId, setOnSetOpenId] = useState(() => savedOnSet().open);
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(onSetKey, JSON.stringify({ selected: selectedWithoutCamera, open: onSetOpenId }));
+    } catch { /* per-tab convenience only */ }
+  }, [selectedWithoutCamera, onSetOpenId]);
+  // A saved client who has left the floor (done, or finished on another device) is forgotten once the
+  // queue has loaded without errors; a failed load (offline) keeps them.
+  useEffect(() => {
+    if (loading || loadError) return;
+    const gone = (id: string) => !!id && !queue.some((reg) => reg.id === id);
+    if (gone(selectedWithoutCamera)) setSelectedWithoutCamera('');
+    if (gone(onSetOpenId)) setOnSetOpenId('');
+  }, [loading, loadError, queue, selectedWithoutCamera, onSetOpenId]);
   const onSetOpen = !!selected && onSetOpenId === selected.id;
   const sendingHere = !!station?.enabled && !!selected && station.client?.id === selected.id;
   const [boughtOpen, setBoughtOpen] = useState(false);

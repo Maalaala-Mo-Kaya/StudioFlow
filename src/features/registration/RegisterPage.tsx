@@ -16,12 +16,27 @@ import { MakeupLookSection } from './components/MakeupLookSection';
 import { PackageOptionsSection } from './components/PackageOptionsSection';
 import { RegistrationFieldError } from './components/RegistrationFieldError';
 import { genderOptions, validationProps, type RegistrationErrors } from './registrationValidation';
-import { availableChoices, chosenOptionLines } from '../../utils/packageOptions';
+import { availableChoices, chosenOptionLines, requiredPicks, type OptionPicks } from '../../utils/packageOptions';
 import { formatCurrency } from '../../utils/formatters';
 import { ConfirmModal } from '../../components/common/ConfirmModal';
 import type { RegistrationStepId as StepId } from './registrationDraft';
 
 type Field = keyof RegistrationErrors;
+
+/**
+ * On a phone or tablet (no sidebar, one column), bring the next part of the step into view after a
+ * choice, so the client sees what to fill next. The first selector that exists wins; desktop shows
+ * every part at once and is left alone.
+ */
+function guideTo(...selectors: string[]) {
+  if (typeof window === 'undefined' || !window.matchMedia('(max-width: 1023px)').matches) return;
+  // Two frames: React has rendered the part the choice revealed (the level picker, the packages).
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const target = selectors.map((selector) => document.querySelector(selector)).find(Boolean);
+    const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    target?.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' });
+  }));
+}
 
 /**
  * The kiosk, one step at a time: ① package (and school / walk-in), ② package options (with the
@@ -77,11 +92,32 @@ export const RegisterPage: React.FC = () => {
   /** Next: only this step's fields must be right. */
   const next = () => {
     const all = form.collectErrors();
+    setGuided(false);
     const mine: RegistrationErrors = {};
     for (const field of fieldsOf(current)) if (all[field]) mine[field] = all[field];
     if (Object.keys(mine).length) { form.showErrors(mine); return; }
     form.showErrors({});
     goTo(index + 1);
+  };
+
+  // This step is done: the Next button lights up (with a short glow once) so the client knows where to go.
+  const allErrors = form.collectErrors();
+  const stepReady = fieldsOf(current).every((field) => !allErrors[field]) && (current !== 'sign' || form.hasSignature);
+  const [guided, setGuided] = useState(false);
+  const [readyStep, setReadyStep] = useState<StepId | null>(null);
+  if (stepReady && readyStep !== current) { setReadyStep(current); setGuided(true); }
+  if (!stepReady && readyStep === current) setReadyStep(null);
+
+  /** After an option group is complete, show the next one still to choose (or the Next button). */
+  const changeOptions = (picks: OptionPicks) => {
+    const before = form.optionPicks;
+    form.setOptionPicks(picks);
+    const groups = form.packageOptionGroups;
+    const changed = groups.findIndex((group) => (picks[group.id] || []).join() !== (before[group.id] || []).join());
+    if (changed < 0 || (picks[groups[changed].id] || []).length < requiredPicks(groups[changed], gender)) return;
+    const open = groups.slice(changed + 1).concat(groups.slice(0, changed))
+      .find((group) => (picks[group.id] || []).length < requiredPicks(group, gender));
+    if (open) guideTo(`[data-option-group="${CSS.escape(open.id)}"]`);
   };
 
   if (form.submittedRecord) {
@@ -112,7 +148,10 @@ export const RegisterPage: React.FC = () => {
         className="grid grid-cols-2 gap-3 max-w-md outline-none">
         {genderOptions.map((option) => (
           <button key={option.value} type="button" role="radio" aria-checked={form.gender === option.value}
-            onClick={() => form.setGender(option.value)}
+            onClick={() => {
+              form.setGender(option.value);
+              if (current === 'options') guideTo('[data-option-group]');
+            }}
             className={`btn-tactile min-h-[52px] border-2 text-sm font-black uppercase tracking-wider cursor-pointer ${
               form.gender === option.value ? 'border-gold bg-gold text-on-gold' : 'border-line bg-canvas text-ink hover:border-gold'
             }`}>
@@ -204,9 +243,15 @@ export const RegisterPage: React.FC = () => {
             <div className="p-5 sm:p-8 space-y-8">
               {current === 'package' && (<>
                 {form.availableKinds.length > 1 && (
-                  <ClientKindPicker kinds={form.availableKinds} value={form.clientKind} onChange={form.setClientKind} errors={form.errors} />
+                  <ClientKindPicker kinds={form.availableKinds} value={form.clientKind}
+                    onChange={(kind) => { form.setClientKind(kind); guideTo('[data-guide="level"]', '[data-guide="packages"]'); }}
+                    errors={form.errors} />
                 )}
-                {form.asksLevel && <LevelPicker kinds={form.levelKinds} value={form.levelKind} onChange={form.setLevelKind} />}
+                {form.asksLevel && <div data-guide="level" className="scroll-mt-4">
+                  <LevelPicker kinds={form.levelKinds} value={form.levelKind}
+                    onChange={(kind) => { form.setLevelKind(kind); guideTo('[data-guide="packages"]'); }} />
+                </div>}
+                <div data-guide="packages" className="scroll-mt-4">
                 <PackageSelectionSection
                   part="cards"
                   packages={form.packages}
@@ -226,6 +271,7 @@ export const RegisterPage: React.FC = () => {
                   emptyMessage={!form.clientKind ? 'Choose the type of client above to see the packages.'
                     : form.asksLevel && !form.levelKind ? 'Choose your level above to see its packages.' : undefined}
                 />
+                </div>
               </>)}
 
               {current === 'options' && (<>
@@ -235,7 +281,7 @@ export const RegisterPage: React.FC = () => {
                   groups={form.packageOptionGroups}
                   gender={gender}
                   picks={form.optionPicks}
-                  onChange={form.setOptionPicks}
+                  onChange={changeOptions}
                   errors={form.errors}
                 />
               </>)}
@@ -415,14 +461,18 @@ export const RegisterPage: React.FC = () => {
                 <ArrowLeft className="w-4 h-4 shrink-0" /> <span className="hidden min-[380px]:inline">Back</span>
               </button>
               <div className="min-w-0 text-center">
-                <div className="font-mono text-[9px] font-bold uppercase tracking-widest text-neutral-500">Total</div>
+                <div aria-live="polite" className={`font-mono text-[9px] font-bold uppercase tracking-widest ${stepReady ? 'text-gold-soft' : 'text-neutral-500'}`}>
+                  {stepReady ? (isLast ? 'Ready to submit' : 'Done · tap Next') : 'Total'}
+                </div>
                 <div className="truncate font-mono text-sm min-[380px]:text-base sm:text-lg font-black text-gold-soft">
                   {selectedPackage ? formatCurrency(form.totalAmount, { exact: true }) : '—'}
                 </div>
               </div>
               <button type="submit" disabled={form.isSubmitting}
                 aria-label={isLast ? 'Submit registration' : `Next: ${labels[stepIds[index + 1]]}`}
-                className="btn-tactile min-h-[48px] px-3.5 sm:px-5 inline-flex items-center justify-center gap-1.5 bg-obsidian text-gold border-2 border-line text-xs font-black uppercase tracking-[0.12em] sm:tracking-[0.15em] shadow-lux-gold cursor-pointer disabled:opacity-50 whitespace-nowrap">
+                className={`btn-tactile min-h-[48px] px-3.5 sm:px-5 inline-flex items-center justify-center gap-1.5 border-2 text-xs font-black uppercase tracking-[0.12em] sm:tracking-[0.15em] shadow-lux-gold cursor-pointer disabled:opacity-50 whitespace-nowrap ${
+                  stepReady ? `bg-gold text-on-gold border-gold ${guided ? 'animate-ready-glow' : ''}` : 'bg-obsidian text-gold border-line'}`}
+                onAnimationEnd={() => setGuided(false)}>
                 {isLast ? (form.isSubmitting ? 'Submitting…' : 'Submit') : (
                   <>Next<span className="hidden sm:inline">: {labels[stepIds[index + 1]]}</span></>
                 )}

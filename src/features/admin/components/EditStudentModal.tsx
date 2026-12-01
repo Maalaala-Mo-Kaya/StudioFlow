@@ -2,6 +2,7 @@ import { levelKey, packageLevels } from '../../../utils/levelKinds';
 import React, { useState } from 'react';
 import { RecordActionButton } from '../../../components/common/RecordActionButton';
 import { Modal } from '../../../components/common/Modal';
+import { SearchableSelect } from '../../../components/common/SearchableSelect';
 import { ConfirmModal } from '../../../components/common/ConfirmModal';
 import type {
   AddOn,
@@ -112,7 +113,6 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   // The server prices them again from the catalog, so only their ids are sent.
   const savedAddOns = getRegistrationAddOns(reg.add_ons);
   const [addOns, setAddOns] = useState<RegistrationAddOn[]>(savedAddOns);
-  const [addOnToAdd, setAddOnToAdd] = useState('');
   const savedIds = new Set(savedAddOns.map((item) => item.id).filter(Boolean));
   const addOnKey = (items: RegistrationAddOn[]) => items.map((item) => item.id ?? item.name).join('|');
   const addOnsChanged = addOnKey(addOns) !== addOnKey(savedAddOns);
@@ -127,11 +127,12 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   // Makeup can be added until the shoot is done: during the shoot the client goes back to the MUA queue.
   const inShoot = reg.status === 'shooting';
   const photosDone = !['pending_payment', 'paid', 'shooting'].includes(reg.status);
-  const addAddOn = () => {
-    const item = addOnCatalog.find((entry) => entry.id === addOnToAdd);
+  const addAddOn = (id: string) => {
+    const item = addOnCatalog.find((entry) => entry.id === id);
     if (!item) return;
-    setAddOns((current) => [...current, { id: item.id, code: item.code, name: item.name, amount: item.amount }]);
-    setAddOnToAdd('');
+    setAddOns((current) => current.some((selected) => selected.id === item.id)
+      ? current
+      : [...current, { id: item.id, code: item.code, name: item.name, amount: item.amount }]);
   };
 
   const cents = (value: number | undefined) => Math.round((value || 0) * 100);
@@ -212,6 +213,10 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
       }
       if (mobileNumber.trim() !== (reg.mobile_number || '') && !mobilePattern.test(mobileNumber.trim().replace(/[ -]/g, ''))) {
         setSaveError('Enter a valid Philippine mobile number, such as 0917-000-0000.');
+        return;
+      }
+      if (!packageId) {
+        setSaveError('Choose a package for the job order.');
         return;
       }
     }
@@ -501,22 +506,22 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
                 <label htmlFor="edit-student-package" className="block font-black uppercase text-ink mb-1">
                   Assigned Package {cashierCatalog && <span aria-hidden="true" className="text-red-600">*</span>}
                 </label>
-                <select
-                  value={packageId}
-                  id="edit-student-package"
-                  required={!!cashierCatalog}
-                  onChange={(e) => setPackageId(e.target.value)}
-                  disabled={!canEditAddOns}
-                  title={!canEditAddOns ? (isCancelled ? 'Restore the job order to change its package.' : 'Released orders can\'t change package.') : undefined}
-                  className="w-full p-2 bg-canvas border border-line font-bold disabled:opacity-60"
-                >
-                  {cashierCatalog && <option value="">Choose a package</option>}
-                  {packageChoices.map((pkg) => (
-                    <option key={pkg.id} value={pkg.id}>
-                      {pkg.code} - {pkg.name} ({formatCurrency(pkg.amount)})
-                    </option>
-                  ))}
-                </select>
+                <div title={!canEditAddOns ? (isCancelled ? 'Restore the job order to change its package.' : "Released orders can't change package.") : undefined}>
+                  <SearchableSelect
+                    id="edit-student-package"
+                    value={packageId}
+                    onChange={(value) => { setPackageId(value); setDirty(true); }}
+                    disabled={!canEditAddOns}
+                    options={packageChoices.map((pkg) => ({
+                      value: pkg.id,
+                      label: `${pkg.code} - ${pkg.name} (${formatCurrency(pkg.amount)})`,
+                      keywords: `${pkg.code} ${pkg.name}`,
+                    }))}
+                    placeholder={cashierCatalog ? 'Choose a package' : 'Type a package name or code'}
+                    emptyText="No package matches. Try the package code."
+                    className="w-full min-h-10 bg-canvas border border-line py-2 font-bold disabled:opacity-60"
+                  />
+                </div>
               </div>
               <div className="text-right sm:text-center">
                 <span className="text-[10px] text-neutral-500 uppercase block">Total Billed</span>
@@ -586,19 +591,24 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
               {canEditAddOns ? (
                 addableAddOns.length > 0 && (
                   <div className="flex flex-col sm:flex-row gap-2">
-                    <select value={addOnToAdd} onChange={(e) => setAddOnToAdd(e.target.value)} aria-label="Add-on to add"
-                      className="flex-1 min-w-0 p-2 bg-canvas border border-line">
-                      <option value="">Choose an add-on to add…</option>
-                      {addableAddOns.map((item) => (
-                        <option key={item.id} value={item.id} disabled={photosDone && !!item.requires_mua}>
-                          {item.code ? `${item.code} - ` : ''}{item.name} ({formatCurrency(item.amount, { exact: true })}){item.requires_mua ? ' · makeup / grooming' : ''}
-                        </option>
-                      ))}
-                    </select>
-                    <button type="button" onClick={() => { addAddOn(); setDirty(true); }} disabled={!addOnToAdd}
-                      className="btn-tactile px-4 py-2 bg-gold text-on-gold border border-line font-black uppercase cursor-pointer disabled:opacity-40">
-                      Add
-                    </button>
+                    <div className="flex-1 min-w-0">
+                      <SearchableSelect
+                        id="edit-student-add-on"
+                        aria-label="Add-on or item to add"
+                        value=""
+                        onChange={(value) => { addAddOn(value); setDirty(true); }}
+                        options={addableAddOns
+                          .filter((item) => !(photosDone && item.requires_mua))
+                          .map((item) => ({
+                            value: item.id,
+                            label: `${item.code ? `${item.code} - ` : ''}${item.name} (${formatCurrency(item.amount, { exact: true })})${item.requires_mua ? ' · makeup / grooming' : ''}`,
+                            keywords: `${item.code ?? ''} ${item.name}`,
+                          }))}
+                        placeholder="Type to find an add-on or item to add…"
+                        emptyText="No add-on or item matches."
+                        className="w-full min-h-10 bg-canvas border border-line py-2"
+                      />
+                    </div>
                   </div>
                 )
               ) : (

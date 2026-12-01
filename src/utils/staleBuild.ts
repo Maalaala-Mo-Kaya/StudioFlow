@@ -11,8 +11,16 @@ export function isStaleBuildError(value: unknown): boolean {
   return STALE.test(text);
 }
 
+/**
+ * A lazy file also fails to load when this device is offline (Wi-Fi dropped). That is not a new
+ * version: reloading then shows the browser's offline page and loses what was on screen (the Photo
+ * Floor's on-set client), so nothing is reloaded while offline.
+ */
+export const offlineNow = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+
 /** Reloads the page to load the new version, at most once every 30 seconds (no reload loops). */
 export function reloadForNewVersion(): boolean {
+  if (offlineNow()) return false;
   try {
     const last = Number(sessionStorage.getItem(KEY) || 0);
     if (Date.now() - last < 30_000) return false;

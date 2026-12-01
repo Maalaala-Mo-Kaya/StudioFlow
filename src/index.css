@@ -403,6 +403,22 @@ button.bg-obsidian:not(:disabled):hover {
   }
 }
 
+/* Kiosk: the Next button glows a few times when a step is complete. */
+@keyframes readyGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgb(212 175 55 / 0.65);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgb(212 175 55 / 0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-ready-glow {
+    animation: readyGlow 1.2s ease-out 3;
+  }
+}
+
 .animate-enter {
   animation: fadeSlideUp 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
