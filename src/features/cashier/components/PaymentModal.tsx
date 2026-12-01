@@ -13,6 +13,8 @@ export interface CashierPaymentIntent {
   /** A percentage, or a fixed peso `amount` off the Studio charges; reason only to correct the reason. */
   discount?: { percentage?: number; amount?: number; reason: string };
   amount?: number;
+  /** First collection: the priority number on the stub handed to the client. */
+  queueNumber?: number;
 }
 
 interface PaymentModalProps {
@@ -65,7 +67,7 @@ export function PaymentModal({ preview, registration, loadError, onRetry, ...for
             </h3>
             <p className="text-xs text-neutral-500 font-mono font-bold mt-0.5">
               Job Order <span className="text-red-600">{formatJobOrderNo(selectedReg.job_order_no)}</span> •
-              Queue {formatQueueNumber(selectedReg.queue_number)}
+              Priority {formatQueueNumber(selectedReg.queue_number)}
             </p>
           </div>
           <button
@@ -125,6 +127,7 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
   const savedFixed = Boolean(savedDiscount?.fixed);
   const savedFixedPesos = savedFixed ? String((savedDiscount?.studio ?? 0) / 100) : '';
   const [percentage, setPercentage] = React.useState(String(savedPercentage));
+  const [priority, setPriority] = React.useState('');
   const [fixedInput, setFixedInput] = React.useState(savedFixedPesos);
   // A discount is a percentage of the Studio charges, or a fixed peso amount off them.
   const [kind, setKind] = React.useState<'percent' | 'amount'>(savedFixed ? 'amount' : 'percent');
@@ -217,10 +220,17 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
     : !moneyPattern.test(cashReceived) || !Number.isSafeInteger(cashCentavos) ? 'Enter a valid cash amount.'
     : cashCentavos < amountCentavos ? 'Cash received is less than the payment amount.' : '';
   const changeCentavos = isCash && !amountError && !cashError ? cashCentavos - amountCentavos : 0;
-  const canSubmit = !isProcessing && !discountError && !reasonError && (noPayment
+  // First collection: the cashier types the priority number on the stub handed to the client.
+  const needsPriority = !selectedReg.queue_number && !selectedReg.job_order_no;
+  const priorityNumber = Number(priority);
+  const priorityError = !needsPriority ? ''
+    : !priority.trim() ? 'Enter the priority number on the stub you give the client.'
+    : !/^\d+$/.test(priority.trim()) || priorityNumber < 1 || priorityNumber > 9999 ? 'The priority number is a whole number from 1 to 9999.' : '';
+  const canSubmit = !isProcessing && !discountError && !reasonError && !priorityError && (noPayment
     || (needsPayment && modeAllowed(paymentType) && !amountError && !cashError && cashierName.trim().length > 0));
   // Why Confirm is off, shown beside it (the field's own message may be out of view), with the field to fix.
   const blocker: [string, string] | null = isProcessing || canSubmit ? null
+    : priorityError ? [priorityError, 'pos-priority-number']
     : reasonError ? ['The discount needs a reason. Tap a reason or type one.', 'pos-discount-reason']
     : discountError ? [discountError, 'pos-discount-value']
     : !needsPayment ? null
@@ -248,6 +258,7 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
               : replacingFixed ? { amount: fixedCents / 100, reason: reasonText }
               : { percentage: replacingRate ? percentageNumber : undefined, reason: reasonText },
             amount: needsPayment ? amount : undefined,
+            queueNumber: needsPriority ? priorityNumber : undefined,
           });
         }} className="space-y-4 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-6 lg:items-start">
           <div className="space-y-4 lg:space-y-3 min-w-0">
@@ -342,6 +353,22 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
           </div>
 
           <div className="space-y-4 lg:space-y-3 min-w-0">
+          {needsPriority && (
+            <div className="border-2 border-gold bg-gold-wash p-3">
+              <label htmlFor="pos-priority-number" className="block text-[11px] font-black uppercase tracking-wider text-ink">
+                Priority number <span className="text-red-600">*</span>
+              </label>
+              <p className="mb-2 text-[11px] text-neutral-700">
+                Type the number on the priority stub you hand to the client. It is what the photographer calls out, not the job order number.
+              </p>
+              <input id="pos-priority-number" type="text" inputMode="numeric" autoComplete="off" maxLength={4}
+                value={priority} onChange={(event) => setPriority(event.target.value.replace(/\D/g, ''))}
+                aria-invalid={!!priority && !!priorityError} disabled={isProcessing}
+                placeholder="e.g. 45"
+                className="w-32 min-h-11 border-2 border-line bg-panel px-3 font-mono text-2xl font-black text-ink focus-visible:outline-2 focus-visible:outline-gold" />
+              {priority && priorityError && <p className="mt-1 text-[11px] font-bold text-red-600">{priorityError}</p>}
+            </div>
+          )}
           {!needsPayment && (
             <p className="p-3 border border-line bg-canvas text-xs font-bold text-neutral-700">
               {noPayment ? 'Nothing more to collect: confirming saves the discount and settles the order.' : 'Nothing to collect on this order.'}

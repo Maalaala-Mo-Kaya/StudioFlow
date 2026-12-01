@@ -1,4 +1,4 @@
-import { REGISTRATION_TERMS_CLAUSES } from '../../constants/studio';
+import { MUA_ADDON_CLAUSE, REGISTRATION_TERMS_CLAUSES } from '../../constants/studio';
 import type { ClientKind } from '../../types';
 import { formatCurrency } from '../../utils/formatters';
 import { keepValidPicks, optionGroups } from '../../utils/packageOptions';
@@ -8,7 +8,9 @@ import { activeKind, availableKinds, registrationSteps, type RegistrationConfigu
 export const recaptureSignature = 'Sign again on the Review & sign step. Signatures are cleared when the form reloads.';
 
 export function registrationTerms(config: RegistrationConfiguration | null, kind: ClientKind | '') {
-  return kind === 'walkin' && config?.walkinTerms?.length ? config.walkinTerms : REGISTRATION_TERMS_CLAUSES;
+  if (kind !== 'walkin' || !config?.walkinTerms?.length) return REGISTRATION_TERMS_CLAUSES;
+  // The walk-in terms are the admin's own list; the MUA clause is always shown.
+  return config.walkinTerms.includes(MUA_ADDON_CLAUSE) ? config.walkinTerms : [...config.walkinTerms, MUA_ADDON_CLAUSE];
 }
 
 export const termsKey = (config: RegistrationConfiguration | null, kind: ClientKind | '') => JSON.stringify([kind, registrationTerms(config, kind)]);
@@ -111,7 +113,7 @@ export function reconcileRegistration(draft: RegistrationDraft, config: Registra
   }
   if (draft.termsAccepted && old?.terms !== terms) {
     next.termsAccepted = false;
-    review('Review and accept the current terms on the Review & sign step.', 'sign');
+    review('The Studio Terms & Conditions changed. Read and accept them again in step 1.', 'terms');
   }
   if (draft.hadSignature) addNotice(recaptureSignature);
   next.quote = quote;

@@ -43,7 +43,8 @@ export function formatCurrency(
  * Formats a daily queue number into a 3-digit zero-padded string (`#001`).
  */
 export function formatQueueNumber(queueNumber?: number | null): string {
-  return queueNumber && queueNumber > 0 ? `#${String(queueNumber).padStart(3, '0')}` : '—';
+  // The cashier's priority number, as on the stub handed to the client (no leading zeros).
+  return queueNumber && queueNumber > 0 ? `#${queueNumber}` : '—';
 }
 
 /**

@@ -83,7 +83,7 @@ const ReceiptSlip: React.FC<{ data: ReceiptData; payment: PaymentRecord; copy: '
       <div className="mt-[5px] border border-[#0a0a0a] px-[6px] py-[3px]">
         <div className="flex justify-between gap-2 font-mono text-[8px] font-bold">
           <span>JOB ORDER <span className="text-[#c8102e]">{formatJobOrderNo(reg.job_order_no)}</span></span>
-          <span>QUEUE {formatQueueNumber(reg.queue_number)}</span>
+          <span>PRIORITY {formatQueueNumber(reg.queue_number)}</span>
         </div>
         <div className="mt-[1px] truncate text-[12px] font-black uppercase">
           {reg.family_name}, {reg.given_name}{reg.middle_name ? ` ${reg.middle_name[0]}.` : ''}

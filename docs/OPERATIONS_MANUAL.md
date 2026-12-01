@@ -78,8 +78,8 @@ StudioFlow V2 operates exclusively over an isolated Local Area Network (LAN). No
 * **Student Info Management**: Navigate to `#/admin` → **"Students"**. Search and correct any typos in student names, student IDs, section, or package assignments.
 
 ### B. Cashier Operations & Release Gate (AC022)
-1. Search by name, school, student ID, or the registration reference shown at the kiosk. New unpaid registrations show a dash for the Job Order and photography queue numbers.
-2. Record the first confirmed payment. StudioFlow assigns the Job Order number at payment. Clients with makeup or grooming receive their daily photography queue number when their artist completes the service. Other clients receive it when payment sends them to photography. Queue numbers restart at midnight in Asia/Manila.
+1. Search by name, school, student ID, or the registration reference shown at the kiosk. New unpaid registrations show a dash for the Job Order and priority numbers.
+2. Record the first confirmed payment. Hand the client a priority stub and type its number in the payment popup's **Priority number** box (required on the first payment). This is the number the MUA artist and the photographer call out; StudioFlow assigns the separate Job Order number at payment. A number already given to another active client today is refused. Numbers restart at midnight in Asia/Manila. The Photo Floor still lists clients in the order they became ready (after payment, or after makeup), showing each one's priority number.
 3. For cash, enter **Cash Received** (or press **Exact**); the change is shown and saved. Then print:
    * **First payment:** the **job order sheet** on letter paper. Cut it crosswise: the top half is the customer claim stub, the bottom half is the studio copy.
    * **Later payments:** the **payment receipt**, printed on the **top third** of a letter sheet (3 receipts fit on one sheet). Cut along the dashed line and keep the rest of the sheet. Then cut the receipt lengthwise: the left is the customer copy, the right is the studio copy.

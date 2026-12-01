@@ -6,7 +6,7 @@ onRecordCreateRequest((e) => {
     throw new ForbiddenError("This staff account cannot submit registrations.");
   }
   for (const [field, value] of Object.entries({
-    job_order_no: "", queue_number: 0, queue_issued_at: "", paid_amount: 0, balance: 0,
+    job_order_no: "", queue_number: 0, queue_day: "", queue_issued_at: "", paid_amount: 0, balance: 0,
     status: "pending_payment", payment_status: "unpaid", framing_status: "",
     photo_status: "pending_shoot", claimed_by: "", released_at: "", prepared_by: "",
     makeup_state: "", makeup_artist: "", makeup_completed_at: "", makeup_version: 0, makeup_skipped: false,
@@ -83,7 +83,7 @@ onRecordUpdateRequest((e) => {
     if (!["required", "waived"].includes(correction)) throw new BadRequestError("Invalid MUA requirement correction.");
   }
   const fields = [
-    "job_order_no", "queue_number", "queue_issued_at",
+    "job_order_no", "queue_number", "queue_day", "queue_issued_at",
     "makeup_service", "makeup_services", "makeup_state", "makeup_artist", "makeup_completed_at", "makeup_version", "shoot_completed",
     "makeup_skipped",
     "photo_folder", "photo_folder_key", "photo_edit_until", "photo_revision",

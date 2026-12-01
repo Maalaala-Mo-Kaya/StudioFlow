@@ -28,8 +28,8 @@ export function useRegistrationForm() {
   const { toast } = useToast();
   const [initial] = useState(readRegistrationDraft);
   const [requestId, setRequestId] = useState(() => initial?.requestId ?? randomId());
-  const [stepId, setStepId] = useState<RegistrationStepId>(initial?.step ?? 'package');
-  const [reachedId, setReachedId] = useState<RegistrationStepId>(initial?.reached ?? 'package');
+  const [stepId, setStepId] = useState<RegistrationStepId>(initial?.step ?? 'terms');
+  const [reachedId, setReachedId] = useState<RegistrationStepId>(initial?.reached ?? 'terms');
   const [notices, setNotices] = useState(initial?.notices ?? []);
   const [reviewNeeded, setReviewNeeded] = useState(initial?.reviewNeeded ?? false);
   const [dismissedVersion, setDismissedVersion] = useState('');
@@ -217,7 +217,7 @@ export function useRegistrationForm() {
     quote: registrationCatalog ? makeRegistrationQuote(selectedPackage, { selected, defaultAddOn }, termsKey(registrationCatalog, clientKind)) : undefined,
   };
   const hasProgress = !!(draft.selectedPackageId || draft.selectedAddOns.length || draft.chosenKind && availableKinds.length > 1
-    || textFields.some((field) => draft[field]) || draft.step !== 'package' || draft.notices.length);
+    || textFields.some((field) => draft[field]) || draft.step !== 'terms' || draft.termsAccepted || draft.notices.length);
   const serialized = hasProgress ? JSON.stringify(draft) : '';
   const draftReady = !!registrationCatalog && !submittedRecord;
   const expireDraft = useEffectEvent(() => {
@@ -462,8 +462,8 @@ export function useRegistrationForm() {
   function resetForm() {
     clearRegistrationDraft();
     setRequestId(randomId());
-    setStepId('package');
-    setReachedId('package');
+    setStepId('terms');
+    setReachedId('terms');
     setNotices([]);
     setReviewNeeded(false);
     setRefreshRequired(false);

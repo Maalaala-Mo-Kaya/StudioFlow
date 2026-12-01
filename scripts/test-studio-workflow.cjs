@@ -2810,13 +2810,19 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     const entries = (collection, job, token = admin) => send(records(collection) + '?' + new URLSearchParams({
       filter: "registration = '" + job.id + "'",
     }), { token }).then(({ payload }) => payload.items);
+    // The cashier types a priority number at the first collection (the stub handed to the client).
+    let stub = 100;
     const request = (job, key, due, percentage, amount, reason = 'SSC President') => ({
-      clientKey: key, updated: job.updated, balanceDue: due * 100,
+      clientKey: key, updated: job.updated, balanceDue: due * 100, queueNumber: job.job_order_no ? undefined : ++stub,
       discount: percentage == null ? undefined : { percentage, reason },
       payment: amount == null ? undefined : { amount, type: 'full', method: 'cash', cash: amount, cashierName: 'Test Cashier' },
     });
+    // A body without a priority number gets one per confirmation key (the same key replays the same number).
+    const stubs = new Map();
+    const withStub = (job, body) => 'queueNumber' in body || job.job_order_no ? body
+      : { ...body, queueNumber: stubs.get(body.clientKey) ?? stubs.set(body.clientKey, ++stub).get(body.clientKey) };
     const confirm = (job, body, status = 200, token = cashier) => send(api + '/registrations/' + job.id + '/confirm-payment', {
-      method: 'POST', token, status, body,
+      method: 'POST', token, status, body: withStub(job, body),
     }).then(({ payload }) => payload);
 
     const mixed = await load(await register(studio, [{ id: grooming.id }]));
@@ -2835,9 +2841,19 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.equal((await entries('payments', mixed)).length, 0);
     assert.equal((await entries('cashier_confirmations', mixed)).length, 0);
 
+    // Priority numbers: required at the first collection, a whole number, one client per number per day.
+    await confirm(mixed, { ...draft, queueNumber: null }, 400);
+    await confirm(mixed, { ...draft, queueNumber: 0 }, 400);
+    await confirm(mixed, { ...draft, queueNumber: 1.5 }, 400);
     const [first, retry] = await Promise.all([confirm(mixed, draft), confirm(mixed, draft)]);
     assert.ok(first.paymentId && first.registration.job_order_no);
-    assert.equal(first.registration.queue_number, null, 'Purchased grooming still precedes photography');
+    // The typed number is theirs at once; they join the Photo Floor queue only after grooming.
+    assert.deepEqual([first.registration.queue_number, first.registration.queue_issued_at], [draft.queueNumber, ''],
+      'Purchased grooming still precedes photography');
+    const sameStub = await load(await register(studio));
+    const taken = await send(api + '/registrations/' + sameStub.id + '/confirm-payment', { method: 'POST', token: cashier, status: 409,
+      body: { ...request(sameStub, 'pos-same-stub', 750, null, 750), queueNumber: draft.queueNumber } });
+    assert.match(taken.payload.message, new RegExp(`Priority number ${draft.queueNumber} is already given to`));
     assert.equal(retry.paymentId, first.paymentId);
     await confirm(mixed, { ...draft, discount: { percentage: 50, reason: 'Changed request' } }, 409);
     const [payment] = await entries('payments', mixed);
@@ -3034,7 +3050,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
 
     const competing = await load(await register(standard));
     const change = { cashier_edit_version: competing.updated, notes: 'Concurrent cashier correction' };
-    const confirmation = { clientKey: 'cashier-edit-race', updated: competing.updated, balanceDue: Math.round(competing.balance * 100),
+    const confirmation = { clientKey: 'cashier-edit-race', updated: competing.updated, balanceDue: Math.round(competing.balance * 100), queueNumber: 9001,
       payment: { amount: competing.balance, type: 'full', method: 'cash', cash: competing.balance, cashierName: 'Test Cashier' } };
     const competingResults = await Promise.all([
       registrations(competing, cashier, change, 0),

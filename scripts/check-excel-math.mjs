@@ -152,10 +152,13 @@ async function run() {
     const type = pay === 'part' ? 'additional' : pay;
     return send(`${api}/registrations/${reg.id}/confirm-payment`, { method: 'POST', token: cashier, status, body: {
       clientKey: randomUUID().replaceAll('-', ''), updated: current.updated, balanceDue: balance, discount,
+      // The cashier's priority number, typed at the first collection.
+      queueNumber: current.job_order_no ? undefined : ++priorityStub,
       payment: pay ? { amount: amount / 100, type, method: 'cash', cash: amount / 100, cashierName: 'Excel cashier', remarks: '' } : undefined,
     } });
   }
   const payBalance = (reg) => confirm(reg, { pay: 'additional' });
+  let priorityStub = 0;
 
   // ---- Money cases ---------------------------------------------------------------------------
   // A: 10% off a Studio order, paid in full with it.
