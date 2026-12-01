@@ -165,7 +165,7 @@ async function run() {
   const b = await register(premium, [print]);
   await confirm(b, { amount: 200, pay: 'initial' });
   await payBalance(b);
-  // C: 15% on Studio + MUA (₱262.50 rounds to ₱263), downpayment only: cash held, not yet split.
+  // C: 15% on Studio + MUA (₱262.50 rounds to ₱263), downpayment only: it covers the MUA part first, the rest is Studio.
   const c = await register(studio, [makeup]);
   await confirm(c, { percentage: 15, pay: 'initial' });
   // D: Studio + MUA, 10% (Studio charges only: MUA is never discounted); paid in full; makeup done.
@@ -244,8 +244,10 @@ async function run() {
   const { buildAudit } = await load('/src/features/admin/auditData.ts');
   const { buildAuditWorkbook } = await load('/src/features/admin/auditWorkbook.ts');
   const { buildMuaExportWorkbook } = await load('/src/features/admin/muaPerformanceExport.ts');
+  const { excelBytes } = await load('/src/utils/excelBytes.ts');
   const { default: ExcelJS } = await import('exceljs');
   const { HyperFormula } = await import('hyperformula');
+  const { unzipSync, strFromU8 } = await import('fflate');
 
   // ---- Discount figures straight from the records --------------------------------------------
   const active = registrations.filter((reg) => reg.status !== 'cancelled');
@@ -264,7 +266,15 @@ async function run() {
   /** Writes the workbook, reads it back, recalculates it; returns a reader of recalculated values. */
   async function recalculate(label, built) {
     const book = new ExcelJS.Workbook();
-    await book.xlsx.load(await built.xlsx.writeBuffer());
+    // Written the way the app writes it: every sheet's row layout must be Excel's (dyDescent 0.25), or
+    // Excel shows the header rows blank until a column is resized (exceljs's default is 55).
+    const bytes = await excelBytes(built);
+    for (const [name, data] of Object.entries(unzipSync(bytes))) {
+      if (!/^xl\/worksheets\/sheet\d+\.xml$/.test(name)) continue;
+      const format = strFromU8(data).match(/<sheetFormatPr[^>]*>/)?.[0] ?? '';
+      if (!format.includes('x14ac:dyDescent="0.25"')) throw new Error(`${label}: ${name} has row layout ${format || 'missing'}`);
+    }
+    await book.xlsx.load(bytes);
     const sheets = {};
     const formulas = [];
     for (const sheet of book.worksheets) {

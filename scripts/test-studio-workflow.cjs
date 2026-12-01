@@ -2151,6 +2151,8 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     const payoutLines = async () => (await send(`${api}/mua-payouts?${period}`, { token: admin })).payload.lines
       .filter((line) => line.artistId === rateArtist.id);
     assert.deepEqual((await payoutLines()).map((line) => [line.earned, line.payoutNo]), [[125, ''], [0, ''], [175, '']]);
+    // The MUA part counts as paid once the client's payments cover it (cancelled: no; payment voided: no).
+    assert.deepEqual((await payoutLines()).map((line) => line.paidInFull), [false, false, true]);
     const payFor = (token, status = 200, extra = {}) => send(`${api}/mua-payouts`, { method: 'POST', token, status,
       body: { artistId: rateArtist.id, from: today, to: today, ...extra } }).then((r) => r.payload);
     await payFor(rateArtist.token, 403);
@@ -2221,7 +2223,8 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
       { revenue_terms: JSON.stringify({ studio: 0, mua: 1, unallocated: 0 }) });
     assert.deepEqual(mixed.revenue_terms, { studio: 150000, mua: 45000, unallocated: 0 });
     const mixedFirst = await pay(mixed, 975, 'initial');
-    assert.deepEqual((await auditFor(mixed)).totals.revenue, { studio: 0, mua: 0, unallocated: 975 });
+    // MUA first: the downpayment covers the MUA charges (450) at once; the rest is Studio money.
+    assert.deepEqual((await auditFor(mixed)).totals.revenue, { studio: 525, mua: 450, unallocated: 0 });
     const mixedLast = await pay(mixed, 975, 'additional');
     const settled = await auditFor(mixed);
     assert.equal(settled.totals.netCollections, 1950);
@@ -2233,19 +2236,20 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
       { ...mixedFirst, created: '2026-11-20 15:59:00.000Z' },
       { ...mixedLast, created: '2026-11-20 16:00:00.000Z' },
     ], [], '2026-11-20 16:00:00.000Z');
-    assert.deepEqual(periodAudit.totals.revenue, { studio: 1500, mua: 450, unallocated: -975 });
+    assert.deepEqual(periodAudit.totals.revenue, { studio: 975, mua: 0, unallocated: 0 });
     assert.equal(periodAudit.totals.netCollections, 975);
     const auditBook = buildAuditWorkbook(settled, { label: 'All time' });
     const excel = await import('exceljs');
     const auditReadback = new excel.default.Workbook();
     await auditReadback.xlsx.load(await auditBook.xlsx.writeBuffer());
     const allocationRows = auditReadback.getWorksheet('Revenue').getRows(5, 2).map((row) => row.values.slice(4, 8));
-    assert.deepEqual(allocationRows, [[0, 0, 975, 975], [1500, 450, -975, 975]]);
+    assert.deepEqual(allocationRows, [[525, 450, 0, 975], [975, 0, 0, 975]]);
     // MUA is its own part of the studio: its own sheet (billed and collected for the MUA team).
     const muaTotals = auditReadback.getWorksheet('MUA').getRow(7);
     assert.deepEqual([muaTotals.getCell(9).value.result, muaTotals.getCell(10).value.result], [450, 450]);
     const receipt = { registration: settled.orders[0].registration, payments: [mixedFirst, mixedLast], refunds: [], terms: [] };
-    assert.equal(receiptRevenueLine(receipt, mixedLast), 'Studio ₱1,500.00 · MUA ₱450.00 · Earlier held cash split ₱975.00');
+    assert.equal(receiptRevenueLine(receipt, mixedFirst), 'Studio ₱525.00 · MUA ₱450.00');
+    assert.equal(receiptRevenueLine(receipt, mixedLast), 'Studio ₱975.00 · MUA ₱0.00');
     // A discount given with the 2nd payment shows on that receipt only (later payments keep a copy of it),
     // and the job order says what changed between payments so its balance column adds up.
     const snap = { studio: 40000, mua: 0, percentage: 2, fixed: true, reason: 'Returning client' };

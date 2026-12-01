@@ -6,6 +6,7 @@ import type { RevenueSplit } from '../../types';
 import { allocateRevenue, revenueKeys } from '../../utils/revenue';
 import { addMuaPayoutSheets } from './muaPayoutSheets';
 import type { MuaPayoutLine, MuaSharedLine } from './muaPayouts';
+import { excelBytes } from '../../utils/excelBytes';
 
 interface CatalogColumn {
   id: string;
@@ -729,7 +730,7 @@ export function buildStudentWorkbook(
     part('MUA collected: money to pay out to the MUA team', atGrand('mua'), grandOf('mua'), true);
     part('MUA still to collect from clients', `MAX(0,ROUND(${atGrand('muaBilled')}-${atGrand('mua')},2))`,
       Math.max(0, grandOf('muaBilled') - grandOf('mua')), true);
-    part('Held, not yet split (downpayments on orders with Studio and MUA charges; split when fully paid)',
+    part('Held, not yet split (charges with no revenue type, or paid above the total)',
       atGrand('unallocated'), grandOf('unallocated'));
     if (expenseTotals) {
       // Studio net: Studio revenue less what the studio spent (MUA money is the MUA team's, not studio income).
@@ -776,7 +777,7 @@ export async function downloadStudentExcel(
   range: DateRange = {},
   label = '',
 ) {
-  const bytes = await buildStudentWorkbook(data, scope, range).xlsx.writeBuffer();
+  const bytes = await excelBytes(buildStudentWorkbook(data, scope, range));
   const file = new Blob([new Uint8Array(bytes)], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });

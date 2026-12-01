@@ -2,6 +2,7 @@
 // spreadsheets with a header row, straight into drafts). Everything runs in the browser with no
 // internet: the OCR engine and its English model are served from /ocr/ (scripts/copy-ocr-assets.cjs).
 import { findPrice, lineKey, parseCatalogJson, parseCatalogRows, parseCatalogText, tidy, type CatalogDraft } from './catalogParser';
+import { excelBytes } from '../../../utils/excelBytes';
 
 export type SourceKind = 'image' | 'sheet' | 'doc' | 'text' | 'json';
 
@@ -124,7 +125,7 @@ export async function downloadCatalogTemplate() {
   sheet.getColumn('inclusions').alignment = { wrapText: true };
   sheet.getColumn('freebies').alignment = { wrapText: true };
   sheet.getColumn('options').alignment = { wrapText: true };
-  const bytes = await workbook.xlsx.writeBuffer();
+  const bytes = await excelBytes(workbook);
   const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
   const link = document.createElement('a');
   link.href = url;

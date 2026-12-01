@@ -9,6 +9,7 @@ import type { DayCloseReport } from '../features/cashier/dayClose.ts';
 import { buildRegistrationsCsv } from '../utils/csv.ts';
 import { revenueTerms } from '../utils/revenue.ts';
 import type { OwnerFileGroup, OwnerGroup, OwnerPeriod, OwnerPeriodId, OwnerRequestKind, OwnerSummary } from './ownerTypes.ts';
+import { excelBytes } from '../utils/excelBytes';
 
 // The owner's figures and files, built on the studio PC by the owner sync (scripts/owner-sync, which
 // loads this file through Vite). Everything comes from the same code as Admin → Analytics and the
@@ -85,10 +86,7 @@ export interface OwnerFileSpec {
   build: () => Promise<Uint8Array>;
 }
 
-async function bytesOf(workbook: { xlsx: { writeBuffer: () => Promise<ArrayBuffer | Uint8Array> } }) {
-  const buffer = await workbook.xlsx.writeBuffer();
-  return buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-}
+const bytesOf = excelBytes;
 
 function auditFile(source: OwnerSource, key: string, label: string, since: string | undefined, name: string, now: number): OwnerFileSpec {
   const data = audit(source, since);

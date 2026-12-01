@@ -57,7 +57,7 @@ export const MuaPayoutsPanel: React.FC = () => {
     { id: 'unpaid', header: 'Unpaid', align: 'right', minWidth: 94, cellClassName: 'font-black', cell: (artist) => (
       <span className={artist.unpaid > 0 ? 'text-red-700' : undefined}>{peso(artist.unpaid)}</span>
     ) },
-    { id: 'clientPaid', header: 'On fully paid orders', align: 'right', minWidth: 108, cell: (artist) => peso(artist.clientPaid) },
+    { id: 'clientPaid', header: 'MUA part paid by client', align: 'right', minWidth: 108, cell: (artist) => peso(artist.clientPaid) },
     { id: 'actions', header: 'Actions', align: 'right', width: 200, cell: (artist) => artist.payable > 0 && (
       <button type="button" onClick={() => setPaying(artist)}
         className="btn-tactile inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 whitespace-nowrap border border-line bg-gold px-3 text-[10px] font-black uppercase text-on-gold">
@@ -117,7 +117,7 @@ export const MuaPayoutsPanel: React.FC = () => {
           {pool && (
             <div className="border-2 border-line bg-canvas p-3 text-xs space-y-1">
               <p className="font-black uppercase text-ink">Shared MUA money (Wardrobe, MUA station off) · {peso(pool.total)} · {new Set(report.shared.map((line) => line.jobId)).size} job orders
-                <span className="ml-2 font-mono font-bold normal-case text-neutral-500">({peso(pool.clientPaid)} on fully paid orders)</span></p>
+                <span className="ml-2 font-mono font-bold normal-case text-neutral-500">({peso(pool.clientPaid)} paid by clients)</span></p>
               <p className="text-neutral-600 font-sans">
                 MUA charges that are not one artist&apos;s service (e.g. Wardrobe), and makeup or grooming on orders served while the MUA
                 station was off, on job orders made in this period. The money is for the MUA team; they split it outside the system, so it
@@ -229,7 +229,7 @@ const PayoutModal: React.FC<{ artist: MuaArtistTotals; from: string; to: string;
         <ul className="max-h-56 overflow-y-auto divide-y divide-neutral-200 border border-line font-mono">
           {lines.map((line) => (
             <li key={line.completionId} className="flex justify-between gap-2 p-1.5">
-              <span>{line.date} · {line.jobOrder} · {line.service}{!line.paidInFull && <span className="text-amber-700"> · client not fully paid</span>}</span>
+              <span>{line.date} · {line.jobOrder} · {line.service}{!line.paidInFull && <span className="text-amber-700"> · client has not paid the MUA part yet</span>}</span>
               <b>{peso(line.earned)}</b>
             </li>
           ))}

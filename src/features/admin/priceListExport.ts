@@ -12,6 +12,7 @@ import { STUDIO_INFO } from '../../constants/studio';
 import { parseInclusionTree, isSection } from '../../utils/inclusions';
 import { packageSummary } from '../../utils/packageSummary';
 import { downloadBlob } from '../../utils/downloadBlob';
+import { excelBytes } from '../../utils/excelBytes';
 
 export type PriceListFormat = 'xlsx' | 'csv' | 'docx';
 
@@ -139,7 +140,7 @@ async function toXlsx(list: PriceList, backup: string[]): Promise<Blob> {
   hidden.getColumn(1).width = 60;
   hidden.addRow([BACKUP_MARKER]);
   for (const chunk of backup) hidden.addRow([chunk]);
-  const buffer = await wb.xlsx.writeBuffer();
+  const buffer = await excelBytes(wb);
   return new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
 
