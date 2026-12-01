@@ -8,12 +8,12 @@ import { Modal } from '../../../components/common/Modal';
 import { useToast } from '../../../context/ToastContext';
 import type { PackageBuilderData, PackageKind } from '../useAdminData';
 import { PACKAGE_KIND_LABELS, addOnKind } from '../packageLabels';
-import { DefaultAddOnInput, MuaRequirementBadge, MuaRequirementInput, PackageKindInput, RevenueBadge, RevenueInput } from './PackageFormInputs';
+import { DefaultAddOnInput, MuaRequirementBadge, MuaRequirementInput, PackageKindInput, PackageLevelsInput, RevenueBadge, RevenueInput } from './PackageFormInputs';
 import { PackageBuilder } from './PackageBuilder';
 import { ItemPackagesPanel } from './ItemPackagesPanel';
 import { CatalogItemsPanel } from './CatalogItemsPanel';
 import { PackageCatalog } from './PackageCatalog';
-import type { LevelKind } from '../../../utils/levelKinds';
+import { levelLabel, packageLevels, type LevelKind } from '../../../utils/levelKinds';
 import { ListPager, ListSearch } from '../../../components/common/ListPager';
 import { usePagedList } from '../../../hooks/usePagedList';
 
@@ -34,8 +34,8 @@ interface AdminPackagesTabProps {
   onDeleteCatalogItem: (id: string) => Promise<void>;
   onSaveItemPackage: (id: string | null, data: { name: string; items: ItemPackage['items'] }) => Promise<ItemPackage>;
   onDeleteItemPackage: (id: string) => Promise<void>;
-  onAddAddOn: (name: string, code: string, amount: number, requiresMua: boolean, clientKind: PackageKind, revenue: RevenueCategory | '', defaultWhenNoMua: boolean) => Promise<void>;
-  onUpdateAddOn: (id: string, name: string, code: string, amount: number, requiresMua: boolean, clientKind: PackageKind, revenue: RevenueCategory | '', defaultWhenNoMua: boolean) => Promise<void>;
+  onAddAddOn: (name: string, code: string, amount: number, requiresMua: boolean, clientKind: PackageKind, revenue: RevenueCategory | '', defaultWhenNoMua: boolean, levels: string[]) => Promise<void>;
+  onUpdateAddOn: (id: string, name: string, code: string, amount: number, requiresMua: boolean, clientKind: PackageKind, revenue: RevenueCategory | '', defaultWhenNoMua: boolean, levels: string[]) => Promise<void>;
   onToggleAddOnActive: (id: string, current: boolean) => Promise<void>;
   onDeleteAddOn: (id: string) => Promise<void>;
 }
@@ -69,7 +69,24 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
   const { toast } = useToast();
   const [view, setView] = useState<View>('packages');
   // Add-ons sold on their own (a single item's linked add-on is listed with the items).
-  const addOnPager = usePagedList(addOns.filter((add) => !add.catalog_item), {
+  // Filters: by school level (one level only, or every level), by revenue type and by client type.
+  const [addOnLevel, setAddOnLevel] = useState('');
+  const [addOnRevenue, setAddOnRevenue] = useState<'' | RevenueCategory>('');
+  const [addOnClient, setAddOnClient] = useState<'' | 'school' | 'walkin'>('');
+  const soldAlone = addOns.filter((add) => !add.catalog_item);
+  // Levels the schools have, plus any an add-on names that no school has any more.
+  const addOnLevelChoices = [...levelKinds, ...[...new Set(soldAlone.flatMap((add) => packageLevels(add)))]
+    .filter((key) => !levelKinds.some((kind) => kind.key === key)).map((key) => ({ key, label: key }))];
+  const filteredAddOns = soldAlone.filter((add) => {
+    const keys = packageLevels(add);
+    if (addOnLevel === 'every' && keys.length) return false;
+    if (addOnLevel && addOnLevel !== 'every' && !keys.includes(addOnLevel)) return false;
+    if (addOnRevenue && add.revenue_category !== addOnRevenue) return false;
+    if (addOnClient && ![addOnClient, 'both'].includes(addOnKind(add))) return false;
+    return true;
+  });
+  const addOnFiltered = !!(addOnLevel || addOnRevenue || addOnClient);
+  const addOnPager = usePagedList(filteredAddOns, {
     search: (add, query) => `${add.name} ${add.code ?? ''}`.toLowerCase().includes(query),
   });
   /** The package open in the builder: a package, 'new', or none. */
@@ -83,6 +100,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
   const [newAddonRevenue, setNewAddonRevenue] = useState<RevenueCategory | ''>('studio');
   const [newAddonDefault, setNewAddonDefault] = useState(false);
   const [newAddonKind, setNewAddonKind] = useState<PackageKind>('both');
+  const [newAddonLevels, setNewAddonLevels] = useState<string[]>([]);
 
   // Editing Add-on State
   const [editingAddonId, setEditingAddonId] = useState<string | null>(null);
@@ -93,6 +111,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
   const [editAddonRevenue, setEditAddonRevenue] = useState<RevenueCategory | ''>('');
   const [editAddonDefault, setEditAddonDefault] = useState(false);
   const [editAddonKind, setEditAddonKind] = useState<PackageKind>('both');
+  const [editAddonLevels, setEditAddonLevels] = useState<string[]>([]);
 
   // Confirmation Modal State
   const [confirmModalState, setConfirmModalState] = useState<{
@@ -116,13 +135,14 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
     setEditAddonRevenue(add.revenue_category || '');
     setEditAddonDefault(!!add.default_when_no_mua);
     setEditAddonKind(addOnKind(add));
+    setEditAddonLevels(packageLevels(add));
   };
 
   const handleSaveAddonEdit = async () => {
     if (!editingAddonId) return;
     try {
       await onUpdateAddOn(editingAddonId, editAddonName, editAddonCode, editAddonAmount,
-        editAddonRequiresMua, editAddonKind, editAddonRevenue, editAddonDefault);
+        editAddonRequiresMua, editAddonKind, editAddonRevenue, editAddonDefault, editAddonKind === 'walkin' ? [] : editAddonLevels);
       toast.success(`Add-on "${editAddonName}" updated successfully`);
       setEditingAddonId(null);
     } catch (err: unknown) {
@@ -135,7 +155,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
     if (!newAddonName.trim()) return;
     try {
       await onAddAddOn(newAddonName, newAddonCode, newAddonAmount,
-        newAddonRequiresMua, newAddonKind, newAddonRevenue, newAddonDefault);
+        newAddonRequiresMua, newAddonKind, newAddonRevenue, newAddonDefault, newAddonKind === 'walkin' ? [] : newAddonLevels);
       toast.success(`Add-on "${newAddonName}" added to catalog`);
       setNewAddonName('');
       setNewAddonCode('');
@@ -143,6 +163,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
       setNewAddonRequiresMua(false);
       setNewAddonRevenue('studio');
       setNewAddonDefault(false);
+      setNewAddonLevels([]);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to create add-on');
     }
@@ -323,6 +344,11 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
           <div className="sm:col-span-2">
             <PackageKindInput value={newAddonKind} onChange={setNewAddonKind} />
           </div>
+          {newAddonKind !== 'walkin' && (
+            <div className="sm:col-span-4">
+              <PackageLevelsInput addOn kinds={levelKinds} value={newAddonLevels} onChange={setNewAddonLevels} />
+            </div>
+          )}
           <div className="sm:col-span-4">
             <RevenueInput addOn value={newAddonRevenue} onChange={(value) => {
               setNewAddonRevenue(value);
@@ -341,6 +367,32 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
         </form>
 
         {/* Add-on List Grid: paged and searchable once long. */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          {([
+            ['School level', addOnLevel, setAddOnLevel, [['', 'All levels'], ['every', 'Every level (no level set)'],
+              ...addOnLevelChoices.map((kind) => [kind.key, `${kind.label} only`])]],
+            ['Revenue type', addOnRevenue, setAddOnRevenue, [['', 'Studio and MUA'], ['studio', 'Studio revenue'], ['mua', 'Other payment — MUA']]],
+            ['Client type', addOnClient, setAddOnClient, [['', 'School and walk-in'], ['school', 'For school clients'], ['walkin', 'For walk-in clients']]],
+          ] as const).map(([label, value, set, choices]) => (
+            <label key={label} className="block">
+              <span className="mb-1 block text-[11px] font-black uppercase">{label}</span>
+              <select value={value} onChange={(event) => (set as (next: string) => void)(event.target.value)}
+                className="min-h-10 w-full border border-neutral-400 bg-canvas px-2 text-sm text-ink">
+                {(choices as readonly (readonly [string, string])[]).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+              </select>
+            </label>
+          ))}
+        </div>
+        {addOnFiltered && (
+          <p className="m-0 flex flex-wrap items-center gap-2 text-[11px] text-neutral-600">
+            Showing {filteredAddOns.length} of {soldAlone.length} add-ons.
+            <button type="button" onClick={() => { setAddOnLevel(''); setAddOnRevenue(''); setAddOnClient(''); }}
+              className="underline cursor-pointer">Clear filters</button>
+          </p>
+        )}
+        {addOnFiltered && !filteredAddOns.length && (
+          <p className="m-0 border border-dashed border-line p-4 text-center text-sm text-neutral-600">No add-on matches these filters.</p>
+        )}
         <ListSearch pager={addOnPager} label="Search add-ons by name or code" />
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {addOnPager.items.map((add) => (
@@ -366,6 +418,9 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
                       {add.default_when_no_mua && <span className="border border-gold bg-gold-wash px-2 py-0.5 text-[10px] font-bold uppercase text-gold-soft">Default service — confirmation required</span>}
                       <RevenueBadge value={add.revenue_category} />
                       <span className="px-2 py-0.5 text-[10px] font-bold uppercase border border-neutral-400">{PACKAGE_KIND_LABELS[addOnKind(add)]}</span>
+                      {packageLevels(add).length > 0 && (
+                        <span className="px-2 py-0.5 text-[10px] font-bold uppercase border border-gold text-gold-soft">{levelLabel(packageLevels(add), levelKinds)} only</span>
+                      )}
                     </div>
                   </div>
                   <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
@@ -425,6 +480,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
                     </div>
                   </div>
                   <PackageKindInput value={editAddonKind} onChange={setEditAddonKind} />
+                  {editAddonKind !== 'walkin' && <PackageLevelsInput addOn kinds={levelKinds} value={editAddonLevels} onChange={setEditAddonLevels} />}
                   <RevenueInput addOn value={editAddonRevenue} onChange={(value) => {
                     setEditAddonRevenue(value);
                     if (value !== 'mua') setEditAddonRequiresMua(false);

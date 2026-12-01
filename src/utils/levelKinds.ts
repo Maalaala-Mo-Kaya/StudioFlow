@@ -39,3 +39,19 @@ export const packageLevels = (pkg: { levels?: unknown } | null | undefined): str
 export function levelLabel(keys: readonly string[], kinds: readonly LevelKind[]) {
   return keys.map((key) => kinds.find((kind) => kind.key === key)?.label ?? key).join(' or ');
 }
+
+/**
+ * Whether an add-on is offered to a client of this type and school level (mirrors offeredTo in
+ * pb_hooks/studio_pricing.js): an empty client type means both; an add-on with levels is for school
+ * clients of those levels only (its price is set for them), never for walk-in clients.
+ */
+export function addOnOfferedTo(
+  item: { client_kind?: string | null; levels?: unknown },
+  clientKind: 'school' | 'walkin',
+  levelName: string | null | undefined,
+) {
+  if (![clientKind, 'both'].includes(item.client_kind || 'both')) return false;
+  const keys = packageLevels(item);
+  if (!keys.length) return true;
+  return clientKind === 'school' && keys.includes(levelKey(levelName));
+}

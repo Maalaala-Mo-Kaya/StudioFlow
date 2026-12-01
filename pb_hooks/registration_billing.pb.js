@@ -37,8 +37,10 @@ onRecordCreateRequest((e) => {
         e.record.set("kiosk_request_id", "");
       }
       const workflow = require(__hooks + "/studio_workflow.js");
-      const [defaultAddOn] = pricing.defaultAddOns(tx, clientKind);
-      const addOns = pricing.priceAddOns(tx, selections, [], clientKind)
+      // Add-ons for some school levels only: the client's level decides which are offered (and the default).
+      const levelKind = pricing.clientLevelKind(tx, e.record);
+      const [defaultAddOn] = pricing.defaultAddOns(tx, clientKind, levelKind);
+      const addOns = pricing.priceAddOns(tx, selections, [], clientKind, levelKind)
         .filter((item) => item.id !== defaultAddOn?.id);
       if (!e.auth && addOns.filter((item) => item.revenue_category === "mua" ||
         (item.revenue_category !== "studio" && workflow.serviceRequirement(tx.findRecordById("add_ons", item.id), "add_on"))).length > 1) {
@@ -101,7 +103,22 @@ onRecordUpdateRequest((e) => {
   if (addOnsSent) {
     let selections;
     try { selections = JSON.parse(e.record.getString("add_ons") || "null") ?? []; } catch (_) { throw new BadRequestError("Invalid add-on selection."); }
-    addOns = pricing.priceAddOns(e.app, selections, previousAddOns, clientKind);
+    addOns = pricing.priceAddOns(e.app, selections, previousAddOns, clientKind, pricing.clientLevelKind(e.app, e.record));
+  }
+  // The client's school level changed: an add-on made for another level (its price is for that level)
+  // must be swapped first; the automatic add-on follows the new level below.
+  const levelChanged = clientKind === "school" && e.record.getString("level") !== original.getString("level");
+  if (levelChanged) {
+    const levelKind = pricing.clientLevelKind(e.app, e.record);
+    const levels = require(__hooks + "/studio_levels.js");
+    for (const item of addOns) {
+      if (!item?.id || item.auto_applied) continue;
+      let record = null;
+      try { record = e.app.findRecordById("add_ons", item.id); } catch (_) { continue; }
+      if (!pricing.offeredTo(record, clientKind, levelKind)) {
+        throw new BadRequestError(`"${item.name}" is for ${levels.levelNames(e.app, levels.packageLevels(record))} clients only. Swap it for the add-on of the client's new level.`);
+      }
+    }
   }
   // Changed = a different set of add-ons or prices (resending the same list is not a change).
   const key = (items) => JSON.stringify(items.map((item) => [item.id ?? item.name, pricing.cents(item.amount)]));
@@ -112,7 +129,10 @@ onRecordUpdateRequest((e) => {
   const itemKey = (item) => item.id ?? item.name;
   if (addOnsChanged && isCashier && !cashierEdit) {
     const kept = new Map(addOns.map((item) => [itemKey(item), item]));
-    if (previousAddOns.some((item) => !kept.has(itemKey(item)) || cents(kept.get(itemKey(item)).amount) !== cents(item.amount))) {
+    // The automatic no-makeup add-on is the system's: adding makeup drops it (applyAutoAddOn, which the
+    // other update hook may already have run), so its going is not the cashier removing something.
+    if (previousAddOns.some((item) => !item.auto_applied
+      && (!kept.has(itemKey(item)) || cents(kept.get(itemKey(item)).amount) !== cents(item.amount)))) {
       throw new ForbiddenError("The cashier can only add add-ons. Ask an administrator to remove or change one.");
     }
   } else if (addOnsChanged && !isAdmin && !cashierEdit) throw new ForbiddenError("Only administrators can change add-ons.");
@@ -144,8 +164,8 @@ onRecordUpdateRequest((e) => {
     }
   }
 
-  // The automatic add-on follows the edited order (see studio_pricing.applyAutoAddOn).
-  if (packageChanged || addOnsChanged) {
+  // The automatic add-on follows the edited order (see studio_pricing.applyAutoAddOn), and the level.
+  if (packageChanged || addOnsChanged || (levelChanged && !["released", "cancelled"].includes(status))) {
     e.record.set("add_ons", addOns);
     addOns = pricing.applyAutoAddOn(e.app, e.record, clientKind);
     addOnsChanged = key(addOns) !== key(previousAddOns);
@@ -314,11 +334,23 @@ onRecordValidate((e) => {
     if (item.getString("revenue_category") !== "mua") {
       throw new BadRequestError("The Default Addon Rule is available only for Other Payment — MUA add-ons.");
     }
+    // One default per client type and level: one for every level, plus one per level kind (a level's own
+    // default wins for its clients, studio_pricing.defaultAddOns). Two for the same clients are refused.
+    const pricing = require(__hooks + "/studio_pricing.js");
+    const levels = require(__hooks + "/studio_levels.js");
+    const mine = levels.packageLevels(item);
     for (const kind of ["school", "walkin"]) {
-      const pricing = require(__hooks + "/studio_pricing.js");
-      if (item.getBool("is_active") && pricing.offeredTo(item, kind)
-        && pricing.defaultAddOns(e.app, kind).some((other) => other.id !== item.id)) {
-        throw new BadRequestError(`Turn off the current default for ${kind === "school" ? "school" : "walk-in"} clients before setting another.`);
+      if (!item.getBool("is_active") || !pricing.offeredTo(item, kind)) continue;
+      // An add-on with levels is never a walk-in client's default.
+      if (kind === "walkin" && mine.length) continue;
+      const clash = pricing.defaultAddOns(e.app, kind).find((other) => {
+        if (other.id === item.id) return false;
+        const theirs = levels.packageLevels(other);
+        if (kind === "walkin" && theirs.length) return false;
+        return (!mine.length && !theirs.length) || mine.some((key) => theirs.includes(key));
+      });
+      if (clash) {
+        throw new BadRequestError(`"${clash.getString("name")}" is already the default for these ${kind === "school" ? "school" : "walk-in"} clients. Turn it off before setting another.`);
       }
     }
   }

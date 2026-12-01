@@ -20,15 +20,36 @@ function addOnCents(items) {
   return items.reduce((sum, item) => sum + cents(item?.amount), 0);
 }
 
-/** Whether a catalog add-on is offered to this type of client ("school" | "walkin"); empty means both. */
-function offeredTo(item, clientKind) {
+/**
+ * Whether a catalog add-on is offered to this type of client ("school" | "walkin"; empty client type
+ * means both) and, when `levelKind` is given (a school client's level kind, studio_levels.levelKey), to
+ * that level: an add-on with levels (add_ons.levels) is for school clients of those levels only.
+ * `levelKind` undefined skips the level check (callers that don't know the client).
+ */
+function offeredTo(item, clientKind, levelKind) {
   const kind = item.getString("client_kind") || "both";
-  return kind === "both" || kind === (clientKind || "school");
+  if (kind !== "both" && kind !== (clientKind || "school")) return false;
+  if (levelKind === undefined) return true;
+  const levels = require(__hooks + "/studio_levels.js").packageLevels(item);
+  if (!levels.length) return true;
+  return (clientKind || "school") === "school" && levels.includes(levelKind);
 }
 
-function defaultAddOns(app, clientKind) {
+/** The level kind of a job order's client ("" for walk-in clients or no level). */
+function clientLevelKind(app, record) {
+  if (record.getString("client_kind") === "walkin") return "";
+  return require(__hooks + "/studio_levels.js").kindOf(app, record.getString("level"));
+}
+
+/**
+ * The automatic add-ons for clients without makeup, for this client type and level: one made for the
+ * client's level first, then one for every level.
+ */
+function defaultAddOns(app, clientKind, levelKind) {
+  const levels = require(__hooks + "/studio_levels.js");
   return app.findRecordsByFilter("add_ons", "is_active = true && default_when_no_mua = true", "", 0, 0)
-    .filter((item) => offeredTo(item, clientKind));
+    .filter((item) => offeredTo(item, clientKind, levelKind))
+    .sort((a, b) => levels.packageLevels(b).length - levels.packageLevels(a).length);
 }
 
 function snapshotAddOn(item) {
@@ -111,7 +132,7 @@ function snapshotPackage(pkg) {
  * active catalog items offered to this type of client, and take today's price.
  * Unknown, inactive, repeated or wrong-client-type add-ons are refused.
  */
-function priceAddOns(app, selections, previous = [], clientKind = "school") {
+function priceAddOns(app, selections, previous = [], clientKind = "school", levelKind = "") {
   if (!Array.isArray(selections)) throw new BadRequestError("Invalid add-on selection.");
   const kept = new Map(previous.filter((item) => item?.id).map((item) => [item.id, item]));
   const legacy = previous.filter((item) => item && !item.id);
@@ -138,6 +159,11 @@ function priceAddOns(app, selections, previous = [], clientKind = "school") {
     if (!offeredTo(item, clientKind)) {
       throw new BadRequestError(`"${item.getString("name")}" is not offered to ${clientKind === "walkin" ? "walk-in" : "school"} clients.`);
     }
+    // An add-on for some school levels only (its price is set for them).
+    if (!offeredTo(item, clientKind, levelKind)) {
+      const levels = require(__hooks + "/studio_levels.js");
+      throw new BadRequestError(`"${item.getString("name")}" is for ${levels.levelNames(app, levels.packageLevels(item))} clients only. Choose the add-on for this client's level.`);
+    }
     if (used.has(item.id)) throw new BadRequestError("Each add-on can only be selected once.");
     used.add(item.id);
     return snapshotAddOn(item);
@@ -152,7 +178,7 @@ function priceAddOns(app, selections, previous = [], clientKind = "school") {
  */
 function applyAutoAddOn(app, record, clientKind) {
   const items = savedAddOns(record);
-  const [defaultAddOn] = defaultAddOns(app, clientKind);
+  const [defaultAddOn] = defaultAddOns(app, clientKind, clientLevelKind(app, record));
   const isAuto = (item) => item?.auto_applied || (defaultAddOn && item?.id === defaultAddOn.id);
   const kept = items.filter((item) => !isAuto(item));
   record.set("add_ons", kept);
@@ -166,4 +192,4 @@ function applyAutoAddOn(app, record, clientKind) {
   return kept;
 }
 
-module.exports = { addOnCents, applyAutoAddOn, cents, cleanInclusions, defaultAddOns, offeredTo, packageInclusions, packageInclusionTree, readList, priceAddOns, savedAddOns, snapshotAddOn, snapshotPackage };
+module.exports = { addOnCents, applyAutoAddOn, cents, cleanInclusions, clientLevelKind, defaultAddOns, offeredTo, packageInclusions, packageInclusionTree, readList, priceAddOns, savedAddOns, snapshotAddOn, snapshotPackage };

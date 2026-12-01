@@ -1,4 +1,4 @@
-import { levelKey, packageLevels } from '../../../utils/levelKinds';
+import { addOnOfferedTo, levelKey, packageLevels } from '../../../utils/levelKinds';
 import React, { useState } from 'react';
 import { RecordActionButton } from '../../../components/common/RecordActionButton';
 import { Modal } from '../../../components/common/Modal';
@@ -120,8 +120,10 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   const addOnKey = (items: RegistrationAddOn[]) => items.map((item) => item.id ?? item.name).join('|');
   const addOnsChanged = addOnKey(addOns) !== addOnKey(savedAddOns);
   // Active add-ons offered to this type of client (empty type = both) and not already on the order.
+  // Offered to this client: their type and school level (an add-on for some levels only is priced for them).
+  const clientLevelName = cashierCatalog?.levels.find((level) => level.id === levelId)?.name ?? reg.expand?.level?.name ?? '';
   const addableAddOns = addOnCatalog.filter((item) => item.is_active
-    && [walkIn ? 'walkin' : 'school', 'both'].includes(item.client_kind || 'both')
+    && addOnOfferedTo(item, walkIn ? 'walkin' : 'school', clientLevelName)
     && !addOns.some((selected) => selected.id === item.id));
   const isCancelled = reg.status === 'cancelled';
   // MUA billing fix (admin override, pb_hooks/studio_mua_fix.js): on an order that already has a job
@@ -169,8 +171,10 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
 
   // Same rule as the server: when the package or add-ons change, the automatic add-on for clients
   // without makeup is added (order no longer brings makeup) or dropped (it does).
-  const defaultAddOn = addOnCatalog.find((item) => item.is_active && item.default_when_no_mua
-    && [clientKind, 'both'].includes(item.client_kind || 'both'));
+  // The client's level's own default wins over one for every level (as on the server).
+  const defaultAddOn = addOnCatalog.filter((item) => item.is_active && item.default_when_no_mua
+    && addOnOfferedTo(item, clientKind, clientLevelName))
+    .sort((a, b) => packageLevels(b).length - packageLevels(a).length)[0];
   const isAuto = (item: RegistrationAddOn) => !!item.auto_applied || (!!defaultAddOn && item.id === defaultAddOn.id);
   const bringsMakeup = !!selectedPkg?.requires_mua
     || addOns.some((item) => addOnCatalog.find((entry) => entry.id === item.id)?.requires_mua);

@@ -341,6 +341,11 @@ export interface AddOn {
   client_kind?: ClientKind | 'both' | '';
   /** Set when this add-on is a single item sold at the kiosk; managed from that item. */
   catalog_item?: string;
+  /**
+   * School level kinds it is for (src/utils/levelKinds.ts), e.g. ['shs']; empty = every level. An add-on
+   * with levels is offered only to school clients of those levels, never to walk-in clients.
+   */
+  levels?: string[] | null;
 }
 
 export interface RegistrationAddOn {

@@ -73,7 +73,7 @@ function configuration(app) {
       "inclusions", "freebies", "option_groups", "photo_selection_limit", "structure", "photos", "is_active", "levels",
     ]),
     addOns: sellable("add_ons", "add_on", [
-      "name", "code", "amount", "client_kind", "default_when_no_mua", "catalog_item", "revenue_category", "is_active",
+      "name", "code", "amount", "client_kind", "default_when_no_mua", "catalog_item", "revenue_category", "is_active", "levels",
     ]),
   };
   return { ...data, version: $security.sha256(JSON.stringify(canonical([FORM_REVISION, data]))) };
