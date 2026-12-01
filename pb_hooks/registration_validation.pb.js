@@ -10,6 +10,8 @@ onRecordCreateRequest((e) => {
   for (const field of ["family_name", "given_name", "middle_name", "gender", "section", "department", "email", "mobile_number"]) {
     record.set(field, record.getString(field).trim());
   }
+  // Client names are saved in CAPITALS (review, receipts, lists, Excel, folders all alike).
+  for (const field of ["family_name", "given_name", "middle_name"]) record.set(field, record.getString(field).toUpperCase());
 
   if (!record.getString("family_name")) invalid("family_name", "Enter your family name.");
   if (!record.getString("given_name")) invalid("given_name", "Enter your given name.");
@@ -214,6 +216,16 @@ onRecordUpdateRequest((e) => {
     throw new BadRequestError(problem.message, {
       [problem.field]: new ValidationError("validation_registration_" + problem.field, problem.message),
     });
+  }
+  return e.next();
+}, "registrations");
+
+// Client names are saved in CAPITALS on every edit too (admin Edit, the cashier's corrections).
+onRecordUpdateRequest((e) => {
+  const before = e.record.original();
+  for (const field of ["family_name", "given_name", "middle_name"]) {
+    const value = e.record.getString(field);
+    if (value !== before.getString(field)) e.record.set(field, value.trim().toUpperCase());
   }
   return e.next();
 }, "registrations");

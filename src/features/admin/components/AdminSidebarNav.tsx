@@ -20,6 +20,7 @@ import {
   TriangleAlert,
   Globe,
   Receipt,
+  FolderOutput,
 } from 'lucide-react';
 import type { AdminTab } from '../useAdminData';
 
@@ -190,6 +191,13 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
       label: 'Makeup & Photo Selection',
       shortLabel: 'Studio Workflow',
       icon: ListChecks,
+    },
+    {
+      id: 'edits',
+      label: 'For Edits',
+      shortLabel: 'For Edits',
+      icon: FolderOutput,
+      parent: 'workflow',
     },
     {
       id: 'camera',

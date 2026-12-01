@@ -120,94 +120,9 @@ function writeNotesFile(app, root, folder, record, notes) {
   }
 }
 
-const noLongerSelected = "_NO_LONGER_SELECTED";
-
-function copyWithin(root, from, to) {
-  const partial = to + ".studioflow-partial";
-  if (storage.statEntry(root, partial)) root.remove(partial);
-  const input = root.open(from);
-  try {
-    const size = input.stat().size();
-    // O_WRONLY | O_CREATE | O_EXCL: never overwrite.
-    const output = root.openFile(partial, 0x1 | 0x40 | 0x80, 0o640);
-    try {
-      const chunk = 1024 * 1024;
-      for (let offset = 0; offset < size; offset += chunk) {
-        const buffer = new Uint8Array(Math.min(chunk, size - offset));
-        input.readAt(buffer, offset);
-        output.writeAt(buffer, offset);
-      }
-      output.sync();
-    } finally { output.close(); }
-    if (root.stat(partial).size() !== size) throw new Error("The copied photo is incomplete.");
-  } finally { input.close(); }
-  root.rename(partial, to);
-}
-
-// Moves a file aside without overwriting: name, name_2, name_3…
-function moveAside(root, from, dir, name) {
-  root.mkdirAll(dir, 0o750);
-  const extension = $filepath.ext(name);
-  const stem = name.slice(0, -extension.length || undefined);
-  let target = dir + "/" + name;
-  for (let suffix = 2; storage.statEntry(root, target); suffix++) target = dir + "/" + stem + "_" + suffix + extension;
-  root.rename(from, target);
-}
-
-// <client folder>/EDITING_<job>_<NAME>/: a working copy of the chosen photos (and EDITOR_NOTES.txt)
-// for the editor, so the client's selected originals stay untouched. Real copies, not hard links:
-// editing a linked file in place would change the original too. A copy already there is never
-// replaced (the editor may have worked on it); a photo the client no longer picks is moved into
-// _NO_LONGER_SELECTED/, never deleted. Best effort, after the selection is saved.
-function syncEditing(app, id) {
-  let root;
-  try {
-    const record = app.findRecordById("registrations", id);
-    const folder = record.getString("photo_folder");
-    const selection = workflow.json(record, "photo_selection");
-    if (!folder || !Array.isArray(selection)) return;
-    root = storage.openStudent(folder);
-    if (!root) return;
-    const wanted = "EDITING_" + folder.split("/").pop().toUpperCase();
-    const listing = root.open(".");
-    let names;
-    try { names = listing.readDir(-1).map((entry) => entry.name()); } finally { listing.close(); }
-    const editing = names.find((name) => name.toLowerCase() === wanted.toLowerCase()) || wanted;
-    root.mkdirAll(editing, 0o750);
-    const chosen = new Set();
-    for (const [path] of selection) {
-      const name = String(path).split("/").pop();
-      chosen.add(name.toLowerCase());
-      const target = editing + "/" + name;
-      if (storage.statEntry(root, target)) continue;
-      const setAside = editing + "/" + noLongerSelected + "/" + name;
-      // Picked again: bring back the copy set aside earlier, with whatever the editor did to it.
-      if (storage.statEntry(root, setAside)?.mode().isRegular()) root.rename(setAside, target);
-      else if (storage.statEntry(root, path)?.mode().isRegular()) copyWithin(root, path, target);
-    }
-    const dir = root.open(editing);
-    let entries;
-    try { entries = dir.readDir(-1); } finally { dir.close(); }
-    for (const entry of entries) {
-      const name = entry.name();
-      if (!entry.type().isRegular() || !storage.formats[$filepath.ext(name).toLowerCase()] || chosen.has(name.toLowerCase())) continue;
-      moveAside(root, editing + "/" + name, editing + "/" + noLongerSelected, name);
-    }
-    const aside = editing + "/" + noLongerSelected;
-    if (storage.statEntry(root, aside)?.isDir()) {
-      const handle = root.open(aside);
-      let left;
-      try { left = handle.readDir(-1).length; } finally { handle.close(); }
-      if (!left) root.remove(aside);
-    }
-    const notes = storage.photoDirectories(root, folder).selected + "/" + notesFile;
-    const notesCopy = editing + "/" + notesFile;
-    if (storage.statEntry(root, notesCopy)) root.remove(notesCopy);
-    if (storage.statEntry(root, notes)) copyWithin(root, notes, notesCopy);
-  } catch (error) {
-    app.logger().warn("Editing folder could not be updated", "registration", id, "error", String(error));
-  } finally { if (root) root.close(); }
-}
+// The chosen photos reach the editor through SEND TO EDITS (studio_edits.js: one central FOR EDITS
+// folder), no longer through an automatic copy inside each client folder. EDITING_* folders made
+// before stay where they are (inventory and photoDirectories still skip them).
 
 function describe(record, photos) {
   const selected = photos?.filter((photo) => photo.group === "selected");
@@ -289,11 +204,9 @@ function applyMove(root, move) {
 function recover(app, id) {
   const record = app.findRecordById("registrations", id);
   if (!workflow.json(record, "photo_pending")) return;
-  let saved = false;
   workflow.withRegistration(app, id, (tx, current) => {
     const pending = workflow.json(current, "photo_pending");
     if (!pending) return;
-    saved = !!pending.request;
     // Use the already-bound directory so an administrative status change cannot strand the journal.
     let root;
     try {
@@ -332,8 +245,6 @@ function recover(app, id) {
       throw new ApiError(503, "Photo transfer paused. Restore access to the original files and reopen the gallery to resume.");
     } finally { if (root) root.close(); }
   });
-  // Outside the transaction: copying the photos may take a few seconds.
-  if (saved) syncEditing(app, id);
 }
 
 function queueMoves(app, id, auth, input) {

@@ -4,6 +4,20 @@ import { genderOptions, registrationNameLimit, validationProps, type Registratio
 import { RegistrationFieldError } from './RegistrationFieldError';
 import { SearchableSelect } from '../../../components/common/SearchableSelect';
 
+/**
+ * Names are saved in CAPITALS (the server does it too): they turn to capitals as they are typed,
+ * keeping the caret where it was, so the review and every print show them the same way.
+ */
+function upperCase(event: React.ChangeEvent<HTMLInputElement>, onChange: (value: string) => void) {
+  const input = event.target;
+  const { selectionStart, selectionEnd } = input;
+  onChange(input.value.toUpperCase());
+  requestAnimationFrame(() => {
+    if (document.activeElement !== input) return;
+    try { input.setSelectionRange(selectionStart, selectionEnd); } catch { /* not a text field any more */ }
+  });
+}
+
 const invalidBorder = 'aria-invalid:border-red-600 aria-invalid:focus:border-red-600';
 
 interface ClientInfoSectionProps {
@@ -95,7 +109,7 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
             required
             placeholder="DELA CRUZ"
             value={familyName}
-            onChange={(e) => onFamilyNameChange(e.target.value)}
+            onChange={(e) => upperCase(e, onFamilyNameChange)}
             className={`w-full min-h-[48px] text-sm px-3.5 py-2.5 border border-neutral-400 focus:border-line bg-canvas focus:bg-panel uppercase font-bold transition ${invalidBorder}`}
           />
           <RegistrationFieldError field="family_name" errors={errors} />
@@ -111,7 +125,7 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
             required
             placeholder="JUAN"
             value={givenName}
-            onChange={(e) => onGivenNameChange(e.target.value)}
+            onChange={(e) => upperCase(e, onGivenNameChange)}
             className={`w-full min-h-[48px] text-sm px-3.5 py-2.5 border border-neutral-400 focus:border-line bg-canvas focus:bg-panel uppercase font-bold transition ${invalidBorder}`}
           />
           <RegistrationFieldError field="given_name" errors={errors} />
@@ -126,7 +140,7 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
             type="text"
             placeholder="SANTOS"
             value={middleName}
-            onChange={(e) => onMiddleNameChange(e.target.value)}
+            onChange={(e) => upperCase(e, onMiddleNameChange)}
             className={`w-full min-h-[48px] text-sm px-3.5 py-2.5 border border-neutral-400 focus:border-line bg-canvas focus:bg-panel uppercase font-bold transition ${invalidBorder}`}
           />
           <RegistrationFieldError field="middle_name" errors={errors} />

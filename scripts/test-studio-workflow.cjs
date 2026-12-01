@@ -353,6 +353,8 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   const shoot = (student, status, expected = 200) => registrations(student, photographer, { status }, expected);
 
   const legacy = (await registrations({ id: legacyId })).payload;
+  // Client names are saved in CAPITALS: the names already saved were turned into capitals (migration 1793806900).
+  assert.deepEqual([legacy.family_name, legacy.given_name], ['DELA CRUZ', 'JUAN CARLOS']);
   assert.match(legacy.makeup_service, /makeup/i);
   assert.equal(legacy.balance, 500);
   // The receipt upgrade backfills balances on existing payments and keeps their receipt numbers.
@@ -400,7 +402,11 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.deepEqual(codeRace.map((r) => r.status).sort(), [200, 400]);
   for (const id of ['legacypkg00002', 'legacypkg00003']) await send(records('packages', id), { token: admin, method: 'DELETE', status: 204 });
   await send(records('packages', codeRace.find((r) => r.status === 200).payload.id), { token: admin, method: 'DELETE', status: 204 });
-  await registrations(legacy, admin, { family_name: 'Corrected Name' });
+  // An admin edit is saved in capitals too.
+  assert.equal((await registrations(legacy, admin, { family_name: 'Corrected Name' })).payload.family_name, 'CORRECTED NAME');
+  // So is a new registration, letters such as ñ included.
+  const capitals = await register(standard, [], 200, { family_name: '  dela  Peña ', given_name: 'Niño josé', middle_name: 'd' });
+  assert.deepEqual([capitals.family_name, capitals.given_name, capitals.middle_name], ['DELA  PEÑA', 'NIÑO JOSÉ', 'D']);
   assert.equal((await send(`${api}/photo-folder/${legacyId}`, { method: 'POST', token: photographer })).payload.path, legacyPath);
   await registrations(legacy, cashier, { status: 'released', framing_status: 'released' }, 400);
 
@@ -704,11 +710,25 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     [['second.png', 'Remove the blemish\nbrighten']]);
   const notesText = await readFile(join(path, basename(path), 'EDITOR_NOTES.txt'), 'utf8');
   assert.match(notesText, /second\.png\r\n {4}Remove the blemish\r\n {4}brighten/);
-  // The editor's working copy: EDITING_<job>_<NAME>/ holds real copies of the picks and the notes.
-  const editingDir = join(path, 'EDITING_' + basename(path).toUpperCase());
+  // SEND TO EDITS: the chooser (or an admin) copies the picks and the notes into the central FOR EDITS
+  // folder for the editor. Nothing is copied before that.
+  const forEdits = async () => (await send(api + '/for-edits', { token: chooser.token })).payload.items.find((item) => item.id === galleryStudent.id);
+  const sendToEdits = (token = chooser.token, status = 200) => send(`${api}/for-edits/${galleryStudent.id}/send`, { token, method: 'POST', status }).then((r) => r.payload);
+  assert.ok(!(await readdir(path)).some((name) => name.startsWith('EDITING_')), 'No automatic copy in the client folder any more.');
+  assert.deepEqual([(await forEdits()).state, (await forEdits()).selectedCount], ['ready', 3]);
+  await send(api + '/for-edits', { token: cashier, status: 403 });
+  await sendToEdits(cashier, 403);
+  const editingDir = join(photos, 'FOR EDITS', basename(path).toUpperCase());
+  const sentEdits = await sendToEdits();
+  assert.deepEqual([sentEdits.copied, sentEdits.kept, sentEdits.count], [3, 0, 3]);
   assert.deepEqual((await readdir(editingDir)).sort(), ['EDITOR_NOTES.txt', 'first.png', 'second.png', 'third.png']);
   assert.deepEqual(await readFile(join(editingDir, 'third.png')), await readFile(join(path, basename(path), 'third.png')));
   assert.equal((await stat(join(editingDir, 'third.png'))).nlink, 1, 'A copy, not a hard link to the original.');
+  assert.equal((await forEdits()).state, 'sent');
+  // Sending again copies nothing new and never replaces what is there (the editor may have worked on it).
+  await writeFile(join(editingDir, 'first.png'), Buffer.from('edited by the editor'));
+  assert.deepEqual([(await sendToEdits()).copied, (await sendToEdits()).kept], [0, 3]);
+  assert.equal(String(await readFile(join(editingDir, 'first.png'))), 'edited by the editor');
   await override(false);
   const limited = await open();
   assert.deepEqual([limited.limit, limited.limitOverride], [2, false]);
@@ -716,9 +736,14 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   // Back to the earlier selection (third.png only, no notes): the notes file is removed.
   await choose(limited, limited.photos.filter((photo) => photo.name === 'third.png'));
   assert.deepEqual(await readdir(join(path, basename(path))), ['third.png']);
-  // Photos no longer picked leave the editing folder for _NO_LONGER_SELECTED/, never deleted.
+  // Chosen again since it was sent: the list says so. Sending again moves the photos no longer picked
+  // to _NO_LONGER_SELECTED/ (never deleted) and drops the notes file (no notes now).
+  assert.equal((await forEdits()).state, 'changed');
+  await sendToEdits(admin);
   assert.deepEqual((await readdir(editingDir)).sort(), ['_NO_LONGER_SELECTED', 'third.png']);
   assert.deepEqual((await readdir(join(editingDir, '_NO_LONGER_SELECTED'))).sort(), ['first.png', 'second.png']);
+  assert.equal(String(await readFile(join(editingDir, '_NO_LONGER_SELECTED', 'first.png'))), 'edited by the editor', 'Set aside, not lost.');
+  assert.equal((await forEdits()).state, 'sent');
 
   // Fixture for a process interrupted after the exclusive hard-link but before
   // source removal. Include a second move blocked by an unrelated destination.
@@ -2672,7 +2697,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     const eligible = async () => (await send(api + '/deletable-registrations', { token: cashier })).payload;
     const remove = (job, status, token = cashier, reason = 'Duplicate Registration') =>
       send(`${api}/registrations/${job.id}/delete`, { method: 'POST', token, body: { reason }, status });
-    const filters = new URLSearchParams({ filter: "family_name = 'Deletion Test'" });
+    const filters = new URLSearchParams({ filter: "family_name = 'DELETION TEST'" });
     const list = async (token) => (await send(records('registrations') + '?' + filters, { token })).payload;
     const name = { family_name: 'Deletion Test' };
     const wrong = await register(prepared, [], 200, name);
@@ -2718,7 +2743,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     const entry = items.find((item) => item.id === wrong.id);
     assert.equal(items.filter((item) => item.id === wrong.id).length, 1);
     assert.deepEqual([entry.name, entry.reason, entry.previousStatus], [
-      'Juan Carlos D Deletion Test', 'Duplicate Registration', 'pending_payment',
+      'JUAN CARLOS D DELETION TEST', 'Duplicate Registration', 'pending_payment',
     ]);
     const winnerToken = duplicate[0].status === 204 ? cashier : admin;
     const winner = (await send('/api/collections/users/auth-refresh', { token: winnerToken, method: 'POST' })).payload.record;
@@ -2731,7 +2756,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
       assert.ok(archived.signature);
     } finally { archiveDb.close(); }
     const { rows } = (await send(api + '/student-excel', { token: admin })).payload;
-    assert.deepEqual(rows.filter((row) => row.name.startsWith('Deletion Test,')).map((row) => row.packageId), [standard.id]);
+    assert.deepEqual(rows.filter((row) => row.name.startsWith('DELETION TEST,')).map((row) => row.packageId), [standard.id]);
     assert.ok(!(await eligible()).includes(wrong.id));
     await pay(correct, original.balance);
     const paid = (await registrations(correct)).payload;
@@ -3012,7 +3037,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.equal(entry.role, 'cashier');
     assert.ok(entry.actor_id && entry.actor_name && entry.created);
     assert.deepEqual(entry.changes.find(({ field }) => field === 'family_name'),
-      { field: 'family_name', before: client.family_name, after: 'Corrected' });
+      { field: 'family_name', before: client.family_name, after: 'CORRECTED' });
     assert.deepEqual(entry.changes.find(({ field }) => field === 'total_amount'),
       { field: 'total_amount', before: client.total_amount, after: saved.total_amount });
     assert.equal(entry.changes.find(({ field }) => field === 'add_ons').after.find(({ id }) => id === extra.id).amount, 500);
@@ -3029,7 +3054,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.ok(fullyPaid.job_order_no);
     await edit(saved, { family_name: 'Stale form after payment' }, 409);
     await edit(fullyPaid, { given_name: 'Still restricted' }, 409);
-    assert.equal((await load(client)).family_name, 'Corrected');
+    assert.equal((await load(client)).family_name, 'CORRECTED');
     assert.equal((await registrations(fullyPaid, admin, { notes: 'Admin correction' })).payload.notes, 'Admin correction');
 
     const partial = await load(await register(standard));

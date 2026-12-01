@@ -15,6 +15,7 @@ import { MakeupPage } from '../workflow/MakeupPage';
 import { ChooserPage } from '../workflow/ChooserPage';
 import { stationButton } from '../workflow/StationLayout';
 import { CameraSettings } from '../camera/CameraSettings';
+import { ForEditsPanel } from '../edits/ForEditsPanel';
 import { AdminClientTypesTab } from './components/AdminClientTypesTab';
 import { MuaTeamSettings } from './components/MuaTeamSettings';
 const AdminQrCodesTab = lazy(() => import('./qrCodes/AdminQrCodesTab').then((module) => ({ default: module.AdminQrCodesTab })));
@@ -194,6 +195,7 @@ export const AdminPage: React.FC = () => {
           )}
 
           {admin.activeTab === 'camera' && <CameraSettings />}
+          {admin.activeTab === 'edits' && <ForEditsPanel />}
           {admin.activeTab === 'clients' && <AdminClientTypesTab />}
           {admin.activeTab === 'qr-codes' && (
             <Suspense fallback={<p role="status" className="text-sm text-ink">Loading QR Code Generator…</p>}>
