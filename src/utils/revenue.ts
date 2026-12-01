@@ -32,16 +32,21 @@ export function revenueTerms(reg?: Registration): RevenueSplit {
 }
 
 /**
- * A single known category can be recognized as cash comes in. Mixed partial balances,
- * unclassified legacy charges and excess cash stay unallocated until supported by the
- * ledger and sale terms. Settlement can release earlier cash into its final categories.
+ * How the cash received so far splits into Studio and MUA. **MUA first:** a client's payments cover
+ * the order's MUA services before its Studio charges (the studio pays the artists their full price),
+ * so the MUA part counts as paid as soon as the cash covers it. What is left is Studio money. On an
+ * order with charges that have no revenue type (older catalog records), that rest stays
+ * unallocated, since it can't be told apart; cash above the total (overpaid) is unallocated too.
  */
 export function allocateRevenue(net: number, terms: RevenueSplit): RevenueSplit {
   const total = terms.studio + terms.mua + terms.unallocated;
   if (net >= total) return { ...terms, unallocated: net - terms.studio - terms.mua };
-  if (net > 0 && terms.studio === total) return { ...emptyRevenue(), studio: net };
-  if (net > 0 && terms.mua === total) return { ...emptyRevenue(), mua: net };
-  return { ...emptyRevenue(), unallocated: net };
+  if (net <= 0) return { ...emptyRevenue(), unallocated: net };
+  const mua = Math.min(net, terms.mua);
+  const rest = net - mua;
+  return terms.unallocated
+    ? { studio: 0, mua, unallocated: rest }
+    : { studio: rest, mua, unallocated: 0 };
 }
 
 /** Event movements in centavos, including reclassification of earlier cash on settlement. */

@@ -848,8 +848,8 @@ const sumGroups = (groups: AuditGroup[]): AuditGroup => groups.reduce((sum, grou
   muaCount: 0, muaBilled: 0, muaDiscount: 0, muaCollected: 0, muaBalance: 0 });
 
 /**
- * A school / package row's figures: Studio revenue counted, cash held until a mixed order is fully
- * paid (or that has no revenue type), and Studio charges no cash has been counted toward yet.
+ * A school / package row's figures: Studio revenue counted, cash held (charges with no
+ * revenue type), and Studio charges no cash has been counted toward yet.
  */
 const GroupFigures: React.FC<{ group: AuditGroup; total?: boolean; fallback?: string }> = ({ group, total, fallback }) => (
   <div className="text-right">
@@ -877,7 +877,7 @@ const GroupFootnote: React.FC<{ groups: AuditGroup[] }> = ({ groups }) => {
   if (!held && !toSettle && !discount) return null;
   return (
     <p className="mt-3 pt-2 border-t border-line text-[10px] text-neutral-500 font-sans leading-relaxed">
-      {held && <><b className="text-amber-700">Held, not yet split:</b> payments on orders that mix Studio and MUA charges, counted into each once the order is fully paid (or charges with no revenue type). </>}
+      {held && <><b className="text-amber-700">Held, not yet split:</b> payments on orders with charges that have no revenue type (each payment otherwise goes to the MUA charges first, then Studio). </>}
       {toSettle && <><b className="text-neutral-600">Studio still to settle:</b> Studio charges no payment has been counted toward yet. </>}
       {discount && <><b className="text-neutral-600">Discount given:</b> Studio discount credits; not revenue, so the amounts above are cash and add up to the Studio revenue card.</>}
     </p>

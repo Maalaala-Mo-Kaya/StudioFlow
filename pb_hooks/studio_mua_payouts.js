@@ -47,11 +47,18 @@ function makeLookups(app) {
       ? "Walk-in" + (find("session_types", job.getString("session_type")) ? " · " + find("session_types", job.getString("session_type")).getString("name") : "")
       : find("organizations", job.getString("organization"))?.getString("code") || find("organizations", job.getString("organization"))?.getString("name") || "";
     const balance = cents(job.getFloat("balance"));
+    // MUA first: the client's payments cover the order's MUA charges before its Studio charges, so the
+    // MUA part is paid once the cash received (net of refunds) reaches it. An order with charges that
+    // have no revenue type can't be split, so it needs the whole order paid, as before.
+    const terms = workflow.json(job, "revenue_terms");
+    const knownMua = terms && !(terms.unallocated > 0) && Number.isFinite(terms.mua) ? terms.mua : null;
+    const settled = balance === 0 && job.getString("payment_status") === "fully_paid";
+    const muaCovered = knownMua !== null && cents(job.getFloat("paid_amount")) >= knownMua;
     return {
       jobId: job.id, jobOrder: job.getString("job_order_no"),
       client: [job.getString("family_name") + ",", job.getString("given_name")].filter(Boolean).join(" "),
       group, status: job.getString("status"),
-      paidInFull: job.getString("status") !== "cancelled" && balance === 0 && job.getString("payment_status") === "fully_paid",
+      paidInFull: job.getString("status") !== "cancelled" && (settled || muaCovered),
       balance: balance / 100,
     };
   };

@@ -8,6 +8,7 @@ import { downloadBlob } from '../../../utils/downloadBlob';
 import { stationButton, stationCard } from '../../workflow/StationLayout';
 import { STATUS_LABEL, differenceLabel, peso, statusClass, totalOf, type DayCloseReport, type DayCloseRow } from '../../cashier/dayClose';
 import { DayCloseDetails } from '../../cashier/components/DayCloseDetails';
+import { excelBytes } from '../../../utils/excelBytes';
 
 const manilaDay = (offsetDays = 0) => new Date(Date.now() + 8 * 3600000 + offsetDays * 86400000).toISOString().slice(0, 10);
 
@@ -33,7 +34,7 @@ export const DayClosePanel: React.FC = () => {
     setExporting(true);
     try {
       const { buildDayCloseWorkbook } = await import('../../cashier/dayCloseWorkbook');
-      const bytes = await (await buildDayCloseWorkbook(report)).xlsx.writeBuffer();
+      const bytes = await excelBytes(await buildDayCloseWorkbook(report));
       downloadBlob(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
         `StudioFlow-DayClose_${report.from}_to_${report.to}.xlsx`);
     } finally {

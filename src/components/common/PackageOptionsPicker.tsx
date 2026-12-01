@@ -42,7 +42,7 @@ export const PackageOptionsPicker: React.FC<PackageOptionsPickerProps> = ({ grou
         const swapped = group.replaces ? choices.filter((c) => !c.keep && chosen.includes(c.id)) : [];
         const keeps = chosen.some((id) => choices.find((c) => c.id === id)?.keep);
         return (
-          <fieldset key={group.id} disabled={disabled}>
+          <fieldset key={group.id} disabled={disabled} data-option-group={group.id} className="scroll-mt-4">
             <legend className="w-full flex items-center justify-between gap-2 mb-2 text-[11px] font-black uppercase tracking-wider text-ink">
               <span className="flex items-center gap-1.5">{group.freebie && <Gift className="w-3.5 h-3.5 text-gold" />}{group.name}</span>
               <span className={`font-mono text-[10px] ${chosen.length === need ? 'text-emerald-700' : 'text-gold-soft'}`}>

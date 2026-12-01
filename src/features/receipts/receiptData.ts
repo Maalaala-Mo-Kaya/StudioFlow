@@ -276,9 +276,9 @@ export function receiptRevenueLine(data: ReceiptData, payment?: PaymentRecord, c
   const format = (value: number) => (currency ? '' : 'PHP ') + peso(value / 100, currency);
   return [
     `Studio ${format(split.studio)}`, `MUA ${format(split.mua)}`,
-    // Downpayments on orders mixing Studio and MUA charges are split once the order is fully paid:
-    // held then, and the settling payment splits that earlier cash into Studio and MUA.
-    ...(split.unallocated > 0 ? [`Held until fully paid ${format(split.unallocated)}`]
+    // Each payment goes to the MUA charges first, then Studio. Only charges with no revenue type are
+    // held (split once the order is fully paid, when the settling payment releases that earlier cash).
+    ...(split.unallocated > 0 ? [`Held (no revenue type) ${format(split.unallocated)}`]
       : split.unallocated < 0 ? [`Earlier held cash split ${format(-split.unallocated)}`] : []),
   ].join(' · ');
 }

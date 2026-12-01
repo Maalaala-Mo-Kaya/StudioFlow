@@ -2,6 +2,7 @@ import type { Workbook } from 'exceljs';
 import { downloadBlob } from '../../utils/downloadBlob.ts';
 import { muaEarningsTable, muaReportTable, type MuaPerformanceReport } from './muaPerformance.ts';
 import type { MuaPayoutReport } from './muaPayouts.ts';
+import { excelBytes } from '../../utils/excelBytes';
 
 export interface MuaExportReport {
   performance: MuaPerformanceReport;
@@ -112,7 +113,7 @@ export async function downloadMuaExport(from: string, to: string) {
     throw new Error('MUA reports are unavailable. Check that the StudioFlow server is up to date.');
   }
   const workbook = await buildMuaExportWorkbook(data);
-  const bytes = await workbook.xlsx.writeBuffer();
+  const bytes = await excelBytes(workbook);
   downloadBlob(new Blob([new Uint8Array(bytes)], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   }), `StudioFlow-MUA_${from}_to_${to}.xlsx`);

@@ -6,6 +6,7 @@ import { downloadBlob } from '../../utils/downloadBlob';
 import { getRegistrationAddOns } from '../../utils/registrationAddOns';
 import { discountRate, revenueTerms } from '../../utils/revenue';
 import type { AuditData, AuditGroup } from './auditData';
+import { excelBytes } from '../../utils/excelBytes';
 
 /**
  * Printable audit report (Excel): Summary, Job Orders, Payments, Refunds and Discounts sheets.
@@ -288,7 +289,7 @@ export function buildAuditWorkbook(audit: AuditData, period: AuditPeriod, now = 
   muaSheet.getCell(`K${muaTotalRow}`).value = muaSum('K', muaAdd((order) => (order.cancelled ? 0
     : Math.max(0, Math.round((revenueTerms(order.registration).mua / 100 - order.revenue.mua) * 100) / 100))));
   totalRowStyle(muaSheet, muaTotalRow);
-  muaSheet.getCell(`A${muaTotalRow + 2}`).value = 'MUA collected counts every payment and refund ever made on these job orders. Cash on an order with Studio and MUA charges is split only once the order is fully paid; until then it is held (see the Revenue sheet).';
+  muaSheet.getCell(`A${muaTotalRow + 2}`).value = 'MUA collected counts every payment and refund ever made on these job orders. Each payment goes to the MUA charges of its order first, then to the Studio charges (see the Revenue sheet).';
   muaSheet.getCell(`A${muaTotalRow + 2}`).font = { italic: true };
   setupPrint(muaSheet, 'MUA Services', 4);
 
@@ -425,7 +426,7 @@ export function buildAuditWorkbook(audit: AuditData, period: AuditPeriod, now = 
     // Separate small table: Name | Orders | Billed | Discount | Revenue (cash) | Still to settle | Held, columns A-G.
     // Studio billed − Discount − Studio revenue − Still to settle = 0 on every row; the revenue total equals Studio revenue above.
     summary.getRow(rowNumber).values = ['Name', 'Orders', 'Studio billed', 'Discount', 'Studio revenue (cash)', 'Studio still to settle', 'Held, not yet split'];
-    summary.getCell(`G${rowNumber}`).note = 'Cash received but not yet counted as Studio or MUA: downpayments on orders that mix Studio and MUA charges (split when fully paid), or charges with no revenue type. The total equals Unallocated cash above.';
+    summary.getCell(`G${rowNumber}`).note = 'Cash received but not yet counted as Studio or MUA: payments on orders with charges that have no revenue type, or paid above the total. The total equals Unallocated cash above.';
     headerRowStyle(summary, rowNumber);
     const first = rowNumber + 1;
     for (const group of groups.filter((item) => item.count || item.billed || item.collected || item.discount || item.balance || item.held)) {
@@ -493,7 +494,7 @@ export function buildAuditWorkbook(audit: AuditData, period: AuditPeriod, now = 
 
 export async function downloadAuditWorkbook(audit: AuditData, period: AuditPeriod) {
   const now = new Date();
-  const bytes = await buildAuditWorkbook(audit, period, now).xlsx.writeBuffer();
+  const bytes = await excelBytes(buildAuditWorkbook(audit, period, now));
   const name = period.since ? period.label.replace(/\s+/g, '') : 'AllTime';
   downloadBlob(
     new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),

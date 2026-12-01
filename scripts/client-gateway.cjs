@@ -14,6 +14,7 @@
  *
  *   node scripts/client-gateway.cjs [--http=0.0.0.0:8090] [--upstream=http://127.0.0.1:8091]
  *                                   [--publicDir=pb_public_kiosk]
+ *   studioflow-gateway.exe [same options]   (this file built into one exe: no Node.js needed)
  * or the env vars STUDIOFLOW_CLIENT_HTTP, STUDIOFLOW_STAFF_URL, STUDIOFLOW_KIOSK_DIR.
  */
 'use strict';
@@ -22,7 +23,14 @@ const http = require('node:http');
 const { createReadStream, promises: fs } = require('node:fs');
 const path = require('node:path');
 
-const ROOT = path.resolve(__dirname, '..');
+/**
+ * The StudioFlow folder. As studioflow-gateway.exe (a single executable: `npm run build:gateway`,
+ * so the server PC needs no Node.js) it is the folder the exe sits in; as a script, the repo root.
+ */
+function inExe() {
+  try { return require('node:sea').isSea(); } catch { return false; }
+}
+const ROOT = inExe() ? path.dirname(process.execPath) : path.resolve(__dirname, '..');
 
 function option(name, envName, fallback) {
   const flag = process.argv.find((arg) => arg.startsWith(`--${name}=`));
@@ -222,7 +230,7 @@ function start() {
     process.exit(1);
   });
   server.listen(port, host, () => {
-    console.log(`[gateway] Client port listening on http://${host}:${port}`);
+    console.log(`[gateway] Client port listening on http://${host}:${server.address().port}`);
     console.log(`[gateway] Forwarding kiosk calls to ${UPSTREAM.origin} (staff port)`);
     console.log(`[gateway] Serving the kiosk build from ${PUBLIC_DIR}`);
   });

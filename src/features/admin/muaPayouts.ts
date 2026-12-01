@@ -23,7 +23,7 @@ export interface MuaPayoutLine {
   /** School code, or "Walk-in · session". */
   group: string;
   status: string;
-  /** The client's order is fully paid. */
+  /** The client's payments cover the order's MUA part (MUA is paid first), or the whole order is paid. */
   paidInFull: boolean;
   balance: number;
 }
@@ -79,7 +79,7 @@ export interface MuaArtistTotals {
   unpaid: number;
   /** Unpaid with a verified amount: what "Mark as paid" would record. */
   payable: number;
-  /** Earned on orders the client has fully paid. */
+  /** Earned on orders whose MUA part the client has paid. */
   clientPaid: number;
   review: number;
   lines: MuaPayoutLine[];

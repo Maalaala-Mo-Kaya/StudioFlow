@@ -60,11 +60,40 @@ flowchart LR
 
 ## Quick Start
 
-### Prerequisites
+### Required software (running the built system)
 
-- **Operating System**: Windows 10 or 11
-- **Runtime**: [Node.js](https://nodejs.org/) 22.13+ on the Node 22 release line, or Node 24+ (for building and development)
-- **Database Engine**: `pocketbase.exe` (included in the repository root)
+Nothing needs to be installed on the studio's server PC: `pocketbase.exe` (data, staff port 8091) and `studioflow-gateway.exe` (client port 8090) are self-contained programs. Each device only needs what is listed for it.
+
+**Server PC** (runs `run.bat`)
+
+| Requirement | Notes |
+| :--- | :--- |
+| Windows 10 or 11, **64-bit** | Both programs are x86-64 Windows executables. Wired LAN or a fixed IP is best, so the station links don't change. |
+| An **NTFS** drive for the photos | Photo selection moves photos with hard links. Default `C:\StudioFlow_Photos`; another path with `STUDIOFLOW_PHOTOS_ROOT`. |
+| Windows Firewall allowing TCP **8090** and **8091** on the private network | Windows asks the first time each program runs: allow it on private networks. `scripts\setup_port_firewall.ps1` can also keep 8091 off the guest Wi-Fi. |
+| The StudioFlow folder, built | Copied from the build PC; see [Setting up the studio's server PC](#setting-up-the-studios-server-pc-no-nodejs). |
+
+**Staff stations** (cashier, admin, MUA, Chooser, Photo Floor): a current **Google Chrome** or **Microsoft Edge** (version 111 or newer). Other modern browsers work for most screens, but the Photo Floor's **Auto-send from folder** needs Chrome or Edge (it reads the camera folder from the browser). Cashier stations also need a printer that takes **letter-size paper** for job orders and receipts.
+
+**Kiosk / client devices** (guest Wi-Fi, port 8090): any recent browser: Chrome or Edge 111+, Safari / iOS 16.4+, Firefox 128+. Nothing to install; phones work.
+
+**Photographer laptop** (tethered camera)
+
+| Requirement | Notes |
+| :--- | :--- |
+| Canon **EOS Utility** | Saves each shot from the camera to a folder on the laptop. |
+| Chrome or Edge, *or* the **Photo Sender** | Sends the shots to the server. Auto-send runs in the Photo Floor page (no install). The Photo Sender (`scripts\photo-sender`, downloaded from Camera Settings) runs on Windows PowerShell 5.1, which every Windows 10 / 11 has. |
+
+**Optional**
+
+- **Microsoft Excel** (2010 or newer) or LibreOffice Calc, to open the Excel exports. Word or LibreOffice Writer opens the Word price list.
+- **Owner Online** (the owner's website): the server PC also needs [Node.js](https://nodejs.org/) 22.13+ with the project's dependencies installed (`npm ci`), plus internet access. See `scripts/owner-sync/README.md`.
+
+### Build PC (building and development only)
+
+- Windows 10 or 11 with [Node.js](https://nodejs.org/) 22.13+ on the Node 22 release line, or Node 24+, and `npm ci` run once in the project folder.
+- **Node.js 25.5 or newer** to build `studioflow-gateway.exe` (`npm run build:gateway`, also run by `npm run build`). With older Node that step is skipped with a warning, and the server PC would then need Node.js to run the client port.
+- Node.js is also needed for `run.bat --build`, the test scripts and the `.cjs` / `.mjs` maintenance scripts.
 
 ### 1-Click Launch (Recommended for Studio Staff)
 
@@ -80,7 +109,78 @@ The script automatically:
 2. Starts PocketBase on the **staff port** `0.0.0.0:8091` and the client gateway on the **client port** `0.0.0.0:8090` (see [Ports](#ports-client-8090-and-staff-8091)).
 3. Displays the exact URLs for the kiosk and the staff stations on your screen.
 
-> **Tip**: Run `run.bat --build` to compile the web app (staff build into `pb_public`, kiosk build into `pb_public_kiosk`) and start both ports. Node.js must be installed on the server PC: the client gateway runs on it.
+> **Tip**: Run `run.bat --build` on the build PC to compile the web app (staff build into `pb_public`, kiosk build into `pb_public_kiosk`, client port into `studioflow-gateway.exe`) and start both ports.
+
+### Setting up the studio's server PC (no Node.js)
+
+The studio's server PC runs StudioFlow **without Node.js**. Everything that needs Node happens once, on a **build PC** (a developer's PC), and the server PC receives a ready-to-run folder.
+
+#### Why no Node.js is needed
+
+| Part | What runs it on the server PC |
+| :--- | :--- |
+| Data, staff stations, staff port **8091** | `pocketbase.exe` (one program, in the repository) |
+| Kiosk, client port **8090** | `studioflow-gateway.exe`: the client gateway (`scripts\client-gateway.cjs`) built into one program with Node.js inside it |
+| Web pages (staff and kiosk) | Already built into `pb_public` and `pb_public_kiosk` on the build PC |
+
+`run.bat` starts `studioflow-gateway.exe` when it is in the StudioFlow folder. Without it, `run.bat` falls back to `node scripts\client-gateway.cjs` (only if Node.js is installed). With neither, it shows an error: the kiosk can't start until the exe is copied in.
+
+#### 1. On the build PC: build everything
+
+Needs Windows, [Node.js](https://nodejs.org/) **25.5 or newer** (to make the exe), and `npm ci` run once in the project folder.
+
+```bash
+npm run build        # or: run.bat --build (builds, then starts the server)
+```
+
+This builds the staff pages (`pb_public`), the kiosk pages (`pb_public_kiosk`) and, as its last step, `studioflow-gateway.exe` (`npm run build:gateway`). Check that `studioflow-gateway.exe` (about 96 MB) is now in the project folder and that the build printed `Built studioflow-gateway.exe` or `studioflow-gateway.exe is up to date`.
+
+The exe step can quietly keep the old exe or skip:
+
+| The build says | Why | What to do |
+| :--- | :--- | :--- |
+| `studioflow-gateway.exe is up to date.` | Nothing changed: it rebuilds only when `scripts\client-gateway.cjs`, its build script or Node.js is newer than the exe. | Nothing. To rebuild anyway: `npm run build:gateway -- --force`. |
+| `Skipped: Node.js 25.5 or newer is needed` | Node.js on the build PC is too old. | Install Node.js 25.5+ and build again. Otherwise the server PC would need Node.js for the kiosk. |
+| `Skipped: studioflow-gateway.exe is in use` | The "StudioFlow Client Port 8090" window from an earlier run is still open, so Windows won't let the exe be replaced. | Close that window (or stop the server), then `npm run build:gateway`. |
+
+#### 2. Copy the ready folder to the server PC
+
+Copy these from the build PC into the StudioFlow folder on the server PC (for example `C:\StudioFlow`):
+
+| Copy | What it is |
+| :--- | :--- |
+| `pocketbase.exe` | The server |
+| `studioflow-gateway.exe` | The client port (kiosk). **Not in git**, so it has to be copied from the build PC |
+| `pb_public`, `pb_public_kiosk` | The built web pages. **Not in git** either |
+| `pb_hooks`, `pb_migrations` | Server rules and database updates |
+| `run.bat`, `ascii.bat` | The launcher |
+| `scripts\backup.bat`, `scripts\restore.bat`, `scripts\restore-database.bat` | Backups (no Node.js needed) |
+| `scripts\photo-sender\`, `scripts\setup_port_firewall.ps1`, `scripts\setup_share_permissions.ps1` | Optional camera sender and network set-up |
+
+**Never copy `pb_data`** onto a server PC that is already in use: it is the studio's live database (clients, payments). A new server PC creates its own on the first start. On an update, copy only the files above; `pb_migrations` updates the existing database when the server starts.
+
+**Easiest way to deliver it:** zip those files and attach the zip to a **GitHub Release**, which keeps large files outside the git history and gives one download per version. A USB drive or a shared folder works too.
+
+**Why the exe isn't committed to git:** it is a build output, not source. A committed copy goes stale as soon as `client-gateway.cjs` changes without a rebuild, and the studio would then run old rules on the guest Wi-Fi port. Git also keeps every version forever, so each rebuild would add about 96 MB to the repository. At about 96 MB it is also just under GitHub's 100 MB per-file limit, and a newer Node.js could push it over. `pocketbase.exe` (about 34 MB, changed only when PocketBase is upgraded) is committed.
+
+#### 3. On the server PC: start it
+
+1. Double-click `run.bat`.
+2. The first time, Windows may ask whether `pocketbase.exe` and `studioflow-gateway.exe` may use the network: allow them on **private** networks.
+3. Two windows open: the server, and a minimized "StudioFlow Client Port 8090". Keep both open. Closing the server also closes the client port.
+4. If the screen says `The client port 8090 can't start: studioflow-gateway.exe is missing`, copy the exe into the folder and start `run.bat` again.
+
+#### Updating later
+
+Build again on the build PC (step 1), stop the server on the server PC, copy the files from step 2 over the old ones (never `pb_data`), and start `run.bat`. If `scripts\client-gateway.cjs` didn't change, the old `studioflow-gateway.exe` can stay.
+
+#### What still needs Node.js
+
+Only these, and none of them is needed to run the studio day to day:
+
+- building: `npm run build` and `run.bat --build`; build on the build PC, not the server PC;
+- `scripts\reset-for-handover.bat`, `scripts\clean_orphans.bat`, `scripts\clean-database.bat`, `scripts\migrate-photo-folders.bat`, and the `.cjs` / `.mjs` scripts;
+- the optional **Owner Online** sync (`scripts\owner-sync`), which runs on the server PC and needs Node.js 22.13+ with `npm ci`.
 
 ### Developer Mode (Live Reloading)
 
@@ -108,7 +208,7 @@ StudioFlow includes pre-built batch scripts to simplify studio operations:
 | Script | How to Run | What It Does |
 | :--- | :--- | :--- |
 | **`run.bat`** | Double-click or `.\run.bat` | **1-Click Server Launch**. Detects studio LAN IP, binds server, and shows connect URLs. |
-| **`run.bat --build`** | `.\run.bat --build` | Builds the staff app (`pb_public`, `:8091`) and the kiosk (`pb_public_kiosk`, `:8090`), then starts both ports. |
+| **`run.bat --build`** | `.\run.bat --build` (build PC, needs Node.js) | Builds the staff app (`pb_public`, `:8091`), the kiosk (`pb_public_kiosk`, `:8090`) and `studioflow-gateway.exe`, then starts both ports. See [Setting up the studio's server PC](#setting-up-the-studios-server-pc-no-nodejs). |
 | **`scripts\setup_port_firewall.ps1`** | Elevated PowerShell, `-GuestSubnet <subnet>` | Optional second layer: Windows Firewall blocks the staff port `8091` from the guest Wi-Fi subnet. |
 | **`scripts\backup.bat`** | Double-click | Creates a timestamped snapshot of the database (`pb_data\`) into `backups\`. |
 | **`scripts\restore.bat`** | Double-click | Restores the database from a previous backup snapshot. |
@@ -179,7 +279,7 @@ Leave `VITE_PB_URL` / `VITE_CLIENT_URL` unset when the server serves the product
 
 | Port | Process | Reachable from | Serves |
 | :--- | :--- | :--- | :--- |
-| **8090 client** | `scripts\client-gateway.cjs` (Node, no dependencies) | everyone, guest Wi-Fi included | the kiosk-only build (`pb_public_kiosk`) and only the kiosk's calls: registration catalog, submitting the form, package photos, the catalog's realtime topic, `/q/<slug>` QR links |
+| **8090 client** | `studioflow-gateway.exe` (`scripts\client-gateway.cjs` built into one program; `node` runs the script when the exe is missing) | everyone, guest Wi-Fi included | the kiosk-only build (`pb_public_kiosk`) and only the kiosk's calls: registration catalog, submitting the form, package photos, the catalog's realtime topic, `/q/<slug>` QR links |
 | **8091 staff** | PocketBase | staff network only | every station, the `/_/` dashboard, all APIs |
 
 The gateway answers everything else with 404 (sign-in, `/_/`, staff endpoints, other collections, other realtime topics) and drops any `Authorization` / `Cookie` header, so nothing on 8090 acts as a staff member. It passes the guest's address to PocketBase in `X-Real-IP` (trusted through migration `1793805600`). QR links made in Admin point at 8090. `npm run test:gateway` checks the allowlist.
@@ -262,11 +362,12 @@ To build, deploy, and start both ports (client 8090, staff 8091), run:
 | Command | Description |
 | :--- | :--- |
 | `run.bat` | 1-Click launcher with auto-detected studio LAN IP |
-| `run.bat --build` | Builds both apps and serves the kiosk on 8090 and staff on 8091 |
+| `run.bat --build` | Builds both apps and `studioflow-gateway.exe`, then serves the kiosk on 8090 and staff on 8091 |
 | `scripts\dev.bat` | Development: PocketBase 8091, gateway 8090, Vite staff 5173 and kiosk 5174 |
 | `npm run dev` / `npm run dev:kiosk` | Vite dev server for the staff UI / kiosk UI |
 | `npm run gateway` | Client gateway on 8090 (forwards to 8091) |
-| `npm run test:gateway` | Checks what the client port forwards and refuses |
+| `npm run build:gateway` | Builds `studioflow-gateway.exe` (the client gateway as one program, so the server PC needs no Node.js; Node.js 25.5+). Rebuilds only when out of date; `-- --force` always rebuilds |
+| `npm run test:gateway` | Checks what the client port forwards and refuses, against the script and against `studioflow-gateway.exe` when it is built |
 | `scripts\build.bat` | Type-checks, builds, and publishes the frontend |
 | `npm run build` | Builds `dist\` + `dist-kiosk\` and publishes them to `pb_public\` + `pb_public_kiosk\` |
 | `npm run lint` | Runs ESLint type and code quality checks |
