@@ -3521,6 +3521,92 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     await camA.act('end', { registration: rawClient.id });
   });
 
+  await t.test('admin MUA billing fix: correct the MUA add-ons of a paid order without moving the client', async () => {
+    const fullGlam = await create('add_ons', { code: 'FIX-GLAM', name: 'Fix Full Glam', amount: 800, is_active: true, revenue_category: 'mua', requires_mua: true });
+    const light = await create('add_ons', { code: 'FIX-LIGHT', name: 'Fix Light Makeup', amount: 500, is_active: true, revenue_category: 'mua', requires_mua: true });
+    const frameAddOn = await create('add_ons', { code: 'FIX-FRAME', name: 'Fix Frame', amount: 200, is_active: true, revenue_category: 'studio' });
+    const fix = (student, addOns, reason = 'Cashier charged the wrong makeup service', token = admin, status = 200, extra = {}) =>
+      registrations(student, token, { add_ons: addOns.map((id) => ({ id })), mua_billing_fix: true, mua_billing_reason: reason, ...extra }, status)
+        .then((r) => r.payload);
+    const ids = (student) => (student.add_ons || []).map((item) => item.id).filter(Boolean).sort();
+
+    // Charged Full Glam (₱800) but the client had Light Makeup (₱500): paid in full, made up and photographed.
+    const wrong = await register(standard, [{ id: fullGlam.id }, { id: frameAddOn.id }]);
+    // (Makeup is passed here with the MUA station switched off, since the queue is assigned by the team now.)
+    const muaStation = (off) => send(api + '/devcon/mua-station', { method: 'POST', token: admin, body: { off } });
+    await muaStation(true);
+    try { await pay(wrong, 2000); } finally { await muaStation(false); }
+    await shoot(wrong, 'shooting');
+    await shoot(wrong, 'done_shooting');
+    let order = (await registrations(wrong)).payload;
+    assert.deepEqual([order.total_amount, order.paid_amount, order.makeup_state, order.status], [2000, 2000, 'completed', 'done_shooting']);
+    // A normal edit can't add makeup after the photos; the override is admin only, with a reason, MUA only.
+    await registrations(wrong, admin, { add_ons: [{ id: light.id }, { id: frameAddOn.id }] }, 409);
+    await fix(wrong, [light.id, frameAddOn.id], 'Wrong service', cashier, 403);
+    await fix(wrong, [light.id, frameAddOn.id], '', admin, 400);
+    await fix(wrong, [light.id], 'Remove the frame too', admin, 400);
+    await fix(wrong, [fullGlam.id, frameAddOn.id], 'Nothing changed', admin, 400);
+    await fix(wrong, [light.id, frameAddOn.id], 'Wrong service', admin, 400, { other_fees: 100 });
+    order = await fix(wrong, [light.id, frameAddOn.id]);
+    assert.deepEqual(ids(order), [frameAddOn.id, light.id].sort());
+    assert.deepEqual([order.total_amount, order.paid_amount, order.balance], [1700, 2000, 0]);
+    assert.deepEqual([order.status, order.makeup_state, order.framing_status || ''], ['done_shooting', 'completed', order.framing_status || ''],
+      'The client stays where they are.');
+    assert.match(order.makeup_service, /Light Makeup/);
+    const change = order.order_changes.at(-1);
+    assert.deepEqual([change.kind, change.reason, change.removed.map((item) => item.name), change.added.map((item) => item.name)],
+      ['mua_billing_fix', 'Cashier charged the wrong makeup service', ['Fix Full Glam'], ['Fix Light Makeup']]);
+    // The ₱300 overpaid is given back with a refund; the artist's completion is kept as it was.
+    const refunded = await send(api + '/refunds', { method: 'POST', token: admin, body: {
+      registrationId: wrong.id, amount: 300, method: 'cash', reason: 'MUA billing fix', clientKey: 'mua-fix-refund-1',
+    } }).then((r) => r.payload);
+    assert.match(refunded.refund_no, /^RF-/);
+    order = (await registrations(wrong)).payload;
+    assert.deepEqual([order.paid_amount, order.balance, order.payment_status], [1700, 0, 'fully_paid']);
+    // Swapped back up (the client did have Full Glam after all): the balance goes to the cashier.
+    order = await fix(wrong, [fullGlam.id, frameAddOn.id], 'Client did have Full Glam');
+    assert.deepEqual([order.total_amount, order.balance], [2000, 300]);
+    await pay(wrong, 300, 'additional');
+    order = (await registrations(wrong)).payload;
+    assert.deepEqual([order.balance, order.status], [0, 'done_shooting']);
+
+    // A released order can still have its MUA services fixed (nothing else of it).
+    await send(api + '/production-status', { method: 'POST', token: admin, body: { ids: [wrong.id], status: 'ready_for_pickup' } });
+    await registrations(wrong, cashier, { status: 'released', claimed_by: 'Client' });
+    assert.equal((await registrations(wrong)).payload.status, 'released');
+    // (Refused by the makeup check or the released check, whichever hook runs first.)
+    assert.ok([400, 409].includes((await registrations(wrong, admin, { add_ons: [{ id: light.id }, { id: frameAddOn.id }] }, 0)).status));
+    order = await fix(wrong, [light.id, frameAddOn.id], 'Found after pickup: Light Makeup was done');
+    assert.deepEqual([order.status, order.total_amount, order.paid_amount], ['released', 1700, 2000]);
+
+    // A client who had no makeup on the order: a MUA add-on charged by a fix doesn't pull them into the
+    // MUA queue; they stay in the photo queue and the photographer can still call them.
+    const plain = await register(standard);
+    await pay(plain, 1000);
+    const before = (await registrations(plain)).payload;
+    assert.ok(before.queue_number > 0);
+    order = await fix(plain, [light.id], 'Grooming was done but not charged');
+    assert.deepEqual([order.status, order.makeup_state, order.makeup_skipped, order.queue_number, order.balance],
+      ['paid', 'completed', true, before.queue_number, 500]);
+    assert.ok(!(await queue(admin)).some((row) => row.id === plain.id && row.state === 'waiting'), 'Not waiting for an artist.');
+    await shoot(plain, 'shooting');
+
+    // A client still waiting in the MUA queue: the queue shows the corrected service; removing all
+    // makeup sends them on to the photographers.
+    const waiting = await register(standard, [{ id: fullGlam.id }]);
+    await pay(waiting, 1800);
+    order = await fix(waiting, [light.id], 'Changed to light makeup');
+    assert.equal(order.makeup_state, '');
+    assert.match((await queue(admin)).find((row) => row.id === waiting.id).services.map((s) => s.name).join(' '), /Light Makeup/);
+    order = await fix(waiting, [], 'No makeup after all');
+    assert.ok(!(await queue(admin)).some((row) => row.id === waiting.id && row.state === 'waiting'));
+    assert.ok(order.queue_number > 0, 'Moved on to the photo queue.');
+    assert.equal(order.balance, 0);
+    // A cancelled order: restore first.
+    await send(`${api}/registrations/${waiting.id}/cancel`, { method: 'POST', token: admin, body: { reason: 'Test' } });
+    await fix(waiting, [light.id], 'After cancel', admin, 400);
+  });
+
   // Last: it wipes every client record.
   await t.test('DEV CON deletes only client records, after a backup and the admin password', async () => {
     const devcon = api + '/devcon';

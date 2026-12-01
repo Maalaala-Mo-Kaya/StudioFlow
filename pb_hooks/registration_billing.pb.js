@@ -117,9 +117,13 @@ onRecordUpdateRequest((e) => {
     }
   } else if (addOnsChanged && !isAdmin && !cashierEdit) throw new ForbiddenError("Only administrators can change add-ons.");
 
-  // A released order is closed, and a cancelled one owes nothing until it is restored.
+  // A released order is closed, and a cancelled one owes nothing until it is restored. An admin's MUA
+  // billing fix (studio_mua_fix.js) may still correct a released order's MUA add-ons.
   const status = original.getString("status");
-  if ((packageChanged || addOnsChanged || feesChanged) && ["released", "cancelled"].includes(status)) {
+  const muaFix = require(__hooks + "/studio_mua_fix.js").requested(e);
+  if (muaFix) {
+    require(__hooks + "/studio_mua_fix.js").checkItems(e.app, { previous: previousAddOns, next: addOns, packageChanged, feesChanged, status });
+  } else if ((packageChanged || addOnsChanged || feesChanged) && ["released", "cancelled"].includes(status)) {
     throw new BadRequestError(status === "released"
       ? "This order was already released, so its package, add-ons and fees can't change."
       : "This order is cancelled. Restore it before changing its package, add-ons or fees.");
@@ -206,6 +210,7 @@ onRecordUpdateRequest((e) => {
       ...(feesChanged ? { fees: { from: original.getFloat("other_fees"), to: fees / 100 } } : {}),
       total_before: original.getFloat("total_amount"),
       total_after: e.record.getFloat("total_amount"),
+      ...(muaFix ? { kind: "mua_billing_fix", reason: muaFix.reason } : {}),
     };
     const history = workflow.json(original, "order_changes");
     e.record.set("order_changes", [...(Array.isArray(history) ? history : []), change]);
@@ -214,7 +219,8 @@ onRecordUpdateRequest((e) => {
     // so it leaves Ready for Pickup (and its pickup notice resets) until an admin marks it ready again.
     const readyStatus = ["completed", "ready_for_pickup"].includes(status);
     const readyFraming = ["framed", "ready_for_pickup"].includes(original.getString("framing_status"));
-    if ((pkg || added.length) && (readyStatus || readyFraming)) {
+    // (A MUA billing fix adds nothing to make.)
+    if (!muaFix && (pkg || added.length) && (readyStatus || readyFraming)) {
       e.record.set("framing_status", "in_production");
       if (readyStatus) e.record.set("status", "done_shooting");
     }

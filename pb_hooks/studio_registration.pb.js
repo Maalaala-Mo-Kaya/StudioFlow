@@ -162,7 +162,15 @@ onRecordUpdateRequest((e) => {
       // A client in the middle of the shoot can still get makeup: they go back to the MUA queue.
       const inShoot = status === "shooting" && !current.getBool("shoot_completed");
       if (correction && !canCorrect) throw new ApiError(409, "The MUA requirement can only be corrected before photography starts.");
-      if (!cashierEdit && (correction || changed("package") || changed("add_ons"))) {
+      // An admin's MUA billing fix (studio_mua_fix.js): the services follow the corrected add-ons, and
+      // the client stays where they are, whatever stage the order is at.
+      const muaFix = require(__hooks + "/studio_mua_fix.js").requested(e);
+      if (muaFix && correction) throw new BadRequestError("Save the MUA requirement correction and the MUA billing fix separately.");
+      if (muaFix) {
+        require(__hooks + "/studio_pricing.js").applyAutoAddOn(tx, e.record,
+          e.record.getString("client_kind") === "walkin" ? "walkin" : "school");
+        require(__hooks + "/studio_mua_fix.js").applyServices(tx, e.record, current);
+      } else if (!cashierEdit && (correction || changed("package") || changed("add_ons"))) {
         // Route makeup from the add-ons as they will be saved (with the automatic add-on adjusted).
         if (changed("package") || changed("add_ons")) {
           require(__hooks + "/studio_pricing.js").applyAutoAddOn(tx, e.record,

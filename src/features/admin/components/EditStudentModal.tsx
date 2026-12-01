@@ -37,6 +37,9 @@ export type RegistrationEdits = Omit<Partial<Registration>, 'add_ons' | 'package
   /** The client's picks by id; the server checks them and saves the labels. */
   package_options?: { group: string; choices: string[] }[];
   mua_correction?: 'required' | 'waived';
+  /** Admin override: correct a paid order's MUA add-ons without moving the client (with a reason). */
+  mua_billing_fix?: true;
+  mua_billing_reason?: string;
   review_mua_amount?: number;
   review_revenue_reason?: string;
   order_discount?: { studio: number; mua: number; reason: string };
@@ -121,8 +124,18 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
     && [walkIn ? 'walkin' : 'school', 'both'].includes(item.client_kind || 'both')
     && !addOns.some((selected) => selected.id === item.id));
   const isCancelled = reg.status === 'cancelled';
+  // MUA billing fix (admin override, pb_hooks/studio_mua_fix.js): on an order that already has a job
+  // order, correct its MUA add-ons at any stage (paid, photographed, made up, released). Only MUA
+  // add-ons change, the client stays where they are, and the money follows (refund or balance).
+  const canFixMua = !cashierCatalog && !isCancelled && !!reg.job_order_no;
+  const [muaFix, setMuaFix] = useState(false);
+  const [muaFixReason, setMuaFixReason] = useState('');
+  const fixing = canFixMua && muaFix;
+  const isMuaItem = (item: { id?: string; revenue_category?: string }) => item.revenue_category === 'mua'
+    || addOnCatalog.find((entry) => entry.id === item.id)?.revenue_category === 'mua'
+    || !!addOnCatalog.find((entry) => entry.id === item.id)?.requires_mua;
   // Released orders are closed; cancelled ones owe nothing (Restore first). The server enforces both.
-  const canEditAddOns = !isCancelled && reg.status !== 'released';
+  const canEditAddOns = !isCancelled && (reg.status !== 'released' || fixing);
   const canEditDiscount = !cashierCatalog && canEditOrderDiscount(reg);
   // Makeup can be added until the shoot is done: during the shoot the client goes back to the MUA queue.
   const inShoot = reg.status === 'shooting';
@@ -205,6 +218,14 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
     e.preventDefault();
     if (optionsProblem) return;
     setSaveError('');
+    if (fixing && muaFixReason.trim().length < 3) {
+      setSaveError('Say why the MUA services are being fixed (for example: the cashier charged the wrong service).');
+      return;
+    }
+    if (fixing && !addOnsChanged) {
+      setSaveError('Change the MUA add-ons to fix (add, remove or swap one), or turn the MUA billing fix off.');
+      return;
+    }
     if (cashierCatalog) {
       const names = [familyName.trim(), givenName.trim(), middleName.trim()];
       if (!names[0] || !names[1] || names.some((name) => Array.from(name).length > registrationNameLimit)) {
@@ -246,6 +267,7 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
         ...(!cashierCatalog && !itemsChanged && reviewAmount !== '' ? { review_mua_amount: Number(reviewAmount), review_revenue_reason: reviewReason.trim() } : {}),
         ...(discountChanged ? { order_discount: { studio: studioDiscount, mua: 0, reason: discountReason.trim() } } : {}),
         ...(addOnsChanged ? { add_ons: addOns.map((item) => (item.id ? { id: item.id } : { code: item.code, name: item.name })) } : {}),
+        ...(fixing ? { mua_billing_fix: true, mua_billing_reason: muaFixReason.trim() } : {}),
         ...(!cashierCatalog ? {
           pictorial_date: pictorialDate ? `${pictorialDate} 00:00:00.000Z` : '',
           status, framing_status: framingStatus, photo_status: photoStatus,
@@ -511,7 +533,7 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
                     id="edit-student-package"
                     value={packageId}
                     onChange={(value) => { setPackageId(value); setDirty(true); }}
-                    disabled={!canEditAddOns}
+                    disabled={!canEditAddOns || fixing}
                     options={packageChoices.map((pkg) => ({
                       value: pkg.id,
                       label: `${pkg.code} - ${pkg.name} (${formatCurrency(pkg.amount)})`,
@@ -546,7 +568,7 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
                 {!gender ? (
                   <p className="text-neutral-600">Set the client's gender to choose options.</p>
                 ) : (
-                  <PackageOptionsPicker groups={groups} gender={gender} picks={validPicks} disabled={!canEditAddOns}
+                  <PackageOptionsPicker groups={groups} gender={gender} picks={validPicks} disabled={!canEditAddOns || fixing}
                     onChange={(picks) => { setOptionPicks(picks); setOptionsTouched(true); setDirty(true); }}
                     error={optionsProblem ?? undefined} />
                 )}
@@ -561,6 +583,41 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
             )}
             <div className="space-y-2 border-t border-neutral-200 pt-2">
               <h4 className="font-black uppercase">Add-ons</h4>
+              {canFixMua && (
+                <div className={`p-2 border ${fixing ? 'border-gold bg-gold-wash' : 'border-line'} space-y-2`}>
+                  <label className="flex items-start gap-2 cursor-pointer">
+                    <input type="checkbox" className="mt-0.5" checked={muaFix}
+                      onChange={(event) => {
+                        const on = event.target.checked;
+                        setMuaFix(on);
+                        setDirty(true);
+                        // Turning it on starts from the order as saved (only MUA add-ons change in a fix).
+                        if (on) { setAddOns(savedAddOns); setPackageId(reg.package || ''); }
+                      }} />
+                    <span>
+                      <strong>MUA billing fix (admin override)</strong>
+                      <span className="block text-[10px] text-neutral-600">
+                        Fix the makeup / MUA add-ons that were charged (wrong service, swapped service), even after payment,
+                        the shoot, makeup or release. Only MUA add-ons change, and the client stays where they are.
+                      </span>
+                    </span>
+                  </label>
+                  {fixing && (
+                    <>
+                      <label className="block">Reason (kept in the order&apos;s history)
+                        <input className="block w-full border border-line p-2" value={muaFixReason} maxLength={300} minLength={3} required
+                          placeholder="e.g. Cashier charged Full Glam; the client had Light Makeup"
+                          onChange={(event) => { setMuaFixReason(event.target.value); setDirty(true); }} />
+                      </label>
+                      <p className="text-[10px] text-neutral-600 leading-relaxed">
+                        After saving: if the client paid more than the new total, record the difference with <strong>Refund</strong> in
+                        Analytics &amp; Overview → ledger; if the total went up, the cashier collects the balance. If makeup was already
+                        done and the artist did a different service, adjust the artist&apos;s pay in MUA Performance.
+                      </p>
+                    </>
+                  )}
+                </div>
+              )}
               {addOns.length === 0 && <p className="text-neutral-500">No add-ons on this job order.</p>}
               {addOns.length > 0 && (
                 <ul className="space-y-1">
@@ -578,7 +635,7 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
                         </span>
                         <span className="flex shrink-0 items-center gap-2">
                           <span title={isNew ? 'Today\'s catalog price' : 'Price it was sold at'}>{formatCurrency(item.amount, { exact: true })}</span>
-                          {canEditAddOns && (
+                          {canEditAddOns && (!fixing || isMuaItem(item)) && (
                             <RecordActionButton variant="delete" recordName={item.name}
                               onClick={() => { setDirty(true); setAddOns((current) => current.filter((_, i) => i !== index)); }} />
                           )}
@@ -598,7 +655,7 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
                         value=""
                         onChange={(value) => { addAddOn(value); setDirty(true); }}
                         options={addableAddOns
-                          .filter((item) => !(photosDone && item.requires_mua))
+                          .filter((item) => fixing ? isMuaItem(item) : !(photosDone && item.requires_mua))
                           .map((item) => ({
                             value: item.id,
                             label: `${item.code ? `${item.code} - ` : ''}${item.name} (${formatCurrency(item.amount, { exact: true })})${item.requires_mua ? ' · makeup / grooming' : ''}`,
@@ -613,7 +670,8 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
                 )
               ) : (
                 <p className="text-[10px] text-neutral-600">
-                  {isCancelled ? 'Restore the job order to change its add-ons.' : 'Released orders can\'t change add-ons.'}
+                  {isCancelled ? 'Restore the job order to change its add-ons.'
+                    : 'Released orders can\'t change add-ons. To correct the MUA services charged, turn on the MUA billing fix above.'}
                 </p>
               )}
               {addOnsChanged && (
@@ -621,10 +679,10 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
                   Total and balance update when you save. New add-ons are charged at today&apos;s catalog price; the cashier collects any new balance.
                 </p>
               )}
-              {canEditAddOns && photosDone && addableAddOns.some((item) => item.requires_mua) && (
+              {!fixing && canEditAddOns && photosDone && addableAddOns.some((item) => item.requires_mua) && (
                 <p className="text-[10px] text-neutral-600">Photos are already done, so makeup or grooming add-ons can&apos;t be added.</p>
               )}
-              {addsMakeup && (inShoot || reg.makeup_state === 'completed') && (
+              {!fixing && addsMakeup && (inShoot || reg.makeup_state === 'completed') && (
                 <p role="alert" className="p-2 border border-gold bg-gold-wash text-[11px] leading-relaxed">
                   {inShoot
                     ? 'Saving pauses the shoot: the client goes back to the MUA queue for the new makeup, keeps their photo queue number, and the camera is unlinked. Call them again on the Photo Floor once makeup is done.'
