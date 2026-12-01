@@ -17,7 +17,7 @@ routerAdd("POST", "/api/studioflow/registrations/{id}/confirm-payment", (e) => {
   const paymentInput = body.payment;
   // PocketBase decodes objects into Go maps, which don't have a stable field order.
   const fingerprint = $security.sha256(JSON.stringify([
-    body.updated, body.balanceDue,
+    body.updated, body.balanceDue, body.queueNumber ?? null,
     discountInput == null ? null : [discountInput.percentage, discountInput.reason, discountInput.amount],
     paymentInput == null ? null : [
       paymentInput.amount, paymentInput.type, paymentInput.method, paymentInput.cash, paymentInput.cashierName, paymentInput.remarks,
@@ -87,6 +87,22 @@ routerAdd("POST", "/api/studioflow/registrations/{id}/confirm-payment", (e) => {
     }
     if (totals.balance !== body.balanceDue) {
       throw new ApiError(409, "The amount due changed. Reopen payment to review the latest balance and discount.");
+    }
+
+    // First collection: the cashier types the client's priority number, the stub handed to them, so it
+    // is never mistaken for the job order number. Saved before the payment, whose hook hands the client
+    // to the Photo Floor (or the MUA queue first) with it.
+    if (!reg.getInt("queue_number") && (!reg.getString("job_order_no") || body.queueNumber != null)) {
+      numbering.setPriorityNumber(tx, reg, body.queueNumber);
+      try {
+        tx.save(reg);
+      } catch (error) {
+        // Two cashiers saving the same number at the same moment: the unique index refuses the second.
+        if (/queue_day|queue_number|unique/i.test(String(error && error.message || error))) {
+          throw new ApiError(409, `Priority number ${body.queueNumber} was just given to another client. Enter another number.`);
+        }
+        throw error;
+      }
     }
 
     let payment;

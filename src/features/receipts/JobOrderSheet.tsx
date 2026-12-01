@@ -85,7 +85,7 @@ const JobOrderHalf: React.FC<{ data: ReceiptData; cashierName: string; copy: 'cu
             <span className="font-mono text-[22px] font-black leading-none text-[#c8102e]">{formatJobOrderNo(reg.job_order_no)}</span>
           </div>
           <div className="mt-[2px] font-mono text-[9px] font-bold text-[#333]">
-            QUEUE {formatQueueNumber(reg.queue_number)} · {receiptDate(reg.created)}
+            PRIORITY {formatQueueNumber(reg.queue_number)} · {receiptDate(reg.created)}
           </div>
         </div>
       </header>

@@ -187,6 +187,7 @@ routerAdd("POST", "/api/studioflow/registrations/{id}/restore", (e) => {
     reg.set("restored_at", new DateTime());
     reg.set("restored_by", ledgerRules.actorName(account));
     ledgerRules.applyTotals(reg, totals);
+    require(__hooks + "/studio_numbering.js").keepPriorityFree(tx, reg);
     require(__hooks + "/studio_numbering.js").handoffToPhotography(tx, reg);
     tx.save(reg);
     require(__hooks + "/studio_numbering.js").exposeNumbers(reg);

@@ -316,12 +316,13 @@ export function useCashierState() {
     }
   };
 
-  const handleConfirmPayment = async ({ balanceDue, discount, amount }: CashierPaymentIntent) => {
+  const handleConfirmPayment = async ({ balanceDue, discount, amount, queueNumber }: CashierPaymentIntent) => {
     if (!selectedReg || submittingPayment.current) return;
     const request = {
       updated: selectedReg.updated,
       balanceDue,
       discount,
+      queueNumber,
       payment: amount === undefined ? undefined : {
         amount, type: paymentType, method: paymentMethod, cashierName,
         cash: paymentMethod === 'cash' ? Number(cashReceived) : 0,

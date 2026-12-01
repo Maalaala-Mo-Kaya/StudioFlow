@@ -122,7 +122,7 @@ function drawJobOrderHalf(doc: jsPDF, data: ReceiptData, copy: 'customer' | 'stu
   doc.setFontSize(16);
   const joWidth = doc.getTextWidth(formatJobOrderNo(reg.job_order_no).replace('№', 'No.'));
   put(doc, 'JOB ORDER', right - joWidth - 0.08, y + 0.4, { size: 6, bold: true, align: 'right' });
-  put(doc, `QUEUE ${formatQueueNumber(reg.queue_number)} · ${receiptDate(reg.created)}`, right, y + 0.55, { size: 7, bold: true, mono: true, color: [51, 51, 51], align: 'right' });
+  put(doc, `PRIORITY ${formatQueueNumber(reg.queue_number)} · ${receiptDate(reg.created)}`, right, y + 0.55, { size: 7, bold: true, mono: true, color: [51, 51, 51], align: 'right' });
   y += 0.62;
   rule(doc, x, y, right, y, 1.5);
 
@@ -420,7 +420,7 @@ function drawReceiptSlip(doc: jsPDF, data: ReceiptData, payment: PaymentRecord, 
   y += 0.24;
   box(doc, x, y, w, 0.44);
   put(doc, `JOB ORDER ${formatJobOrderNo(reg.job_order_no).replace('№', 'No.')}`, x + 0.06, y + 0.11, { size: 6.5, bold: true, mono: true });
-  put(doc, `QUEUE ${formatQueueNumber(reg.queue_number)}`, right - 0.06, y + 0.11, { size: 6.5, bold: true, mono: true, align: 'right' });
+  put(doc, `PRIORITY ${formatQueueNumber(reg.queue_number)}`, right - 0.06, y + 0.11, { size: 6.5, bold: true, mono: true, align: 'right' });
   put(doc, `${reg.family_name}, ${reg.given_name}${reg.middle_name ? ' ' + reg.middle_name[0] + '.' : ''}`.toUpperCase(), x + 0.06, y + 0.26, { size: 9, bold: true, width: w - 0.12 });
   put(doc, profileLine(reg), x + 0.06, y + 0.37, {
     size: 5.8, color: [68, 68, 68], width: w - 0.12,
