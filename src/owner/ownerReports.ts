@@ -9,7 +9,7 @@ import type { DayCloseReport } from '../features/cashier/dayClose.ts';
 import { buildRegistrationsCsv } from '../utils/csv.ts';
 import { revenueTerms } from '../utils/revenue.ts';
 import type { OwnerFileGroup, OwnerGroup, OwnerPeriod, OwnerPeriodId, OwnerRequestKind, OwnerSummary } from './ownerTypes.ts';
-import { excelBytes } from '../utils/excelBytes';
+import { excelBytes } from '../utils/excelBytes.ts';
 
 // The owner's figures and files, built on the studio PC by the owner sync (scripts/owner-sync, which
 // loads this file through Vite). Everything comes from the same code as Admin → Analytics and the

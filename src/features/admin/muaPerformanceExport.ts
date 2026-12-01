@@ -2,7 +2,7 @@ import type { Workbook } from 'exceljs';
 import { downloadBlob } from '../../utils/downloadBlob.ts';
 import { muaEarningsTable, muaReportTable, type MuaPerformanceReport } from './muaPerformance.ts';
 import type { MuaPayoutReport } from './muaPayouts.ts';
-import { excelBytes } from '../../utils/excelBytes';
+import { excelBytes } from '../../utils/excelBytes.ts';
 
 export interface MuaExportReport {
   performance: MuaPerformanceReport;
