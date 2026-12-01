@@ -59,21 +59,30 @@ echo  Router: let the guest network reach %IP%:8090 only.
 echo ========================================================
 echo.
 
-where node >nul 2>&1
-if errorlevel 1 (
-    echo [ERROR] Node.js is missing, so the client port 8090 can't start.
-    echo         Install Node.js, or students will not be able to register.
+:: Client port: the kiosk build plus only the calls the kiosk makes (scripts\client-gateway.cjs).
+:: studioflow-gateway.exe is that gateway built into one program (npm run build:gateway), so this PC
+:: needs no Node.js. Without the exe, Node.js runs the script instead.
+set "GATEWAY="
+if exist "%~dp0studioflow-gateway.exe" (
+    set "GATEWAY="%~dp0studioflow-gateway.exe""
+) else (
+    where node >nul 2>&1
+    if not errorlevel 1 set "GATEWAY=node "%~dp0scripts\client-gateway.cjs""
+)
+
+if not defined GATEWAY (
+    echo [ERROR] The client port 8090 can't start: studioflow-gateway.exe is missing from this folder.
+    echo         Copy it here from the PC that built StudioFlow ^(npm run build:gateway^),
+    echo         or students will not be able to register.
     echo.
 ) else if not exist "%~dp0pb_public_kiosk\index.html" (
     echo [WARN] No kiosk build in pb_public_kiosk. Run "run.bat --build" so port 8090 has a page to show.
     echo.
 )
 
-:: Client port: the kiosk build plus only the calls the kiosk makes (scripts\client-gateway.cjs).
-where node >nul 2>&1
-if not errorlevel 1 (
+if defined GATEWAY (
     echo Launching the client gateway on 0.0.0.0:8090 ^(separate window^)...
-    start "StudioFlow Client Port 8090" /min node "%~dp0scripts\client-gateway.cjs" --http=0.0.0.0:8090 --upstream=http://127.0.0.1:8091 --publicDir="%~dp0pb_public_kiosk"
+    start "StudioFlow Client Port 8090" /min %GATEWAY% --http=0.0.0.0:8090 --upstream=http://127.0.0.1:8091 --publicDir="%~dp0pb_public_kiosk"
 )
 
 :: Owner Online: when its settings exist, the owner sync sends the figures and Excel files to the

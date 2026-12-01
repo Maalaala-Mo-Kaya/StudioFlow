@@ -42,7 +42,7 @@ StudioFlow V2 operates exclusively over an isolated Local Area Network (LAN). No
    * **Kiosk (students, guest Wi-Fi)**: `http://<SERVER_IP>:8090` (client port: registration only)
    * **Staff stations (staff network)**: `http://<SERVER_IP>:8091` (staff port), `http://localhost:8091` on the server
    * **PocketBase Admin Backend**: `http://<SERVER_IP>:8091/_/`
-5. The client port runs in a second, minimized window ("StudioFlow Client Port 8090"). Keep it open; it closes when the server stops. It needs Node.js on the server PC.
+5. The client port runs in a second, minimized window ("StudioFlow Client Port 8090"). Keep it open; it closes when the server stops. It runs `studioflow-gateway.exe` from the StudioFlow folder, so the server PC needs **no Node.js**. If the window says the exe is missing, copy `studioflow-gateway.exe` into the folder from the PC that built StudioFlow. The first time it runs, Windows may ask to allow it through the firewall: allow it on private networks.
 6. Router: students join the guest Wi-Fi, which may reach only `<SERVER_IP>:8090`. Staff devices join the main network.
 
 ---

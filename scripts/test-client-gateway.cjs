@@ -8,7 +8,43 @@ const http = require('node:http');
 const { once } = require('node:events');
 const { mkdtemp, mkdir, writeFile, rm } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
-const { join } = require('node:path');
+const { join, resolve } = require('node:path');
+const { existsSync } = require('node:fs');
+const { spawn } = require('node:child_process');
+
+/** studioflow-gateway.exe (npm run build:gateway): the same checks run against it when it is built. */
+const EXE = process.env.STUDIOFLOW_GATEWAY_EXE || resolve(__dirname, '..', 'studioflow-gateway.exe');
+
+/** The gateway in this process (the script), or the exe as its own process: returns its address. */
+async function startScript(env) {
+  Object.assign(process.env, env);
+  const gateway = require('./client-gateway.cjs').start();
+  await once(gateway, 'listening');
+  return { base: `http://127.0.0.1:${gateway.address().port}`, stop: () => { gateway.close(); gateway.closeAllConnections?.(); } };
+}
+
+async function startExe(env) {
+  const child = spawn(EXE, [], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let output = '';
+  const port = await new Promise((done, failed) => {
+    const read = (chunk) => {
+      output += chunk;
+      const found = output.match(/listening on http:\/\/127\.0\.0\.1:(\d+)/);
+      if (found) done(Number(found[1]));
+    };
+    child.stdout.on('data', read);
+    child.stderr.on('data', read);
+    child.on('exit', (code) => failed(new Error(`studioflow-gateway.exe exited (${code}): ${output}`)));
+    setTimeout(() => failed(new Error(`studioflow-gateway.exe did not start: ${output}`)), 10000);
+  });
+  return { base: `http://127.0.0.1:${port}`, stop: () => child.kill() };
+}
+
+for (const [name, startGateway, skip] of [
+  ['client gateway forwards only the kiosk calls', startScript, false],
+  ['studioflow-gateway.exe (no Node.js on the server PC) behaves the same', startExe,
+    existsSync(EXE) ? false : 'studioflow-gateway.exe is not built (npm run build:gateway)'],
+]) test(name, { skip }, async (t) => {
 
 async function listen(server) {
   server.listen(0, '127.0.0.1');
@@ -16,7 +52,6 @@ async function listen(server) {
   return server.address().port;
 }
 
-test('client gateway forwards only the kiosk calls', async (t) => {
   const seen = [];
   const upstream = http.createServer((req, res) => {
     const chunks = [];
@@ -35,17 +70,16 @@ test('client gateway forwards only the kiosk calls', async (t) => {
   await writeFile(join(publicDir, 'assets', 'app-abc.js'), 'console.log(1)');
   await writeFile(join(publicDir, '.index-temp.tmp'), 'partial');
 
-  process.env.STUDIOFLOW_CLIENT_HTTP = '127.0.0.1:0';
-  process.env.STUDIOFLOW_STAFF_URL = `http://127.0.0.1:${upstreamPort}`;
-  process.env.STUDIOFLOW_KIOSK_DIR = publicDir;
-  const gateway = require('./client-gateway.cjs').start();
-  await once(gateway, 'listening');
-  const base = `http://127.0.0.1:${gateway.address().port}`;
+  const gateway = await startGateway({
+    STUDIOFLOW_CLIENT_HTTP: '127.0.0.1:0',
+    STUDIOFLOW_STAFF_URL: `http://127.0.0.1:${upstreamPort}`,
+    STUDIOFLOW_KIOSK_DIR: publicDir,
+  });
+  const { base } = gateway;
 
   t.after(async () => {
-    gateway.close();
+    gateway.stop();
     upstream.close();
-    gateway.closeAllConnections?.();
     upstream.closeAllConnections?.();
     await rm(publicDir, { recursive: true, force: true });
   });
