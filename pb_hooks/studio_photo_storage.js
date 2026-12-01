@@ -26,9 +26,9 @@ function pathFor(app, registration, layout = "current") {
   const job = registration.getString("job_order_no");
   const family = clean(registration.getString("family_name") || "STUDENT");
   const given = registration.getString("given_name");
-  const leaf = layout === "current" || layout === "unbounded"
+  const leaf = layout === "current" || layout === "unbounded" || layout === "typed"
     ? clientFolderName(job, registration.getString("family_name"), given, registration.getString("middle_name"),
-      layout === "unbounded" ? Infinity : undefined)
+      layout === "unbounded" ? Infinity : undefined, layout === "typed")
     : `${clean(job)}_${family}${given ? "_" + clean(given) : ""}`.replace(/_+$/, "");
   if (registration.getString("client_kind") === "walkin") {
     // Walk-ins have no school or course: file them by the month they registered (studio time, UTC+8).
@@ -93,14 +93,27 @@ function photoFolder(app, registration, newlyNumbered = false) {
     throw new ApiError(409, "This legacy job order cannot be matched to a unique photo folder.");
   }
   const canonical = pathFor(app, registration);
-  const paths = [...new Set([canonical, ...["unbounded", "legacy", "browser"].map((layout) => pathFor(app, registration, layout))])];
-  const existing = paths.filter((path) => probeFolder(path) === "exists");
+  // Windows names ignore case: CANDO_MANUEL and Cando_Manuel are one folder, so compare in lower case.
+  const candidates = [canonical, ...["typed", "unbounded", "legacy", "browser"].map((layout) => pathFor(app, registration, layout))];
+  const paths = candidates.filter((path, index) => candidates.findIndex((other) => other.toLowerCase() === path.toLowerCase()) === index);
+  const existing = [...new Set(paths.filter((path) => probeFolder(path) === "exists").map(spelledOnDisk))];
   if (existing.length > 1) throw new ApiError(409, "Photos exist in two legacy folders for this job order.");
   const path = existing[0] || canonical;
   if (app.findRecordsByFilter("registrations", "photo_folder_key = {:path} && id != {:id}", "", 1, 0, {
     path: path.toLowerCase(), id: registration.id,
   }).length) throw new ApiError(409, "This photo folder belongs to another registration.");
   return path;
+}
+
+// An existing folder's name as it is on disk (a folder made before names were upper case keeps its own).
+function spelledOnDisk(path) {
+  const parts = path.split("/");
+  const leaf = parts.pop();
+  try {
+    const found = $os.readDir($filepath.join(basePath(), ...parts)).map((entry) => entry.name())
+      .filter((name) => name.toLowerCase() === leaf.toLowerCase());
+    return found.length === 1 ? [...parts, found[0]].join("/") : path;
+  } catch (_) { return path; }
 }
 
 function folderLeafBytes(path) {
