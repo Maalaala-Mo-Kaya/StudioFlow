@@ -315,7 +315,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     const form = new FormData();
     for (const [key, value] of Object.entries({
       family_name: 'Dela Cruz', given_name: 'Juan Carlos', middle_name: 'D', gender: 'male', mobile_number: '09170000000',
-      organization: school.id, level: level.id, course: course.id, package: pkg.id, student_id: studentId,
+      organization: school.id, level: level.id, course: course.id, package: pkg.id, student_id: studentId, section: '4a',
       terms_accepted: 'true', email: 'person@example.test', mobile_number: '0917-000-0000', add_ons: JSON.stringify(addOns),
       status: 'shooting', paid_amount: '1000', makeup_look: 'full',
       registration_version: (await registrationCatalog()).version, registration_request_id: randomUUID(), ...fields,
@@ -710,25 +710,6 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     [['second.png', 'Remove the blemish\nbrighten']]);
   const notesText = await readFile(join(path, basename(path), 'EDITOR_NOTES.txt'), 'utf8');
   assert.match(notesText, /second\.png\r\n {4}Remove the blemish\r\n {4}brighten/);
-  // SEND TO EDITS: the chooser (or an admin) copies the picks and the notes into the central FOR EDITS
-  // folder for the editor. Nothing is copied before that.
-  const forEdits = async () => (await send(api + '/for-edits', { token: chooser.token })).payload.items.find((item) => item.id === galleryStudent.id);
-  const sendToEdits = (token = chooser.token, status = 200) => send(`${api}/for-edits/${galleryStudent.id}/send`, { token, method: 'POST', status }).then((r) => r.payload);
-  assert.ok(!(await readdir(path)).some((name) => name.startsWith('EDITING_')), 'No automatic copy in the client folder any more.');
-  assert.deepEqual([(await forEdits()).state, (await forEdits()).selectedCount], ['ready', 3]);
-  await send(api + '/for-edits', { token: cashier, status: 403 });
-  await sendToEdits(cashier, 403);
-  const editingDir = join(photos, 'FOR EDITS', basename(path).toUpperCase());
-  const sentEdits = await sendToEdits();
-  assert.deepEqual([sentEdits.copied, sentEdits.kept, sentEdits.count], [3, 0, 3]);
-  assert.deepEqual((await readdir(editingDir)).sort(), ['EDITOR_NOTES.txt', 'first.png', 'second.png', 'third.png']);
-  assert.deepEqual(await readFile(join(editingDir, 'third.png')), await readFile(join(path, basename(path), 'third.png')));
-  assert.equal((await stat(join(editingDir, 'third.png'))).nlink, 1, 'A copy, not a hard link to the original.');
-  assert.equal((await forEdits()).state, 'sent');
-  // Sending again copies nothing new and never replaces what is there (the editor may have worked on it).
-  await writeFile(join(editingDir, 'first.png'), Buffer.from('edited by the editor'));
-  assert.deepEqual([(await sendToEdits()).copied, (await sendToEdits()).kept], [0, 3]);
-  assert.equal(String(await readFile(join(editingDir, 'first.png'))), 'edited by the editor');
   await override(false);
   const limited = await open();
   assert.deepEqual([limited.limit, limited.limitOverride], [2, false]);
@@ -736,14 +717,6 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   // Back to the earlier selection (third.png only, no notes): the notes file is removed.
   await choose(limited, limited.photos.filter((photo) => photo.name === 'third.png'));
   assert.deepEqual(await readdir(join(path, basename(path))), ['third.png']);
-  // Chosen again since it was sent: the list says so. Sending again moves the photos no longer picked
-  // to _NO_LONGER_SELECTED/ (never deleted) and drops the notes file (no notes now).
-  assert.equal((await forEdits()).state, 'changed');
-  await sendToEdits(admin);
-  assert.deepEqual((await readdir(editingDir)).sort(), ['_NO_LONGER_SELECTED', 'third.png']);
-  assert.deepEqual((await readdir(join(editingDir, '_NO_LONGER_SELECTED'))).sort(), ['first.png', 'second.png']);
-  assert.equal(String(await readFile(join(editingDir, '_NO_LONGER_SELECTED', 'first.png'))), 'edited by the editor', 'Set aside, not lost.');
-  assert.equal((await forEdits()).state, 'sent');
 
   // Fixture for a process interrupted after the exclusive hard-link but before
   // source removal. Include a second move blocked by an unrelated destination.
@@ -792,6 +765,55 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
       body: { version: collision.version, requestId: randomUUID(), selected: [collision.photos[1].id] } }),
   ]);
   assert.deepEqual(race.map(({ status }) => status).sort(), [200, 409]);
+
+  // SEND TO EDITS: the chooser (or an admin) CUTS the picks and the notes out of the client's folder
+  // into the central FOR EDITS folder for the editor. Nothing moves before that.
+  const forEdits = async () => (await send(api + '/for-edits', { token: chooser.token })).payload.items.find((item) => item.id === galleryStudent.id);
+  const sendToEdits = (token = chooser.token, status = 200) => send(`${api}/for-edits/${galleryStudent.id}/send`, { token, method: 'POST', status }).then((r) => r.payload);
+  assert.ok(!(await readdir(path)).some((name) => name.startsWith('EDITING_')), 'No automatic copy in the client folder any more.');
+  // The current pick, with a note for the editor.
+  const beforeSend = await open();
+  const picked = beforeSend.photos.filter((photo) => photo.selected);
+  assert.equal(picked.length, 1);
+  await send(route + '/confirm', { token: chooser.token, method: 'POST',
+    body: { version: beforeSend.version, requestId: randomUUID(), selected: picked.map((photo) => photo.id), notes: { [picked[0].id]: 'Soften the light' } } });
+  const pickedName = picked[0].name;
+  const pickedBytes = await readFile(join(path, basename(path), pickedName));
+  assert.deepEqual([(await forEdits()).state, (await forEdits()).selectedCount], ['ready', 1]);
+  await send(api + '/for-edits', { token: cashier, status: 403 });
+  await sendToEdits(cashier, 403);
+  // Filed by the Manila day of the send, then level, course code and section (typed "4a": capitals).
+  const sendDay = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  const editingDir = join(photos, 'FOR EDITS', sendDay, 'COLLEGE', 'MEDIA', '4A', basename(path).toUpperCase());
+  const sentEdits = await sendToEdits();
+  assert.deepEqual([sentEdits.moved, sentEdits.kept, sentEdits.count], [1, 0, 1]);
+  assert.equal(sentEdits.folder, [sendDay, 'COLLEGE', 'MEDIA', '4A', basename(path).toUpperCase()].join('/'));
+  assert.equal(sentEdits.path, editingDir);
+  assert.deepEqual((await readdir(editingDir)).sort(), ['EDITOR_NOTES.txt', pickedName].sort());
+  assert.deepEqual(await readFile(join(editingDir, pickedName)), pickedBytes);
+  // Cut, not copied: gone from the client's folder, with the notes file.
+  const leftInSelected = await readdir(join(path, basename(path)));
+  assert.ok(!leftInSelected.includes(pickedName) && !leftInSelected.includes('EDITOR_NOTES.txt'), JSON.stringify(leftInSelected));
+  assert.equal((await forEdits()).state, 'sent');
+  assert.match((await sendToEdits(chooser.token, 409)).message, /already sent/);
+  // The selection is closed: the Chooser can't open or change it (a paid retake opens it again).
+  assert.match((await send(route + '/open', { token: chooser.token, method: 'POST', status: 409 })).payload.message, /sent to edits/);
+  assert.equal((await send(route, { token: chooser.token })).payload.sentToEdits, true);
+  // View photos reads them from FOR EDITS.
+  const inEdits = (await send(`${api}/for-edits/${galleryStudent.id}`, { token: chooser.token })).payload;
+  assert.deepEqual(inEdits.photos.map((photo) => [photo.name, photo.note]), [[pickedName, 'Soften the light']]);
+  const editsImage = `${api}/for-edits/${galleryStudent.id}/image/${inEdits.photos[0].id}?` + new URLSearchParams({ name: pickedName });
+  assert.deepEqual((await send(editsImage, { token: chooser.token })).payload, pickedBytes);
+  await send(`${api}/for-edits/${galleryStudent.id}/image/${inEdits.photos[0].id}?name=..%2F..%2Fsecret.png`, { token: chooser.token, status: 404 });
+  await send(`${api}/for-edits/${galleryStudent.id}`, { token: photographer, status: 403 });
+  // An interrupted send (saved as pending, photos already moved) is finished by sending again.
+  const pendingDb = new DatabaseSync(join(data, 'data.db'));
+  try {
+    pendingDb.prepare("UPDATE registrations SET for_edits = json_set(for_edits, '$.pending', json('true')) WHERE id = ?").run(galleryStudent.id);
+  } finally { pendingDb.close(); }
+  const finished = await sendToEdits(admin);
+  assert.deepEqual([finished.moved, finished.kept, finished.folder], [0, 1, sentEdits.folder]);
+  assert.equal((await forEdits()).state, 'sent');
 
   // Configuration is captured at registration and stays attached to the order.
   await patchCatalog('packages', prepared, { name: 'Renamed portrait' });
@@ -1153,6 +1175,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   });
   assert.deepEqual([event.client_kind, event.organization, event.course, event.student_id, event.event_venue],
     ['walkin', '', '', '', 'Marco Polo Plaza'], 'Walk-ins carry no school details.');
+  assert.equal(event.section, '', 'Walk-ins have no section.');
   const studio = await walkIn({ event_date: '2026-12-12 00:00:00.000Z', event_venue: 'ignored for studio sessions' });
   assert.deepEqual([studio.event_date, studio.event_venue], ['', ''], 'In-studio sessions drop the event date and venue.');
   // Add-ons are offered to school clients, walk-ins or both, like packages. Existing ones became "both".
@@ -3337,11 +3360,60 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.match(moved.payload.message, /Senior High School clients only. Swap it/);
     const movedPlain = (await registrations(await register(standard, [], 200, shsStudent), admin, { level: level.id, course: course.id })).payload;
     assert.deepEqual(movedPlain.add_ons.filter((item) => item.auto_applied).map((item) => item.id), generalDefault ? [generalDefault.id] : []);
+    // The admin changes the level and swaps the add-on in one save (Students → Edit).
+    const swapped = (await registrations(shsMakeup, admin, { level: level.id, course: course.id, add_ons: [{ id: makeupCollege.id }] })).payload;
+    assert.equal(swapped.level, level.id);
+    assert.deepEqual(swapped.add_ons.filter((item) => !item.auto_applied).map((item) => [item.id, item.amount]), [[makeupCollege.id, 250]]);
+    // The course must be offered by the school at the new level.
+    const badCourse = await registrations(collegePlain, admin, { level: shs.id, course: course.id }, 400);
+    assert.match(badCourse.payload.message, /course offered by the selected school and academic level/);
+
+    // The MUA billing fix may charge another level's MUA add-on (correcting what was charged);
+    // a normal admin edit may not (above).
+    const fixed = (await registrations(counter, admin, {
+      add_ons: counter.add_ons.filter((item) => !item.auto_applied && item.id !== makeupShs.id).map(({ id }) => ({ id })).concat({ id: makeupCollege.id }),
+      mua_billing_fix: true, mua_billing_reason: 'Charged the SHS price; the client is College',
+    })).payload;
+    assert.ok(fixed.add_ons.some((item) => item.id === makeupCollege.id && item.amount === 250));
+    assert.ok(!fixed.add_ons.some((item) => item.id === makeupShs.id));
+    assert.equal(fixed.level, shs.id, 'A MUA billing fix never moves the client.');
 
     // Left as they were for the other tests.
     for (const item of [makeupShs, makeupCollege, walkinAddOn, wardrobeShs]) {
       await send(records('add_ons', item.id), { method: 'PATCH', token: admin, body: { is_active: false, default_when_no_mua: false } });
     }
+  });
+
+  await t.test('sections: a course\'s sections are set by the admin, required at registration, kept in capitals', async () => {
+    const added = await send(api + '/school-courses', {
+      method: 'POST', token: admin, body: { schoolId: school.id, levelId: level.id, name: 'Sections Test Course', code: 'SECTEST' }, status: 201,
+    });
+    const it = added.payload;
+    const student = { course: it.course_id };
+    // Only the admin sets them; cleaned to capitals without repeats; a folder-unsafe name is refused.
+    const setSections = (sections, token = admin, status = 200) =>
+      send(`${api}/school-courses/${it.id}/sections`, { method: 'POST', token, body: { sections }, status }).then((r) => r.payload);
+    await setSections(['4A'], cashier, 403);
+    await setSections(['4/A'], admin, 400);
+    assert.deepEqual((await setSections([' 4a ', '4B', '4A', ''])).sections, ['4A', '4B']);
+    const listed = (await registrationCatalog()).schoolCourses.find((item) => item.id === it.id);
+    assert.deepEqual(listed.sections, ['4A', '4B']);
+
+    // Required, and one of the list (any case).
+    const missing = await register(standard, [], 400, { ...student, section: '' });
+    assert.ok(JSON.stringify(missing.data).includes('section'));
+    const notListed = await register(standard, [], 400, { ...student, section: '4C' });
+    assert.match(JSON.stringify(notListed.data), /from the list/);
+    const picked = await register(standard, [], 200, { ...student, section: '4b' });
+    assert.equal(picked.section, '4B');
+    // A course with no sections set: typed, saved in capitals.
+    assert.equal((await register(standard, [], 200, { section: ' 3-c ' })).section, '3-C');
+    // Edits follow the same rule (admin and cashier alike).
+    await registrations(picked, admin, { section: '4C' }, 400);
+    assert.equal((await registrations(picked, admin, { section: '4a' })).payload.section, '4A');
+    await registrations(picked, admin, { section: '' }, 400);
+    // Moving the client to a course with no sections: any typed section.
+    assert.equal((await registrations(picked, admin, { course: course.id, section: 'x-1' })).payload.section, 'X-1');
   });
 
   await t.test('expenses: cashier drawer cash comes off the day close, admin records any, never deleted', async () => {

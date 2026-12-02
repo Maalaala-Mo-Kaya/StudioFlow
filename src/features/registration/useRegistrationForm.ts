@@ -19,6 +19,7 @@ import { isMakeupArtistService, registrationAddOns } from './registrationAddOns'
 import { makeRegistrationQuote, recaptureSignature, reconcileRegistration, registrationTerms, termsKey } from './registrationRecovery';
 import { keepValidPicks, missingPicks, optionGroups, picksPayload, type OptionPicks } from '../../utils/packageOptions';
 import { levelKey, packageLevels } from '../../utils/levelKinds';
+import { cleanSection, sectionProblem, sectionsFor } from '../../utils/sections';
 import {
   emailPattern, mobilePattern, packageRequiredMessage, registrationFields, registrationNameLimit, validationProps,
   type RegistrationErrors,
@@ -123,6 +124,8 @@ export function useRegistrationForm() {
       ? [assignment.expand.course_id] : []
   ) ?? [];
   const selectedCourseId = courses.some((course) => course.id === preferredCourseId) ? preferredCourseId : '';
+  // The course's sections (Admin → Schools & Courses): picked from the list when set, typed otherwise.
+  const sectionChoices = sectionsFor(registrationCatalog?.schoolCourses, selectedOrgId, selectedLevelId, selectedCourseId);
 
   const clearErrors = useCallback((...fields: (keyof RegistrationErrors)[]) => {
     setErrors((previous) => {
@@ -144,13 +147,13 @@ export function useRegistrationForm() {
     setSelectedOrgId(schoolId);
     setPreferredLevelId('');
     setPreferredCourseId('');
-    clearErrors('organization', 'level', 'course');
+    clearErrors('organization', 'level', 'course', 'section');
   };
 
   const changeLevel = (levelId: string) => {
     setPreferredLevelId(levelId);
     setPreferredCourseId('');
-    clearErrors('level', 'course');
+    clearErrors('level', 'course', 'section');
   };
 
   // Master list selection auto-fill
@@ -345,6 +348,10 @@ export function useRegistrationForm() {
       if (!schoolsForLevel.some((school) => school.id === selectedOrgId)) fieldErrors.organization = 'Select your school, campus, or organization.';
       if (!selectedLevelId) fieldErrors.level = 'Select your academic level.';
       if (!selectedCourseId) fieldErrors.course = 'Select a course or strand for this school and academic level.';
+      else {
+        const problem = sectionProblem(section, sectionChoices);
+        if (problem) fieldErrors.section = problem;
+      }
     }
     if (cleanEmail && !emailPattern.test(cleanEmail)) fieldErrors.email = 'Enter a valid email address.';
     if (!cleanMobile) fieldErrors.mobile_number = 'Mobile number is required.';
@@ -408,7 +415,7 @@ export function useRegistrationForm() {
         formData.append('organization', selectedOrgId);
         formData.append('level', selectedLevelId);
         formData.append('course', selectedCourseId);
-        formData.append('section', section.trim());
+        formData.append('section', cleanSection(section));
         formData.append('department', department.trim());
       }
       formData.append('mobile_number', cleanMobile);
@@ -586,10 +593,11 @@ export function useRegistrationForm() {
     setSelectedLevelId: changeLevel,
     selectedCourseId,
     setSelectedCourseId: changeField('course', setPreferredCourseId),
+    sectionChoices,
     schoolCatalogLoading: !registrationCatalog,
     schoolCatalogFailed: !registrationCatalog && !!catalogError,
     section,
-    setSection,
+    setSection: changeField('section', (value: string) => setSection(value.toUpperCase())),
     mobileNumber,
     setMobileNumber: changeField('mobile_number', setMobileNumber),
     email,

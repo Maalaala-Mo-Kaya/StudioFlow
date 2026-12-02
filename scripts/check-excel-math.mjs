@@ -127,7 +127,7 @@ async function run() {
     for (const [key, value] of Object.entries({
       family_name: 'Client' + ++sequence, given_name: 'Excel', middle_name: '', gender: 'female', mobile_number: '09170000000',
       organization: school.id, level: senior ? shs.id : level.id, course: senior ? shsCourse.id : course.id, package: pkg.id,
-      student_id: 'XL-' + sequence, terms_accepted: 'true', email: 'client@example.test', add_ons: JSON.stringify(addOns.map((a) => ({ id: a.id }))),
+      student_id: 'XL-' + sequence, section: 'A', terms_accepted: 'true', email: 'client@example.test', add_ons: JSON.stringify(addOns.map((a) => ({ id: a.id }))),
       makeup_look: 'full', registration_version: version, registration_request_id: randomUUID(),
     })) form.set(key, value);
     form.set('signature', new Blob([png], { type: 'image/png' }), 'signature.png');

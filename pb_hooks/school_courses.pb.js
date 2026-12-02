@@ -97,3 +97,20 @@ routerAdd("POST", "/api/studioflow/school-courses", (e) => {
   });
   return e.json(201, assignment);
 }, $apis.requireAuth("users"));
+
+// The sections of a course at a school and level (studio_sections.js): the kiosk lists them, so every
+// client of a section is filed the same way in FOR EDITS. Admin only; registrations keep theirs.
+routerAdd("POST", "/api/studioflow/school-courses/{id}/sections", (e) => {
+  if (e.auth.getString("role") !== "admin" || e.auth.getBool("disabled")) {
+    throw new ForbiddenError("Only administrators can set the sections of a course.");
+  }
+  const body = e.requestInfo().body || {};
+  const sections = require(__hooks + "/studio_sections.js").cleanList(body.sections);
+  let assignment;
+  try { assignment = e.app.findRecordById("school_courses", e.request.pathValue("id")); } catch (_) {
+    throw new NotFoundError("This course is no longer assigned to the school.");
+  }
+  assignment.set("sections", sections);
+  e.app.save(assignment);
+  return e.json(200, assignment);
+}, $apis.requireAuth("users"));

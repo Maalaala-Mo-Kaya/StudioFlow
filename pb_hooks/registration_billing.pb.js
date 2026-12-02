@@ -100,10 +100,13 @@ onRecordUpdateRequest((e) => {
   const previousAddOns = pricing.savedAddOns(original);
   let addOns = previousAddOns;
   const addOnsSent = "add_ons" in (e.requestInfo().body || {});
+  // The admin's MUA billing fix may charge another school level's MUA add-on (checkItems below
+  // still refuses any change to a Studio add-on).
+  const muaFix = require(__hooks + "/studio_mua_fix.js").requested(e);
   if (addOnsSent) {
     let selections;
     try { selections = JSON.parse(e.record.getString("add_ons") || "null") ?? []; } catch (_) { throw new BadRequestError("Invalid add-on selection."); }
-    addOns = pricing.priceAddOns(e.app, selections, previousAddOns, clientKind, pricing.clientLevelKind(e.app, e.record));
+    addOns = pricing.priceAddOns(e.app, selections, previousAddOns, clientKind, pricing.clientLevelKind(e.app, e.record), { anyLevel: !!muaFix });
   }
   // The client's school level changed: an add-on made for another level (its price is for that level)
   // must be swapped first; the automatic add-on follows the new level below.
@@ -118,6 +121,13 @@ onRecordUpdateRequest((e) => {
       if (!pricing.offeredTo(record, clientKind, levelKind)) {
         throw new BadRequestError(`"${item.name}" is for ${levels.levelNames(e.app, levels.packageLevels(record))} clients only. Swap it for the add-on of the client's new level.`);
       }
+    }
+    // The same for the package kept on an open order (a changed package is checked below; a released
+    // or cancelled order keeps the package it was sold with).
+    const keptPackage = !packageChanged && packageId && !["released", "cancelled"].includes(original.getString("status"))
+      ? e.app.findRecordById("packages", packageId) : null;
+    if (keptPackage && !levels.offeredToLevel(e.app, keptPackage, e.record.getString("level"))) {
+      throw new BadRequestError(`"${keptPackage.getString("name")}" is for ${levels.levelNames(e.app, levels.packageLevels(keptPackage))} clients only. Choose a package for the client's new level.`);
     }
   }
   // Changed = a different set of add-ons or prices (resending the same list is not a change).
@@ -140,7 +150,6 @@ onRecordUpdateRequest((e) => {
   // A released order is closed, and a cancelled one owes nothing until it is restored. An admin's MUA
   // billing fix (studio_mua_fix.js) may still correct a released order's MUA add-ons.
   const status = original.getString("status");
-  const muaFix = require(__hooks + "/studio_mua_fix.js").requested(e);
   if (muaFix) {
     require(__hooks + "/studio_mua_fix.js").checkItems(e.app, { previous: previousAddOns, next: addOns, packageChanged, feesChanged, status });
   } else if ((packageChanged || addOnsChanged || feesChanged) && ["released", "cancelled"].includes(status)) {

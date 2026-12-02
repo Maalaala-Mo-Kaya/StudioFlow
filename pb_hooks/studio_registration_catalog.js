@@ -1,5 +1,5 @@
 // Bump when the deployed public form's requirements or built-in terms change.
-const FORM_REVISION = 2;
+const FORM_REVISION = 3; // 3: the section is required (picked from the course's sections when set)
 const TOPIC = "studioflow-registration-catalog";
 const COLLECTIONS = ["packages", "add_ons", "organizations", "levels", "courses", "school_courses", "studio_settings", "session_types"];
 
@@ -35,6 +35,7 @@ function configuration(app) {
   const courses = new Map(list("courses", "", "name,id").map((record) => [record.id, project(record, ["name", "code"])]));
   const schoolCourses = list("school_courses", "", "course_id.name,id").map((record) => {
     const assignment = project(record, ["school_id", "level", "course_id"]);
+    assignment.sections = require(__hooks + "/studio_sections.js").listOf(record);
     return { ...assignment, expand: { course_id: courses.get(assignment.course_id) } };
   }).filter((assignment) => activeSchools.has(assignment.school_id) && openLevels.has(assignment.level) && assignment.expand.course_id);
   // Only levels with at least one course, and schools with such a level: a student who picks a level

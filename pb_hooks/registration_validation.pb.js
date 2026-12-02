@@ -78,6 +78,9 @@ onRecordCreateRequest((e) => {
     ).length) {
       invalid("course", "Select a course or strand for this school and academic level.");
     }
+    // The section: one of the course's sections when the admin set any (studio_sections.js).
+    const sectionProblem = require(__hooks + "/studio_sections.js").check(e.app, record);
+    if (sectionProblem) invalid("section", sectionProblem);
   } else {
     // Walk-in: no school details; a session type, plus date and venue for events outside the studio.
     for (const field of ["organization", "level", "course", "student_id", "section", "department"]) record.set(field, "");
@@ -165,6 +168,33 @@ onRecordUpdateRequest((e) => {
       throw new BadRequestError("Enter a valid email address.");
     }
     e.record.set("email", email);
+  }
+  // An admin changing a school client's school, level or course (Students → Edit): the course must be
+  // offered by that school at that level, as at the kiosk. The cashier's edits are checked in
+  // studio_cashier_edits.js. A new level's add-on rules are applied in registration_billing.pb.js.
+  const school = (e.record.getString("client_kind") || "school") === "school";
+  if (!cashierEdit && school && ["organization", "level", "course"].some(changed)) {
+    const school = e.record.getString("organization");
+    const level = e.record.getString("level");
+    const course = e.record.getString("course");
+    if (!level || !e.app.findRecordsByFilter("levels", "id = {:level} && organization = {:school}", "", 1, 0, { level, school }).length) {
+      throw new BadRequestError("Choose an academic level of the selected school.", {
+        level: new ValidationError("validation_registration_level", "Choose an academic level of the selected school."),
+      });
+    }
+    if (!course || !e.app.findRecordsByFilter("school_courses", "school_id = {:school} && level = {:level} && course_id = {:course}",
+      "", 1, 0, { school, level, course }).length) {
+      throw new BadRequestError("Choose a course offered by the selected school and academic level.", {
+        course: new ValidationError("validation_registration_course", "Choose a course offered by the selected school and academic level."),
+      });
+    }
+  }
+  // The section follows the course (admin and cashier edits alike): one of its sections when set.
+  if (school && ["organization", "level", "course", "section"].some(changed)) {
+    const problem = require(__hooks + "/studio_sections.js").check(e.app, e.record);
+    if (problem) {
+      throw new BadRequestError(problem, { section: new ValidationError("validation_registration_section", problem) });
+    }
   }
   return e.next();
 }, "registrations");

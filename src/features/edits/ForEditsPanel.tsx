@@ -24,7 +24,8 @@ interface ForEditsItem {
   state: 'ready' | 'sent' | 'changed';
   /** Why it can't be sent now ('' = it can). */
   block: string;
-  sent: { at: string; byName: string; count: number; path: string } | null;
+  /** moved: the photos were cut there (older sends were copies, read from the client's folder). */
+  sent: { at: string; byName: string; count: number; path: string; moved?: boolean } | null;
 }
 
 interface Listing { items: ForEditsItem[]; root: string }
@@ -41,7 +42,7 @@ const button = 'btn-tactile min-h-10 px-3 inline-flex items-center gap-1.5 text-
 
 /**
  * FOR EDITS: after a client has chosen their photos, the chooser or an admin presses SEND TO EDITS and
- * a copy of the chosen photos goes to the central FOR EDITS folder for the editor. Lists the clients
+ * the chosen photos are cut (moved) to the central FOR EDITS folder for the editor. Lists the clients
  * to send, the ones sent, and the ones who chose again since; View photos shows the chosen photos.
  * Used in Admin → For Edits and on the Photo Chooser.
  */
@@ -67,8 +68,8 @@ export function ForEditsPanel() {
   const send = async (item: ForEditsItem) => {
     setSending(item.id);
     try {
-      const result = await pb.send<{ copied: number; kept: number; path: string }>(`${workflowApi}/for-edits/${item.id}/send`, { method: 'POST', requestKey: null });
-      toast.success(`${item.name}: ${result.copied} photo${result.copied === 1 ? '' : 's'} copied to FOR EDITS`
+      const result = await pb.send<{ moved: number; kept: number; path: string }>(`${workflowApi}/for-edits/${item.id}/send`, { method: 'POST', requestKey: null });
+      toast.success(`${item.name}: ${result.moved} photo${result.moved === 1 ? '' : 's'} moved to FOR EDITS`
         + `${result.kept ? ` (${result.kept} already there)` : ''}.`);
       refresh();
     } catch (err) {
@@ -147,7 +148,8 @@ export function ForEditsPanel() {
         isOpen={!!asking}
         title={asking?.state === 'changed' ? 'Send again to edits' : 'Send to edits'}
         message={asking ? <>
-          Copy the {asking.selectedCount} chosen photo{asking.selectedCount === 1 ? '' : 's'} of <strong>{asking.name}</strong> to FOR EDITS?
+          Move the {asking.selectedCount} chosen photo{asking.selectedCount === 1 ? '' : 's'} of <strong>{asking.name}</strong> out of the client&apos;s folder into FOR EDITS?
+          {' '}They are cut, not copied: after this the client&apos;s selection can&apos;t change (a paid retake opens it again).
           {asking.state === 'changed' && ' Photos already there are kept (the editor may have worked on them); photos no longer chosen are moved to _NO_LONGER_SELECTED.'}
         </> : ''}
         confirmText={asking?.state === 'changed' ? 'Send again' : 'Send to edits'}
@@ -159,9 +161,12 @@ export function ForEditsPanel() {
   );
 }
 
-/** The client's chosen photos (read from their selected folder through the Chooser's image route). */
+/**
+ * The client's chosen photos: from FOR EDITS once they were cut there, otherwise from the client's
+ * selected folder (through the Chooser's image route).
+ */
 function ChosenPhotos({ item, onClose }: { item: ForEditsItem; onClose: () => void }) {
-  const path = `/chooser/${item.id}`;
+  const path = item.sent?.moved ? `/for-edits/${item.id}` : `/chooser/${item.id}`;
   const gallery = useWorkflowData<{ photos: GalleryPhoto[] }>(path, 60_000, true);
   const photos = (gallery.data?.photos ?? []).filter((photo) => photo.selected);
   const [open, setOpen] = useState<number | null>(null);
@@ -170,7 +175,7 @@ function ChosenPhotos({ item, onClose }: { item: ForEditsItem; onClose: () => vo
       {item.sent && <p className="mb-3 text-[11px] text-neutral-600">In FOR EDITS: <span className="font-mono break-all">{item.sent.path}</span></p>}
       {gallery.loading && !gallery.data && <p className="text-sm text-neutral-600">Loading photos…</p>}
       {gallery.error && <p role="alert" className="text-sm text-red-700">{gallery.error}</p>}
-      {gallery.data && !photos.length && <p className="text-sm text-neutral-600">No chosen photos found in the client&apos;s folder.</p>}
+      {gallery.data && !photos.length && <p className="text-sm text-neutral-600">No chosen photos found {item.sent?.moved ? 'in FOR EDITS' : "in the client's folder"}.</p>}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
         {photos.map((photo, index) => <Tile key={photo.id} path={path} photo={photo} onOpen={() => setOpen(index)} />)}
       </div>
