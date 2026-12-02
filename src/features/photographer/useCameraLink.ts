@@ -20,7 +20,7 @@ function savedStation() {
  */
 export function useCameraLink() {
   const { toast } = useToast();
-  const stationList = useWorkflowData<CameraStatus[]>('/camera');
+  const stationList = useWorkflowData<CameraStatus[]>('/camera', undefined, false, undefined, undefined, true);
   const { data: stations, refresh } = stationList;
   const [selectedId, setSelectedId] = useState(savedStation);
   const [live, setLive] = useState<CameraStatus | null>(null);

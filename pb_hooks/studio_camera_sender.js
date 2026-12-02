@@ -186,7 +186,7 @@ function upload(e) {
       }
       partial = "";
       remember(result.name);
-      return e.json(200, { status: result.status, name: result.name, size: written, parked: !!result.parked });
+      return e.json(200, { status: result.status, name: result.name, size: written, parked: !!result.parked, registration: result.registration || "" });
     }
     const saved = publish(root, partial, name);
     partial = "";

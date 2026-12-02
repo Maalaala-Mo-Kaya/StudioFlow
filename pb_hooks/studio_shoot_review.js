@@ -136,19 +136,83 @@ function resolve(root, dir, photo) {
   return { name, path };
 }
 
-// Opens one shot and hands it to `send(file, mime)` while the folder is still open.
-function image(app, id, auth, photoId, name, deleted, send) {
+// --- Previews ---------------------------------------------------------------------------------
+// A small copy of each shot (about 1600 px JPEG, made by the browser: Auto-send right after sending
+// the shot, or the Photo Floor after its first full download), kept in <client folder>/.previews/.
+// The gallery tiles and the one-by-one review ask for it (?preview=1), so a laptop no longer opens
+// dozens of full-size camera photos (about 100 MB each once decoded) and the Wi-Fi carries ~300 KB
+// per shot instead of the whole file. Named by the shot (shotKey): a retype, delete or restore keeps
+// it. A dot folder: the Chooser, FOR EDITS and the photo lists never see it.
+const previewDir = ".previews";
+const maxPreviewBytes = 3 << 20;
+
+function previewPath(name) {
+  return previewDir + "/" + shotKey(name).replace(/[^a-z0-9._-]+/g, "_").slice(0, 150) + ".jpg";
+}
+
+// Opens one shot and hands it to `send(file, mime, preview)` while the folder is still open.
+// `preview`: its small copy when there is one ("yes"); otherwise the shot itself ("none").
+function image(app, id, auth, photoId, name, deleted, send, preview = false) {
   workflow.staff(app, auth, ["admin", "photographer"]);
   const record = load(app, id);
   return withFolder(app, record, false, (root) => {
     if (!root) throw new NotFoundError("Photo not found.");
     const { path } = resolve(root, deleted ? trash : "", { id: photoId, name });
+    if (preview) {
+      const small = previewPath(name);
+      const info = storage.statEntry(root, small);
+      if (info?.mode().isRegular() && info.size() > 0) {
+        const file = root.open(small);
+        try { return send(file, "image/jpeg", "yes"); } finally { file.close(); }
+      }
+    }
     const mime = storage.photoMime(root, path, storage.statEntry(root, path));
     const file = root.open(path);
     try {
       if (!file.stat().mode().isRegular()) throw new NotFoundError("Photo not found.");
-      return send(file, mime);
+      return send(file, mime, preview ? "none" : "");
     } finally { file.close(); }
+  });
+}
+
+// Saves a shot's preview (raw JPEG body; ?name=<shot file name>, &deleted=1 for one in _DELETED).
+// Admin or photographer. The shot must be in the client's folder; a newer preview replaces the old.
+function savePreview(e) {
+  workflow.staff(e.app, e.auth, ["admin", "photographer"]);
+  const record = load(e.app, e.request.pathValue("id"));
+  const query = e.request.url.query();
+  const name = String(query.get("name") || "");
+  const dir = query.get("deleted") === "1" ? trash : "";
+  const size = e.request.contentLength;
+  if (!(size > 0) || size > maxPreviewBytes) throw new ApiError(413, "A preview must be a small JPEG (up to 3 MB).");
+  return withFolder(e.app, record, false, (root) => {
+    if (!root) throw new NotFoundError("Photo not found.");
+    const path = dir ? dir + "/" + name : name;
+    if (!storage.usableName(name) || /[\\/]/.test(name) || !storage.photoMime(root, path, storage.statEntry(root, path))) {
+      throw new NotFoundError("Photo not found: " + name.slice(0, 120));
+    }
+    root.mkdirAll(previewDir, 0o750);
+    const target = previewPath(name);
+    const partial = target + "." + $security.randomStringWithAlphabet(12, "abcdefghijklmnopqrstuvwxyz0123456789") + ".part";
+    try {
+      // O_WRONLY | O_CREATE | O_EXCL.
+      const file = root.openFile(partial, 0x1 | 0x40 | 0x80, 0o640);
+      let written = 0;
+      try {
+        written = file.readFrom(e.request.body);
+        file.sync();
+      } finally { file.close(); }
+      if (written !== size) throw new BadRequestError("The preview arrived incomplete.");
+      const head = new Uint8Array(3);
+      const check = root.open(partial);
+      try { check.readAt(head, 0); } finally { check.close(); }
+      if (head[0] !== 0xff || head[1] !== 0xd8 || head[2] !== 0xff) throw new BadRequestError("A preview must be a JPEG.");
+      if (storage.statEntry(root, target)) root.remove(target);
+      root.rename(partial, target);
+    } finally {
+      try { root.remove(partial); } catch (_) { /* renamed or never made */ }
+    }
+    return { status: "saved", bytes: size };
   });
 }
 
@@ -212,7 +276,7 @@ function change(app, id, auth, photos, restore) {
       return { moved, ...shots(root, folder, require(__hooks + "/studio_shot_types.js").origins(tx, record.id)), canEdit: true, reason: "" };
     });
   });
-  require(__hooks + "/studio_station_events.js").notify(app);
+  require(__hooks + "/studio_station_events.js").notifyCamera(app);
   return result;
 }
 
@@ -256,7 +320,7 @@ function retag(app, id, auth, photo, rawCode) {
       return { renamed: name, ...shots(root, folder, types.origins(tx, record.id)), canEdit: true, reason: "" };
     });
   });
-  require(__hooks + "/studio_station_events.js").notify(app);
+  require(__hooks + "/studio_station_events.js").notifyCamera(app);
   return result;
 }
 
@@ -537,4 +601,4 @@ function uploadDone(app, id, auth, count) {
   return { recorded: shots };
 }
 
-module.exports = { change, image, list, reshoot, retag, retake, shotKey, trash, upload, uploadBlock, uploadDone };
+module.exports = { change, image, list, previewPath, reshoot, retag, retake, savePreview, shotKey, trash, upload, uploadBlock, uploadDone };

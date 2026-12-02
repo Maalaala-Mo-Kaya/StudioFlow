@@ -11,13 +11,20 @@ routerAdd("GET", "/api/studioflow/shoot/{id}/photos", (e) => {
 routerAdd("GET", "/api/studioflow/shoot/{id}/image/{photo}", (e) => {
   const review = require(__hooks + "/studio_shoot_review.js");
   const query = e.request.url.query();
+  // ?preview=1: the shot's small copy when there is one (X-Preview: yes), else the shot (X-Preview: none).
   return review.image(e.app, e.request.pathValue("id"), e.auth, e.request.pathValue("photo"), query.get("name"),
-    query.get("deleted") === "1", (file, mime) => {
+    query.get("deleted") === "1", (file, mime, preview) => {
       e.response.header().set("Cache-Control", "private, no-store");
       e.response.header().set("X-Content-Type-Options", "nosniff");
+      if (preview) e.response.header().set("X-Preview", preview);
       return e.stream(200, mime, file);
-    });
+    }, query.get("preview") === "1");
 }, $apis.requireAuth("users"));
+
+// A shot's preview (studio_shoot_review.js savePreview): raw JPEG body, ?name=<shot file name>.
+routerAdd("POST", "/api/studioflow/shoot-preview/{id}", (e) => {
+  return e.json(200, require(__hooks + "/studio_shoot_review.js").savePreview(e));
+}, $apis.requireAuth("users"), $apis.bodyLimit(4 << 20));
 
 // Card upload (photos shot untethered): one file per request, raw body, ?name=<file name>.
 routerAdd("POST", "/api/studioflow/shoot-upload/{id}", (e) => {

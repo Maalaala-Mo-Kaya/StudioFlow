@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronLeft, ChevronRight, Eye, EyeOff, HardDriveUpload, Images, RotateCcw, Tags, Trash2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eye, EyeOff, HardDriveUpload, Images, Maximize, RotateCcw, Tags, Trash2, X } from 'lucide-react';
 import { pb } from '../../../db/pocketbase';
 import { useWorkflowData, workflowApi, workflowError } from '../../../hooks/useWorkflowData';
-import { prefetchAuthedImage, useAuthedImage } from '../../../hooks/useAuthedImage';
+import { prefetchAuthedImage, useAuthedImage, type ShrinkOptions } from '../../../hooks/useAuthedImage';
+import { uploadPreview } from '../../../utils/photoPreview';
 import { useToast } from '../../../context/ToastContext';
 import { DataFeedback } from '../../../components/common/DataFeedback';
 import { PhotoLoadStatus } from '../../../components/common/PhotoLoadStatus';
@@ -29,8 +30,18 @@ const menuHiddenKey = 'studioflow-viewer-menu-hidden';
 
 // `v` (the file time) makes a new shot that reuses an old file name a different address, so the
 // shared image cache never shows the old picture for it.
-const imageUrl = (registrationId: string, shot: Shot, deleted: boolean) =>
-  `${workflowApi}/shoot/${registrationId}/image/${shot.id}?${new URLSearchParams({ name: shot.name, v: String(shot.modified), ...(deleted ? { deleted: '1' } : {}) })}`;
+// `preview` (the default): the shot's small copy (pb_hooks/studio_shoot_review.js "Previews"), or the
+// shot itself while it has none; `false`: always the full-size shot (Full size in the viewer).
+const imageUrl = (registrationId: string, shot: Shot, deleted: boolean, preview = true) =>
+  `${workflowApi}/shoot/${registrationId}/image/${shot.id}?${new URLSearchParams({
+    name: shot.name, v: String(shot.modified), ...(deleted ? { deleted: '1' } : {}), ...(preview ? { preview: '1' } : {}),
+  })}`;
+
+// A shot that came full size (no preview yet) is shrunk here, and the small copy saved on the server
+// for the next look and the other devices.
+const shrinkFor = (registrationId: string, shot: Shot, deleted: boolean): ShrinkOptions => ({
+  upload: (preview) => { void uploadPreview(pb.buildURL(workflowApi), pb.authStore.token, registrationId, shot.name, preview, deleted); },
+});
 /** The same shot before and after a type change (the change renames it, so its id changes). */
 const shotKey = (shot: Shot) => `${untagged(shot.name).toLowerCase()}|${shot.size}|${shot.modified}`;
 
@@ -88,7 +99,7 @@ export const ShootGallery: React.FC<{
   statusStrip?: React.ReactNode;
 }> = ({ registrationId, listing, shotType, onShotType, onEditMenu, onPendingChange, stationId, userId, isAdmin, statusStrip }) => {
   const { toast } = useToast();
-  const live = useWorkflowData<ShootData>(`/shoot/${registrationId}/photos`, 4_000, true, undefined, 15_000);
+  const live = useWorkflowData<ShootData>(`/shoot/${registrationId}/photos`, 4_000, true, undefined, 15_000, true);
   // A delete, restore or type answer is newer than the last poll, until the next poll arrives.
   const [override, setOverride] = useState<{ base?: ShootData; data: ShootData }>();
   // Changes are sent one after another, in the order chosen: a fast reviewer's next choice waits its
@@ -136,7 +147,7 @@ export const ShootGallery: React.FC<{
   // While one new shot is on screen, the next one downloads, so the review moves on without waiting.
   const nextReview = pending[1];
   useEffect(() => {
-    if (nextReview) prefetchAuthedImage(imageUrl(registrationId, nextReview, false));
+    if (nextReview) prefetchAuthedImage(imageUrl(registrationId, nextReview, false), shrinkFor(registrationId, nextReview, false));
   }, [nextReview, registrationId]);
   // Reported when the count changes (the page's callback may be a new function on every render).
   const reportPending = useRef(onPendingChange);
@@ -429,7 +440,7 @@ function ShotTile({ registrationId, shot, types, deleted = false, isNew = false,
   onOpen?: () => void; onDelete?: () => void; onRestore?: () => void;
 }) {
   const tile = useRef<HTMLElement>(null);
-  const image = useAuthedImage(imageUrl(registrationId, shot, deleted), tile);
+  const image = useAuthedImage(imageUrl(registrationId, shot, deleted), tile, 2, shrinkFor(registrationId, shot, deleted));
   return (
     <article ref={tile} className={`min-w-0 border bg-panel ${deleted ? 'border-dashed border-neutral-400 opacity-70' : 'border-line'}`}>
       <div className="relative">
@@ -478,8 +489,12 @@ function ShotViewer({ registrationId, shots, index, canEdit, review, locked = ''
 }) {
   const shot = shots[index];
   const frame = useRef<HTMLDivElement>(null);
-  // The photo on screen downloads before the gallery tiles.
-  const image = useAuthedImage(imageUrl(registrationId, shot, false), frame, 0);
+  // The photo on screen downloads before the gallery tiles: its preview, or the full-size shot on
+  // demand (Full size, F) to check focus. Back to the preview on the next shot.
+  const [fullOf, setFullOf] = useState('');
+  const full = fullOf === shot.id;
+  const toggleFull = useCallback(() => setFullOf((current) => (current === shot.id ? '' : shot.id)), [shot.id]);
+  const image = useAuthedImage(imageUrl(registrationId, shot, false, !full), frame, 0, full ? undefined : shrinkFor(registrationId, shot, false));
   const [menuHidden, setMenuHidden] = useState(() => readFlag(menuHiddenKey, false));
   const toggleMenu = useCallback(() => setMenuHidden((hidden) => { writeFlag(menuHiddenKey, !hidden); return !hidden; }), []);
   // A shot whose type isn't on this photographer's menu still shows it.
@@ -495,6 +510,7 @@ function ShotViewer({ registrationId, shots, index, canEdit, review, locked = ''
       else if (event.key === 'Delete' && canEdit) onDelete(shot);
       else if ((event.key === 'Enter' || event.key === ' ') && onKeep) { event.preventDefault(); onKeep(shot); }
       else if (event.key.toLowerCase() === 'h') toggleMenu();
+      else if (event.key.toLowerCase() === 'f') toggleFull();
       else if (canEdit && /^[0-9]$/.test(event.key)) {
         const number = Number(event.key);
         if (number === 0) onRetag(shot, '');
@@ -504,7 +520,7 @@ function ShotViewer({ registrationId, shots, index, canEdit, review, locked = ''
     // Capture phase, so the popup underneath doesn't also close on Esc.
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [index, shots.length, shot, canEdit, options, onMove, onDelete, onRetag, onKeep, onClose, toggleMenu]);
+  }, [index, shots.length, shot, canEdit, options, onMove, onDelete, onRetag, onKeep, onClose, toggleMenu, toggleFull]);
 
   const nav = 'w-11 h-11 shrink-0 flex items-center justify-center border border-line bg-canvas text-ink cursor-pointer disabled:opacity-30';
   return createPortal(
@@ -524,6 +540,11 @@ function ShotViewer({ registrationId, shots, index, canEdit, review, locked = ''
         )}
         {strip && <div className="hidden min-w-0 max-w-2xl flex-1 sm:block">{strip}</div>}
         <div className="flex shrink-0 gap-2">
+          <button type="button" onClick={toggleFull} aria-pressed={full}
+            aria-label={full ? 'Back to the quick preview' : 'Show the full-size photo (to check focus)'}
+            title={full ? 'Quick preview (F)' : 'Full size, to check focus (F)'} className={nav}>
+            <Maximize size={18} />
+          </button>
           <button type="button" onClick={toggleMenu} aria-pressed={!menuHidden}
             aria-label={menuHidden ? 'Show the menu' : 'Hide the menu to see the whole photo'}
             title={menuHidden ? 'Show the menu (H)' : 'Hide the menu (H)'} className={nav}>
@@ -587,7 +608,7 @@ function ShotViewer({ registrationId, shots, index, canEdit, review, locked = ''
       <p className="m-0 text-center text-[11px] text-neutral-400">
         {review
           ? 'Enter keeps it as it is · 1–9 another type (0 no type) · Delete · then the next new shot shows · H hide menu · Esc to pause'
-          : 'Delete key to delete · 1–9 to set the type · 0 no type · H hide menu · ← → to move · Esc to close'}
+          : 'Delete key to delete · 1–9 to set the type · 0 no type · F full size · H hide menu · ← → to move · Esc to close'}
       </p>
     </div>,
     document.body,

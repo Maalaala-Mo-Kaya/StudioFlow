@@ -8,6 +8,7 @@ import { createEngine, UploadError, type AutoSendEngine, type ShotInfo } from '.
 import { browserFolder } from './browserFolder';
 import { typeAt } from './typeHistory';
 import type { Asleep, FromWorker, ToWorker, WorkerConfig } from './workerProtocol';
+import { makePreview, PREVIEW_ABOVE_BYTES, uploadPreview } from '../../../utils/photoPreview';
 
 // The app is type-checked with the DOM lib only (adding the webworker lib would clash with it).
 const scope = self as unknown as {
@@ -48,12 +49,25 @@ async function uploadShot(name: string, body: Blob, uploadId: string, shot: Shot
   } finally {
     clearTimeout(timer);
   }
-  const reply = await response.json().catch(() => ({})) as { status?: string; name?: string; message?: string };
+  const reply = await response.json().catch(() => ({})) as { status?: string; name?: string; message?: string; registration?: string };
   if (!response.ok) {
     const code = reply.status === 'unassigned' || reply.status === 'raw-off' ? reply.status : '';
     throw new UploadError(reply.message || `StudioFlow answered ${response.status}.`, response.status, code);
   }
+  // The gallery's small copy, made here from the bytes just sent, so the Photo Floor never has to
+  // download (and open) the full-size shot. In the background: the next shot doesn't wait for it.
+  if (reply.status === 'saved' && reply.registration && reply.name && /\.jpe?g$/i.test(reply.name) && body.size > PREVIEW_ABOVE_BYTES) {
+    previews = previews.then(() => sendPreview(apiBase, token, reply.registration!, reply.name!, body)).catch(() => {});
+  }
   return { status: reply.status as 'saved' | 'already', name: reply.name || name };
+}
+
+/** One preview at a time, so a burst of shots doesn't decode several full-size photos at once. */
+let previews: Promise<void> = Promise.resolve();
+
+async function sendPreview(apiBase: string, token: string, registration: string, name: string, shot: Blob) {
+  const preview = await makePreview(shot);
+  if (preview) await uploadPreview(apiBase, token, registration, name, preview);
 }
 
 async function heartbeat() {

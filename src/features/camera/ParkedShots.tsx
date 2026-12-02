@@ -31,7 +31,7 @@ const sizeLabel = (bytes: number) => bytes >= 1_048_576 ? `${(bytes / 1_048_576)
  */
 export const ParkedShots: React.FC = () => {
   const { toast } = useToast();
-  const { data, loading, refreshing, error, refresh } = useWorkflowData<ParkedShot[]>('/camera-parked', 30_000, true);
+  const { data, loading, refreshing, error, refresh } = useWorkflowData<ParkedShot[]>('/camera-parked', 30_000, true, undefined, undefined, true);
   const [override, setOverride] = useState<{ base?: ParkedShot[]; shots: ParkedShot[] }>();
   const [asking, setAsking] = useState<{ shot: ParkedShot; action: Action } | null>(null);
   const shots = override && override.base === data ? override.shots : data;
