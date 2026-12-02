@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { pb } from '../db/pocketbase';
+import { makePreview, PREVIEW_ABOVE_BYTES } from '../utils/photoPreview';
 
 // Staff-only photos are fetched with the staff token and shown through object URLs. One download
 // per photo is shared by everything that shows it (a gallery tile and the full-screen view), and
@@ -30,6 +31,13 @@ export interface PhotoProgress {
 /** Lower is sooner: the full-screen photo, then the next one to review, then gallery tiles. */
 export type PhotoPriority = 0 | 1 | 2;
 
+/**
+ * For a preview URL (the Photo Floor gallery): when the server sent the full-size shot (no preview
+ * yet), keep only a small copy of it here (photoPreview.ts) and hand that to `upload`, so the server
+ * keeps it for the next look and for other devices.
+ */
+export interface ShrinkOptions { upload?: (preview: Blob) => void }
+
 interface Entry {
   url: string;
   promise: Promise<string>;
@@ -41,6 +49,7 @@ interface Entry {
   progress: PhotoProgress;
   listeners: Set<(progress: PhotoProgress) => void>;
   run: () => void;
+  shrink?: ShrinkOptions;
 }
 
 const entries = new Map<string, Entry>();
@@ -144,11 +153,11 @@ async function attempt(entry: Entry): Promise<Blob> {
   }
 }
 
-function acquire(url: string, priority: PhotoPriority) {
+function acquire(url: string, priority: PhotoPriority, shrink?: ShrinkOptions) {
   let entry = entries.get(url);
   if (!entry) {
     const created = {
-      url, users: 0, used: Date.now(), priority, order: order++, listeners: new Set(),
+      url, users: 0, used: Date.now(), priority, order: order++, listeners: new Set(), shrink,
       progress: { phase: 'queued', ahead: 0, loaded: 0, total: 0, attempt: 1, since: Date.now(), error: '' },
     } as unknown as Entry;
     created.promise = new Promise<string>((resolve, reject) => {
@@ -158,7 +167,15 @@ function acquire(url: string, priority: PhotoPriority) {
             for (let tries = 1; ; tries++) {
               notify(created, { phase: 'connecting', attempt: tries, since: Date.now(), loaded: 0 });
               try {
-                const blob = await attempt(created);
+                let blob = await attempt(created);
+                if (created.shrink && blob.size > PREVIEW_ABOVE_BYTES) {
+                  // The full-size shot came: keep only its small copy (a full one is ~100 MB opened).
+                  const small = await makePreview(blob);
+                  if (small) {
+                    blob = small;
+                    created.shrink.upload?.(small);
+                  }
+                }
                 created.objectUrl = URL.createObjectURL(blob);
                 notify(created, { phase: 'done', since: Date.now(), error: '' });
                 resolve(created.objectUrl);
@@ -214,15 +231,18 @@ function release(entry: Entry) {
 }
 
 /** Starts downloading a photo now (e.g. the next one to review), so it shows at once later. */
-export function prefetchAuthedImage(url: string) {
-  const entry = acquire(url, 1);
+export function prefetchAuthedImage(url: string, shrink?: ShrinkOptions) {
+  const entry = acquire(url, 1, shrink);
   void entry.promise.catch(() => {}).finally(() => release(entry));
 }
 
 // Loads a staff-only photo once its element scrolls near the screen.
-export function useAuthedImage(url: string | null, ref: RefObject<Element | null>, priority: PhotoPriority = 2) {
+export function useAuthedImage(url: string | null, ref: RefObject<Element | null>, priority: PhotoPriority = 2, shrink?: ShrinkOptions) {
   const [state, setState] = useState<{ key: string; objectUrl: string; failed: boolean; progress?: PhotoProgress }>();
   const [tries, setTries] = useState(0);
+  // Read when the download starts (not a reason to download again).
+  const shrinkRef = useRef(shrink);
+  useEffect(() => { shrinkRef.current = shrink; });
   const key = `${tries}|${url}`;
 
   useEffect(() => {
@@ -235,7 +255,7 @@ export function useAuthedImage(url: string | null, ref: RefObject<Element | null
     const observer = new IntersectionObserver(([seen]) => {
       if (!seen?.isIntersecting || entry) return;
       observer.disconnect();
-      entry = acquire(url, priority);
+      entry = acquire(url, priority, shrinkRef.current);
       entry.listeners.add(listen);
       listen(entry.progress);
       entry.promise

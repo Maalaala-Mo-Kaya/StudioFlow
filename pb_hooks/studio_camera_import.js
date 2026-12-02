@@ -922,7 +922,8 @@ function fileUpload(app, id, partial, name, shotTime, options) {
       .bind({ id, time, ms: Date.now(), reg: link.reg, started: link.started }).execute();
   }
   require(__hooks + "/studio_station_events.js").notifyCamera(app);
-  return { status: result.duplicate ? "already" : "saved", name: result.rel.split("/").pop() };
+  // registration: where it was filed, so Auto-send can send the shot's preview there.
+  return { status: result.duplicate ? "already" : "saved", name: result.rel.split("/").pop(), registration: registration.id };
 }
 
 // --- Late shots kept on the server (admin) ---------------------------------------------------------

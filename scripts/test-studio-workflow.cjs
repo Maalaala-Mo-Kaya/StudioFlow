@@ -1560,7 +1560,38 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     + new URLSearchParams({ name: photo.name, ...(deleted ? { deleted: '1' } : {}) }), { token, status }).then((r) => r.payload);
   assert.deepEqual(await shotImage(bad), droppedBytes.get('IMG_0004.jpg'));
   await shotImage(bad, false, cashier, 403);
+  // Previews: ?preview=1 sends the shot itself until it has a small copy, then the copy. Saved only
+  // for a shot of the client, only as a JPEG, by photographers / admins.
+  const previewOf = (photo, deleted = false) => fetch(`${host}${shootApi}/image/${photo.id}?` + new URLSearchParams({
+    name: photo.name, preview: '1', ...(deleted ? { deleted: '1' } : {}) }), { headers: { Authorization: photographer } });
+  let previewReply = await previewOf(bad);
+  assert.equal(previewReply.headers.get('x-preview'), 'none');
+  assert.deepEqual(Buffer.from(await previewReply.arrayBuffer()), droppedBytes.get('IMG_0004.jpg'));
+  const smallCopy = Buffer.concat([jpeg.subarray(0, -2), Buffer.from('preview'), Buffer.from([0xff, 0xd9])]);
+  const putPreview = (name, bytes, token = photographer) => fetch(`${host}${api}/shoot-preview/${onSet.id}?` + new URLSearchParams({ name }), {
+    method: 'POST', headers: { Authorization: token, 'Content-Type': 'image/jpeg' }, body: bytes });
+  assert.equal((await putPreview(bad.name, smallCopy, cashier)).status, 403);
+  assert.equal((await putPreview(bad.name, smallCopy, chooser.token)).status, 403);
+  assert.equal((await putPreview(bad.name, Buffer.from('not a jpeg at all'))).status, 400);
+  assert.equal((await putPreview('NOPE_0001.jpg', smallCopy)).status, 404);
+  assert.equal((await putPreview('../IMG_0004.jpg', smallCopy)).status, 404);
+  assert.equal((await putPreview(bad.name, smallCopy)).status, 200);
+  previewReply = await previewOf(bad);
+  assert.equal(previewReply.headers.get('x-preview'), 'yes');
+  assert.deepEqual(Buffer.from(await previewReply.arrayBuffer()), smallCopy);
+  assert.deepEqual(await shotImage(bad), droppedBytes.get('IMG_0004.jpg'), 'Without ?preview: the shot itself.');
+  assert.ok(!(await shots()).photos.some((photo) => photo.name.startsWith('.')), 'The previews folder is not a shot.');
+  // A shot change tells only the camera screens ("studioflow-camera"), not every station.
+  const shotWatch = new AbortController();
+  const readShotEvent = readRealtime(await fetch(host + '/api/realtime', { signal: shotWatch.signal }));
+  const shotClient = await readShotEvent('PB_CONNECT');
+  await send('/api/realtime', { method: 'POST', token: photographer, status: 204,
+    body: { clientId: shotClient.clientId, subscriptions: ['studioflow-camera', 'studioflow-workflow'] } });
   gallery = await shootChange('delete', [bad, bad]);
+  assert.deepEqual(await Promise.race([readShotEvent('studioflow-camera'), delay(4000, 'timeout', { ref: false })]), {});
+  const workflowEvent = readShotEvent('studioflow-workflow').catch(() => 'closed');
+  assert.equal(await Promise.race([workflowEvent, delay(1500, 'none', { ref: false })]), 'none', 'Deleting a shot does not reload every station.');
+  shotWatch.abort();
   assert.deepEqual(gallery.moved, ['IMG_0004.jpg']);
   assert.ok(!gallery.photos.some((photo) => photo.name === 'IMG_0004.jpg'));
   assert.ok(!(await readdir(clientDir)).includes('IMG_0004.jpg'));
@@ -1569,6 +1600,9 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.deepEqual(await readdir(join(clientDir, '_DELETED', 'RAW')), ['IMG_0004.CR3']);
   const binned = shotNamed(gallery.deleted, 'IMG_0004.jpg');
   assert.deepEqual(await shotImage(binned, true), droppedBytes.get('IMG_0004.jpg'));
+  previewReply = await previewOf(binned, true);
+  assert.equal(previewReply.headers.get('x-preview'), 'yes', 'A deleted shot keeps its preview.');
+  assert.deepEqual(Buffer.from(await previewReply.arrayBuffer()), smallCopy);
   await shootChange('delete', [bad], photographer, 404);
   // Restoring while a new shot took the name keeps both files.
   await writeFile(join(clientDir, 'IMG_0004.jpg'), jpeg);
