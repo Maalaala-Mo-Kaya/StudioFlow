@@ -53,7 +53,7 @@ const shot = (n) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer
     const form = new FormData();
     for (const [key, value] of Object.entries({
       family_name: 'Big', given_name: 'Group', gender: 'male', mobile_number: '09170000000', organization: school.id, level: level.id,
-      course, package: pkg.id, student_id: 'FILING-1', terms_accepted: 'true', email: 'filing@example.test', add_ons: '[]',
+      course, package: pkg.id, student_id: 'FILING-1', section: 'A', terms_accepted: 'true', email: 'filing@example.test', add_ons: '[]',
       registration_version: (await send(api + '/registration-catalog')).version, registration_request_id: randomUUID(),
     })) form.set(key, value);
     form.set('signature', new Blob([png], { type: 'image/png' }), 'signature.png');

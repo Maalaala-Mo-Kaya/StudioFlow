@@ -8,6 +8,7 @@ import type { AssignSchoolCourse, Course, Level, Organization, SchoolCourse } fr
 import { catalogForLevel, STANDARD_LEVELS } from '../../../constants/courseCatalog';
 import { CourseAutocomplete } from './CourseAutocomplete';
 import { CourseQuickAdd, type QuickAddChoice } from './CourseQuickAdd';
+import { parseSectionList, SECTION_MAX, sectionProblem } from '../../../utils/sections';
 
 const catalogKey = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
 const tidy = (value: string) => value.trim().replace(/\s+/g, ' ');
@@ -26,6 +27,8 @@ interface SchoolCoursesModalProps {
   onAddCourse: (assignment: AssignSchoolCourse) => Promise<void>;
   onUpdateCourse: (id: string, name: string, code: string) => Promise<void>;
   onRemoveCourse: (assignmentId: string) => Promise<void>;
+  /** The sections of a course here (the kiosk lists them; FOR EDITS files clients by them). */
+  onSetSections: (assignmentId: string, sections: string[]) => Promise<void>;
   onClose: () => void;
 }
 
@@ -35,7 +38,7 @@ interface SchoolCoursesModalProps {
  * first course (a level with nothing to pick would only confuse students at the kiosk).
  */
 export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
-  school, levels, courses, schoolCourses, courseCatalogStatus, onAddCourse, onUpdateCourse, onRemoveCourse, onClose,
+  school, levels, courses, schoolCourses, courseCatalogStatus, onAddCourse, onUpdateCourse, onRemoveCourse, onSetSections, onClose,
 }) => {
   const { toast } = useToast();
   const schoolLevels = levels.filter((level) => level.organization === school.id)
@@ -97,6 +100,27 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
   const [editName, setEditName] = useState('');
   const [editCode, setEditCode] = useState('');
   const [removing, setRemoving] = useState<{ course: Course; assignmentId: string } | null>(null);
+  // Sections of one course: typed as "4A, 4B, 4C" or one per line.
+  const [sectionsOf, setSectionsOf] = useState<{ course: Course; assignment: SchoolCourse } | null>(null);
+  const [sectionsText, setSectionsText] = useState('');
+  const [savingSections, setSavingSections] = useState(false);
+  const sectionList = parseSectionList(sectionsText);
+  const tooLong = sectionList.find((section) => sectionProblem(section, []) !== '');
+  const saveSections = async () => {
+    if (!sectionsOf || tooLong) return;
+    setSavingSections(true);
+    try {
+      await onSetSections(sectionsOf.assignment.id, sectionList);
+      toast.success(sectionList.length
+        ? `${sectionsOf.course.code || sectionsOf.course.name}: ${sectionList.length} section${sectionList.length === 1 ? '' : 's'} saved.`
+        : `${sectionsOf.course.code || sectionsOf.course.name}: sections cleared. Clients type their section.`);
+      setSectionsOf(null);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Could not save the sections.');
+    } finally {
+      setSavingSections(false);
+    }
+  };
 
   const added = (label: string) => {
     toast.success(isNewLevel
@@ -237,10 +261,17 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
             {levelCourses.length > 0 && (
               <ul className="m-0 grid list-none gap-1.5 p-0 sm:grid-cols-2">
                 {levelCourses.map(({ assignment, course }) => (
-                  <li key={assignment.id} className="flex items-center justify-between gap-2 border border-line bg-canvas p-2">
+                  <li key={assignment.id} className="flex items-start justify-between gap-2 border border-line bg-canvas p-2">
                     <span className="min-w-0 wrap-anywhere">
                       {course.code && <b className="mr-1.5 font-mono text-gold-soft">{course.code}</b>}
                       <span className="font-semibold text-ink">{course.name}</span>
+                      <button type="button"
+                        onClick={() => { setSectionsOf({ course, assignment }); setSectionsText((assignment.sections ?? []).join(', ')); }}
+                        className={`mt-1 block text-left text-[10px] font-bold underline cursor-pointer ${assignment.sections?.length ? 'text-neutral-600' : 'text-red-600'}`}>
+                        {assignment.sections?.length
+                          ? `Sections: ${assignment.sections.join(', ')}`
+                          : 'No sections yet · add them'}
+                      </button>
                     </span>
                     <span className={recordActionGroup}>
                       <RecordActionButton variant="edit" recordName={course.name}
@@ -304,6 +335,40 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
             <label className="block text-[11px] font-black uppercase">Short code (acronym)
               <input value={editCode} onChange={(event) => setEditCode(event.target.value)} className="mt-1 block min-h-10 w-full border border-neutral-400 bg-panel px-2 font-mono text-sm uppercase" />
             </label>
+          </div>
+        </Modal>
+      )}
+      {sectionsOf && (
+        <Modal title={`Sections of ${sectionsOf.course.code || sectionsOf.course.name}`} subtitle={`${activeName} · ${school.code || school.name}`}
+          icon={BookOpen} size="md" busy={savingSections} onClose={() => setSectionsOf(null)}
+          footer={<>
+            <button type="button" onClick={() => setSectionsOf(null)} className="btn-tactile min-h-10 border border-line px-4 text-xs font-black uppercase cursor-pointer">Cancel</button>
+            <button type="button" onClick={() => void saveSections()} disabled={savingSections || !!tooLong}
+              className="btn-tactile min-h-10 bg-gold px-4 text-xs font-black uppercase text-on-gold cursor-pointer disabled:opacity-40">
+              {savingSections ? 'Saving…' : 'Save sections'}
+            </button>
+          </>}>
+          <div className="space-y-3 font-sans text-xs">
+            <p className="m-0 text-[11px] text-neutral-600 leading-relaxed">
+              Students of this {courseWord(activeName, 1)} pick their section from this list at the kiosk, so the photos sent
+              to FOR EDITS are filed the same way: date › level › {courseWord(activeName, 1)} › section. With no sections, students type their own.
+            </p>
+            <label className="block text-[11px] font-black uppercase">Sections (separate with commas or new lines)
+              <textarea value={sectionsText} rows={4} onChange={(event) => setSectionsText(event.target.value)}
+                placeholder="4A, 4B, 4C" className="mt-1 block w-full border border-neutral-400 bg-panel p-2 font-mono text-sm uppercase" />
+            </label>
+            {sectionList.length > 0 && (
+              <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0" aria-label="Sections to save">
+                {sectionList.map((section) => (
+                  <li key={section} className="border border-gold px-2 py-0.5 font-mono text-[11px] font-bold text-ink">{section}</li>
+                ))}
+              </ul>
+            )}
+            {tooLong && (
+              <p role="alert" className="m-0 text-[11px] font-bold text-red-600">
+                "{tooLong}" can't be a section: keep it under {SECTION_MAX} characters, without {'< > : " / \\ | ? *'}
+              </p>
+            )}
           </div>
         </Modal>
       )}

@@ -1,5 +1,5 @@
 export const registrationFields = [
-  'client_kind', 'family_name', 'given_name', 'middle_name', 'gender', 'organization', 'level', 'course',
+  'client_kind', 'family_name', 'given_name', 'middle_name', 'gender', 'organization', 'level', 'course', 'section',
   'session_type', 'event_date', 'event_venue', 'email',
   'mobile_number', 'package', 'package_options', 'makeup_look', 'makeup_look_note', 'terms_accepted', 'signature',
 ] as const;

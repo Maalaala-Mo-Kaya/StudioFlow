@@ -158,7 +158,7 @@ async function registerAndPay(amountPaid) {
   const version = (await send(api + '/registration-catalog')).payload.version;
   const form = new FormData();
   for (const [key, value] of Object.entries({
-    family_name: 'Owner', given_name: 'Test', middle_name: 'Q', gender: 'female', client_kind: 'school', student_id: 'OW-' + randomUUID().slice(0, 8),
+    family_name: 'Owner', given_name: 'Test', middle_name: 'Q', gender: 'female', client_kind: 'school', student_id: 'OW-' + randomUUID().slice(0, 8), section: 'A',
     organization: s.school.id, level: s.level.id, course: s.course, mobile_number: '0917-000-0000', email: 'o@x.test', package: s.pkg.id,
     add_ons: '[]', package_options: '[]', payment_type: 'full', terms_accepted: 'true', registration_version: version, registration_request_id: randomUUID(),
   })) form.set(key, value);

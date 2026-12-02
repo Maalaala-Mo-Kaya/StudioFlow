@@ -131,8 +131,10 @@ function snapshotPackage(pkg) {
  * Add-ons already on the job order (`previous`) keep the price they were sold at; new ones must be
  * active catalog items offered to this type of client, and take today's price.
  * Unknown, inactive, repeated or wrong-client-type add-ons are refused.
+ * `anyLevel` (the admin's MUA billing fix, studio_mua_fix.js): a school client may take an add-on made
+ * for another school level (the same service at that level's price), to correct what was charged.
  */
-function priceAddOns(app, selections, previous = [], clientKind = "school", levelKind = "") {
+function priceAddOns(app, selections, previous = [], clientKind = "school", levelKind = "", { anyLevel = false } = {}) {
   if (!Array.isArray(selections)) throw new BadRequestError("Invalid add-on selection.");
   const kept = new Map(previous.filter((item) => item?.id).map((item) => [item.id, item]));
   const legacy = previous.filter((item) => item && !item.id);
@@ -160,7 +162,7 @@ function priceAddOns(app, selections, previous = [], clientKind = "school", leve
       throw new BadRequestError(`"${item.getString("name")}" is not offered to ${clientKind === "walkin" ? "walk-in" : "school"} clients.`);
     }
     // An add-on for some school levels only (its price is set for them).
-    if (!offeredTo(item, clientKind, levelKind)) {
+    if (!(anyLevel && clientKind === "school") && !offeredTo(item, clientKind, levelKind)) {
       const levels = require(__hooks + "/studio_levels.js");
       throw new BadRequestError(`"${item.getString("name")}" is for ${levels.levelNames(app, levels.packageLevels(item))} clients only. Choose the add-on for this client's level.`);
     }

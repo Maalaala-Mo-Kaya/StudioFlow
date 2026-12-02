@@ -3,6 +3,7 @@ import type { Organization, Level, Course } from '../../../types';
 import { genderOptions, registrationNameLimit, validationProps, type RegistrationErrors } from '../registrationValidation';
 import { RegistrationFieldError } from './RegistrationFieldError';
 import { SearchableSelect } from '../../../components/common/SearchableSelect';
+import { SECTION_MAX } from '../../../utils/sections';
 
 /**
  * Names are saved in CAPITALS (the server does it too): they turn to capitals as they are typed,
@@ -44,6 +45,8 @@ interface ClientInfoSectionProps {
   onCourseChange: (value: string) => void;
   section: string;
   onSectionChange: (value: string) => void;
+  /** The course's sections (Admin → Schools & Courses): picked from when set, typed otherwise. */
+  sectionChoices?: string[];
   errors: RegistrationErrors;
   /** False for walk-in clients: only the name fields are shown. */
   showSchool?: boolean;
@@ -77,6 +80,7 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
   onCourseChange,
   section,
   onSectionChange,
+  sectionChoices = [],
   errors,
   showSchool = true,
   part = 'all',
@@ -107,7 +111,7 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
             aria-describedby={errors.family_name ? 'registration-family_name-error registration-name-limit' : 'registration-name-limit'}
             type="text"
             required
-            placeholder="DELA CRUZ"
+            placeholder="OTADOY"
             value={familyName}
             onChange={(e) => upperCase(e, onFamilyNameChange)}
             className={`w-full min-h-[48px] text-sm px-3.5 py-2.5 border border-neutral-400 focus:border-line bg-canvas focus:bg-panel uppercase font-bold transition ${invalidBorder}`}
@@ -123,7 +127,7 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
             aria-describedby={errors.given_name ? 'registration-given_name-error registration-name-limit' : 'registration-name-limit'}
             type="text"
             required
-            placeholder="JUAN"
+            placeholder="KENT JAY"
             value={givenName}
             onChange={(e) => upperCase(e, onGivenNameChange)}
             className={`w-full min-h-[48px] text-sm px-3.5 py-2.5 border border-neutral-400 focus:border-line bg-canvas focus:bg-panel uppercase font-bold transition ${invalidBorder}`}
@@ -138,7 +142,7 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
             {...validationProps('middle_name', errors.middle_name)}
             aria-describedby={errors.middle_name ? 'registration-middle_name-error registration-name-limit' : 'registration-name-limit'}
             type="text"
-            placeholder="SANTOS"
+            placeholder="DORIA"
             value={middleName}
             onChange={(e) => upperCase(e, onMiddleNameChange)}
             className={`w-full min-h-[48px] text-sm px-3.5 py-2.5 border border-neutral-400 focus:border-line bg-canvas focus:bg-panel uppercase font-bold transition ${invalidBorder}`}
@@ -243,16 +247,33 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
 
         <div>
           <label htmlFor="registration-section" className="block text-[11px] font-black text-ink uppercase tracking-wider mb-1.5">
-            Section (If any)
+            Section <span className="text-red-600">*</span>
           </label>
-          <input
-            id="registration-section"
-            type="text"
-            placeholder="4-A"
-            value={section}
-            onChange={(e) => onSectionChange(e.target.value)}
-            className="w-full min-h-[48px] text-sm px-3.5 py-2.5 border border-neutral-400 focus:border-line bg-canvas focus:bg-panel font-bold"
-          />
+          {sectionChoices.length > 0 ? (
+            <select
+              {...validationProps('section', errors.section)}
+              required
+              value={sectionChoices.includes(section) ? section : ''}
+              onChange={(e) => onSectionChange(e.target.value)}
+              className={`w-full min-h-[48px] text-sm px-3.5 py-2.5 border border-neutral-400 focus:border-line bg-panel font-bold ${invalidBorder}`}
+            >
+              <option value="">Select your section</option>
+              {sectionChoices.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+          ) : (
+            <input
+              {...validationProps('section', errors.section)}
+              type="text"
+              required
+              maxLength={SECTION_MAX}
+              placeholder={selectedCourseId ? '4-A' : 'Select a course first'}
+              disabled={!selectedCourseId}
+              value={section}
+              onChange={(e) => upperCase(e, onSectionChange)}
+              className={`w-full min-h-[48px] text-sm px-3.5 py-2.5 border border-neutral-400 focus:border-line bg-canvas focus:bg-panel font-bold disabled:opacity-60 ${invalidBorder}`}
+            />
+          )}
+          <RegistrationFieldError field="section" errors={errors} />
         </div>
       </div>
       </>)}

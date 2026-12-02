@@ -27,6 +27,7 @@ interface AdminOrgsTabProps {
   onAddCourse: (assignment: AssignSchoolCourse) => Promise<void>;
   onUpdateCourse: (id: string, name: string, code: string) => Promise<void>;
   onRemoveCourse: (assignmentId: string) => Promise<void>;
+  onSetSections: (assignmentId: string, sections: string[]) => Promise<void>;
 }
 
 const strandLevel = (name: string) => /senior high|shs|grade 1[12]/i.test(name);
@@ -38,7 +39,7 @@ const strandLevel = (name: string) => /senior high|shs|grade 1[12]/i.test(name);
 export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
   organizations, levels, courses, schoolCourses, courseCatalogStatus,
   newOrgName, onNewOrgNameChange, newOrgCode, onNewOrgCodeChange,
-  onAddOrg, onUpdateOrg, onToggleOrgActive, onDeleteOrg, onAddCourse, onUpdateCourse, onRemoveCourse,
+  onAddOrg, onUpdateOrg, onToggleOrgActive, onDeleteOrg, onAddCourse, onUpdateCourse, onRemoveCourse, onSetSections,
 }) => {
   const { toast } = useToast();
   const schoolPager = usePagedList(organizations, {
@@ -197,7 +198,7 @@ export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
       {openSchool && (
         <SchoolCoursesModal key={openSchool.id} school={openSchool} levels={levels} courses={courses} schoolCourses={schoolCourses}
           courseCatalogStatus={courseCatalogStatus} onAddCourse={onAddCourse} onUpdateCourse={onUpdateCourse}
-          onRemoveCourse={onRemoveCourse} onClose={() => setOpenSchoolId(null)} />
+          onRemoveCourse={onRemoveCourse} onSetSections={onSetSections} onClose={() => setOpenSchoolId(null)} />
       )}
 
       {editingOrg && (

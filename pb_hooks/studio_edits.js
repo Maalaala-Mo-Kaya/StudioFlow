@@ -1,50 +1,45 @@
 // FOR EDITS: after a client has chosen their photos, the chooser or an admin presses SEND TO EDITS and
-// a copy of the chosen photos goes into one central folder for the editor:
-//   <STUDIOFLOW_PHOTOS_ROOT>/FOR EDITS/<client folder name>/   (e.g. FOR EDITS/00018_CANDO_MANUEL_M/)
-// with EDITOR_NOTES.txt (the client's notes per photo). The client's own folders are never touched.
-// - Real copies (never hard links: editing a linked file would change the original too), written under
-//   a partial name and renamed when whole. A copy already there is never replaced (the editor may have
-//   worked on it), so sending again only adds what is new.
-// - A photo the client no longer picks (a new selection after sending) is moved into
-//   _NO_LONGER_SELECTED/ inside that folder, never deleted; picked again, it comes back.
-// - registrations.for_edits (server-owned): { at, by, by_name, count, key, folder }; `key` is the
-//   selection that was sent, so the list can say when the client chose again since ("changed").
+// the chosen photos are CUT (moved) out of the client's selected folder into one central folder for
+// the editor:
+//   <STUDIOFLOW_PHOTOS_ROOT>/FOR EDITS/<send date>/<LEVEL>/<COURSE>/<SECTION>/<client folder name>/
+//   e.g. FOR EDITS/2026-12-02/COLLEGE/BSCS/4A/00018_CANDO_MANUEL_M/ (walk-ins: <date>/WALK-IN/<SESSION>/…)
+// with EDITOR_NOTES.txt (the client's notes per photo), moved too.
+// - The date is the Manila day of the send. Both folders are under the photo root (one drive), so each
+//   photo is renamed whole, never half-copied, and never deleted. The folder is saved on the order
+//   (for_edits, { pending: true }) BEFORE anything moves: an interrupted send is finished by sending
+//   again, into the same folder (photos already there count as moved).
+// - Once sent, the client's selection is closed: the Chooser refuses to open or change it (the photos
+//   are no longer in the client's folder). A paid retake (studio_shoot_review.js) clears for_edits, so
+//   the new picks go to a new dated folder.
+// - Clients sent before photos were cut (copied, FOR EDITS/<client>/) keep their folder: sending them
+//   again moves their chosen photos there; a copy the editor may have worked on is never replaced (the
+//   client's file goes to _ORIGINALS/), and photos no longer chosen move to _NO_LONGER_SELECTED/.
+// - registrations.for_edits (server-owned): { at, by, by_name, count, key, folder, moved, pending? };
+//   `key` is the selection that was sent.
 const workflow = require(__hooks + "/studio_workflow.js");
 const storage = require(__hooks + "/studio_photo_storage.js");
 
 const editsFolder = "FOR EDITS";
 const noLongerSelected = "_NO_LONGER_SELECTED";
+const originals = "_ORIGINALS";
 const notesFile = "EDITOR_NOTES.txt";
 
 function exists(root, rel) {
   return !!storage.statEntry(root, rel);
 }
 
-// Copies `from` (in `source`) to `to` (in `target`), both os.Root folders. Never overwrites.
-function copyAcross(source, from, target, to) {
-  const partial = to + ".studioflow-partial";
-  if (exists(target, partial)) target.remove(partial);
-  const input = source.open(from);
-  try {
-    const size = input.stat().size();
-    // O_WRONLY | O_CREATE | O_EXCL.
-    const output = target.openFile(partial, 0x1 | 0x40 | 0x80, 0o640);
-    try {
-      const chunk = 1024 * 1024;
-      for (let offset = 0; offset < size; offset += chunk) {
-        const buffer = new Uint8Array(Math.min(chunk, size - offset));
-        input.readAt(buffer, offset);
-        output.writeAt(buffer, offset);
-      }
-      output.sync();
-    } finally { output.close(); }
-    if (target.stat(partial).size() !== size) throw new Error("The copy of " + from + " is incomplete.");
-  } finally { input.close(); }
-  if (exists(target, to)) {
-    target.remove(partial);
-    return;
-  }
-  target.rename(partial, to);
+function isFile(path) {
+  try { return $os.stat(path).mode().isRegular(); } catch (_) { return false; }
+}
+
+/** A free name in `dir` (absolute) for `name`: name, then stem_2.ext, stem_3.ext… */
+function freeName(dir, name) {
+  const ext = $filepath.ext(name);
+  const stem = name.slice(0, name.length - ext.length);
+  const taken = (path) => { try { $os.stat(path); return true; } catch (_) { return false; } };
+  let target = $filepath.join(dir, name);
+  for (let n = 2; taken(target); n++) target = $filepath.join(dir, stem + "_" + n + ext);
+  return target;
 }
 
 function moveAside(root, from, dir, name) {
@@ -63,58 +58,105 @@ function selectionOf(record) {
 
 const keyOf = (selection) => $security.sha256(JSON.stringify(selection.map(([path]) => String(path))));
 
+/** The order's photos were cut to FOR EDITS: its selection is closed (the Chooser can't change it). */
+function sentAway(record) {
+  const sent = workflow.json(record, "for_edits");
+  return !!(sent && (sent.moved || sent.pending));
+}
+
 /** Why this client's photos can't be sent now ("" = they can). */
 function sendBlock(record) {
   if (record.getString("status") === "cancelled") return "This job order is cancelled.";
   if (!record.getString("photo_folder")) return "This client has no photo folder yet.";
   if (workflow.json(record, "photo_pending")) return "The client's photos are being saved. Try again in a moment.";
   if (record.getFloat("photo_edit_until") > Date.now()) return "The client is still choosing. Send to edits once the selection is confirmed.";
-  if (!selectionOf(record).length) return "The client hasn't chosen any photos yet.";
+  const selection = selectionOf(record);
+  if (!selection.length) return "The client hasn't chosen any photos yet.";
+  const sent = workflow.json(record, "for_edits");
+  if (sent?.moved && !sent.pending && sent.key === keyOf(selection)) return "These photos were already sent to edits.";
   return "";
 }
 
-function displayFolder(leaf) {
-  return $filepath.join(storage.basePath(), editsFolder, leaf);
+function displayFolder(relative) {
+  return $filepath.join(storage.basePath(), editsFolder, ...String(relative).split("/"));
 }
 
-/** Sends the client's chosen photos to FOR EDITS. Admin or chooser. */
+/** Where a client's send goes, under FOR EDITS: date / level / course / section / client. */
+function folderFor(app, record, leaf) {
+  const day = require(__hooks + "/studio_numbering.js").manilaDay();
+  const name = (collection, id, field) => {
+    if (!id) return "";
+    try { return app.findRecordById(collection, id).getString(field); } catch (_) { return ""; }
+  };
+  const part = (value, fallback) => storage.segment(String(value || "").replace(/\s+/g, " ").trim().toUpperCase() || fallback);
+  if (record.getString("client_kind") === "walkin") {
+    return [day, "WALK-IN", part(name("session_types", record.getString("session_type"), "name"), "NO SESSION"), leaf].join("/");
+  }
+  const course = record.getString("course");
+  return [
+    day,
+    part(name("levels", record.getString("level"), "name"), "NO LEVEL"),
+    part(name("courses", course, "code") || name("courses", course, "name"), "NO COURSE"),
+    part(record.getString("section"), "NO SECTION"),
+    leaf,
+  ].join("/");
+}
+
+/** Cuts the client's chosen photos (and notes) to FOR EDITS. Admin or chooser. */
 function send(app, id, auth) {
   const account = workflow.staff(app, auth, ["admin", "chooser"]);
-  let record;
-  try { record = app.findRecordById("registrations", id); } catch (_) { throw new NotFoundError("Registration not found."); }
-  const block = sendBlock(record);
-  if (block) throw new ApiError(409, block);
-  const selection = selectionOf(record);
-  const folder = record.getString("photo_folder");
-  const leaf = folder.split("/").pop().toUpperCase();
+  // Saved first, so an interrupted send is finished into the same folder.
+  const plan = workflow.withRegistration(app, id, (tx, record) => {
+    const block = sendBlock(record);
+    if (block) throw new ApiError(409, block);
+    const selection = selectionOf(record);
+    const folder = record.getString("photo_folder");
+    const before = workflow.json(record, "for_edits");
+    const target = before?.folder ? String(before.folder) : folderFor(tx, record, folder.split("/").pop().toUpperCase());
+    record.set("for_edits", { ...(before || {}), folder: target, pending: true });
+    tx.save(record);
+    return { selection, folder, target };
+  });
+  const { selection, folder, target } = plan;
   const client = storage.openStudent(folder);
   if (!client) throw new ApiError(503, "The client's photo folder is not available.");
   let base = null;
-  let copied = 0;
-  let kept = 0;
+  let moved = 0;
+  let already = 0;
   try {
-    const basePath = storage.basePath();
-    $os.mkdirAll($filepath.join(basePath, editsFolder, leaf), 0o750);
-    base = $os.openRoot($filepath.join(basePath, editsFolder, leaf));
+    const clientPath = storage.displayPath(folder);
+    const full = displayFolder(target);
+    $os.mkdirAll(full, 0o750);
+    base = $os.openRoot(full);
     const chosen = new Set();
     for (const [path] of selection) {
       const name = String(path).split("/").pop();
       chosen.add(name.toLowerCase());
-      if (exists(base, name)) { kept++; continue; }
-      // Picked again: bring back the copy set aside earlier, with whatever the editor did to it.
-      const aside = noLongerSelected + "/" + name;
-      if (storage.statEntry(base, aside)?.mode().isRegular()) {
-        base.rename(aside, name);
-        kept++;
-        continue;
-      }
-      if (!storage.statEntry(client, path)?.mode().isRegular()) {
+      const from = $filepath.join(clientPath, ...String(path).split("/"));
+      const to = $filepath.join(full, name);
+      const there = isFile(to);
+      if (!isFile(from)) {
+        // Moved by an earlier (interrupted) send, or set aside earlier and picked again.
+        if (there) { already++; continue; }
+        if (storage.statEntry(base, noLongerSelected + "/" + name)?.mode().isRegular()) {
+          base.rename(noLongerSelected + "/" + name, name);
+          already++;
+          continue;
+        }
         throw new ApiError(409, "A chosen photo is missing from the client's folder (" + name + "). Open the client in the Chooser and check the selection.");
       }
-      copyAcross(client, path, base, name);
-      copied++;
+      if (there) {
+        // A copy from before photos were cut (the editor may have worked on it): keep it; the
+        // client's file goes beside it, never replacing it.
+        $os.mkdirAll($filepath.join(full, originals), 0o750);
+        $os.rename(from, freeName($filepath.join(full, originals), name));
+        already++;
+        continue;
+      }
+      $os.rename(from, to);
+      moved++;
     }
-    // No longer picked: set aside, never deleted.
+    // No longer picked (clients sent before, who chose again): set aside, never deleted.
     const listing = base.open(".");
     let entries;
     try { entries = listing.readDir(-1); } finally { listing.close(); }
@@ -123,34 +165,30 @@ function send(app, id, auth) {
       if (!entry.type().isRegular() || !storage.formats[$filepath.ext(name).toLowerCase()] || chosen.has(name.toLowerCase())) continue;
       moveAside(base, name, noLongerSelected, name);
     }
-    if (storage.statEntry(base, noLongerSelected)?.isDir()) {
-      const handle = base.open(noLongerSelected);
-      let left;
-      try { left = handle.readDir(-1).length; } finally { handle.close(); }
-      if (!left) base.remove(noLongerSelected);
+    // The client's notes for the editor, always the latest; cut too.
+    const notes = $filepath.join(clientPath, ...(storage.photoDirectories(client, folder).selected + "/" + notesFile).split("/"));
+    if (isFile(notes)) {
+      if (exists(base, notesFile)) base.remove(notesFile);
+      $os.rename(notes, $filepath.join(full, notesFile));
     }
-    // The client's notes for the editor, always the latest.
-    const notes = storage.photoDirectories(client, folder).selected + "/" + notesFile;
-    if (exists(base, notesFile)) base.remove(notesFile);
-    if (exists(client, notes)) copyAcross(client, notes, base, notesFile);
   } catch (error) {
     if (error?.status) throw error;
     app.logger().warn("Send to edits failed", "registration", id, "error", String(error));
-    throw new ApiError(503, "The photos could not all be copied to FOR EDITS (" + String(error?.message || error).slice(0, 200) + "). Try again: what was copied is kept.");
+    throw new ApiError(503, "The photos could not all be moved to FOR EDITS (" + String(error?.message || error).slice(0, 200) + "). Send again to finish: nothing is lost.");
   } finally {
     client.close();
     if (base) base.close();
   }
   const sent = {
     at: new Date().toISOString(), by: account.id, by_name: account.getString("name") || account.getString("username"),
-    count: selection.length, key: keyOf(selection), folder: leaf,
+    count: selection.length, key: keyOf(selection), folder: target, moved: true,
   };
   workflow.withRegistration(app, id, (tx, current) => {
     current.set("for_edits", sent);
     tx.save(current);
   });
   require(__hooks + "/studio_station_events.js").notify(app);
-  return { ...sent, copied, kept, path: displayFolder(leaf) };
+  return { ...sent, copied: moved, moved, kept: already, path: displayFolder(target) };
 }
 
 /** Clients with chosen photos, for the For Edits screen (admin, chooser). */
@@ -166,13 +204,14 @@ function list(app, auth) {
       const selection = selectionOf(record);
       if (!selection.length) continue;
       const sent = workflow.json(record, "for_edits");
-      const state = !sent ? "ready" : sent.key === keyOf(selection) ? "sent" : "changed";
+      const done = sent && !sent.pending && sent.at;
+      const state = !done ? "ready" : sent.key === keyOf(selection) ? "sent" : "changed";
       const summary = workflow.summary(app, record);
       items.push({
         id: record.id, name: [record.getString("family_name"), [record.getString("given_name"), record.getString("middle_name")].filter(Boolean).join(" ")].filter(Boolean).join(", "),
         jobOrderNo: record.getString("job_order_no"), school: summary.school || "", course: summary.course || "", packageName: summary.packageName || "",
         selectedCount: selection.length, state, block: sendBlock(record),
-        sent: sent ? { at: sent.at, byName: sent.by_name || "", count: sent.count || 0, path: displayFolder(sent.folder || "") } : null,
+        sent: done ? { at: sent.at, byName: sent.by_name || "", count: sent.count || 0, path: displayFolder(sent.folder || ""), moved: !!sent.moved } : null,
         chosenAt: record.getString("updated"),
       });
     }
@@ -183,4 +222,43 @@ function list(app, auth) {
   };
 }
 
-module.exports = { editsFolder, list, send, sendBlock };
+/** The photos in a client's FOR EDITS folder (View photos once they were cut there). */
+function photos(app, id, auth) {
+  workflow.staff(app, auth, ["admin", "chooser"]);
+  let record;
+  try { record = app.findRecordById("registrations", id); } catch (_) { throw new NotFoundError("Registration not found."); }
+  const sent = workflow.json(record, "for_edits");
+  if (!sent?.folder) throw new NotFoundError("This client's photos were not sent to edits.");
+  const saved = workflow.json(record, "photo_notes");
+  const notes = new Map((Array.isArray(saved) ? saved : []).map((item) => [String(item.name || "").toLowerCase(), item.note]));
+  let base;
+  try { base = $os.openRoot(displayFolder(sent.folder)); } catch (_) { return { photos: [], path: displayFolder(sent.folder) }; }
+  try {
+    const listing = base.open(".");
+    let entries;
+    try { entries = listing.readDir(-1); } finally { listing.close(); }
+    const list = [];
+    for (const entry of entries) {
+      const name = entry.name();
+      if (!entry.type().isRegular() || !storage.usableName(name) || !storage.photoMime(base, name, entry.info())) continue;
+      list.push({ id: $security.sha256(name), name, group: "edits", selected: true, note: notes.get(name.toLowerCase()) || "" });
+    }
+    return { photos: list.sort((a, b) => a.name.localeCompare(b.name)), path: displayFolder(sent.folder) };
+  } finally { base.close(); }
+}
+
+/** One photo from a client's FOR EDITS folder, for streaming: { root, name, mime } (close root). */
+function openPhoto(app, id, auth, photo, name) {
+  workflow.staff(app, auth, ["admin", "chooser"]);
+  let record;
+  try { record = app.findRecordById("registrations", id); } catch (_) { throw new NotFoundError("Registration not found."); }
+  const sent = workflow.json(record, "for_edits");
+  if (!sent?.folder || !storage.usableName(name) || $security.sha256(name) !== photo) throw new NotFoundError("Photo not found.");
+  let base;
+  try { base = $os.openRoot(displayFolder(sent.folder)); } catch (_) { throw new NotFoundError("Photo not found."); }
+  const mime = storage.photoMime(base, name, storage.statEntry(base, name));
+  if (!mime) { base.close(); throw new NotFoundError("Photo not found."); }
+  return { root: base, name, mime };
+}
+
+module.exports = { editsFolder, list, openPhoto, photos, send, sendBlock, sentAway };

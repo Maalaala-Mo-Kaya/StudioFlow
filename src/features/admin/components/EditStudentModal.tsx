@@ -1,4 +1,5 @@
 import { addOnOfferedTo, levelKey, packageLevels } from '../../../utils/levelKinds';
+import { cleanSection, SECTION_MAX, sectionsFor } from '../../../utils/sections';
 import React, { useState } from 'react';
 import { RecordActionButton } from '../../../components/common/RecordActionButton';
 import { Modal } from '../../../components/common/Modal';
@@ -53,6 +54,8 @@ interface EditStudentModalProps {
   courses: Course[];
   packages: Package[];
   cashierCatalog?: { levels: Level[]; schoolCourses: SchoolCourse[]; sessionTypes: SessionType[] };
+  /** Admin: the schools' levels and courses, so the client's level can be changed (with its add-ons). */
+  academicCatalog?: { levels: Level[]; schoolCourses: SchoolCourse[] };
   /** Add-on catalog: active items can be added to the order. */
   addOnCatalog?: AddOn[];
   onClose: () => void;
@@ -65,6 +68,7 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   courses,
   packages,
   cashierCatalog,
+  academicCatalog,
   addOnCatalog = [],
   onClose,
   onSave,
@@ -115,16 +119,15 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   // Add-ons: the ones on the order keep the price they were sold at; new ones show today's catalog price.
   // The server prices them again from the catalog, so only their ids are sent.
   const savedAddOns = getRegistrationAddOns(reg.add_ons);
+  // Levels and courses to pick from (cashier corrections, or the admin's Students → Edit).
+  const academics = cashierCatalog ?? academicCatalog;
   const [addOns, setAddOns] = useState<RegistrationAddOn[]>(savedAddOns);
   const savedIds = new Set(savedAddOns.map((item) => item.id).filter(Boolean));
   const addOnKey = (items: RegistrationAddOn[]) => items.map((item) => item.id ?? item.name).join('|');
   const addOnsChanged = addOnKey(addOns) !== addOnKey(savedAddOns);
   // Active add-ons offered to this type of client (empty type = both) and not already on the order.
   // Offered to this client: their type and school level (an add-on for some levels only is priced for them).
-  const clientLevelName = cashierCatalog?.levels.find((level) => level.id === levelId)?.name ?? reg.expand?.level?.name ?? '';
-  const addableAddOns = addOnCatalog.filter((item) => item.is_active
-    && addOnOfferedTo(item, walkIn ? 'walkin' : 'school', clientLevelName)
-    && !addOns.some((selected) => selected.id === item.id));
+  const clientLevelName = academics?.levels.find((level) => level.id === levelId)?.name ?? reg.expand?.level?.name ?? '';
   const isCancelled = reg.status === 'cancelled';
   // MUA billing fix (admin override, pb_hooks/studio_mua_fix.js): on an order that already has a job
   // order, correct its MUA add-ons at any stage (paid, photographed, made up, released). Only MUA
@@ -136,6 +139,19 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   const isMuaItem = (item: { id?: string; revenue_category?: string }) => item.revenue_category === 'mua'
     || addOnCatalog.find((entry) => entry.id === item.id)?.revenue_category === 'mua'
     || !!addOnCatalog.find((entry) => entry.id === item.id)?.requires_mua;
+  // The MUA billing fix may charge another school level's MUA add-on (the same service at that level's
+  // price), to correct what was charged; otherwise only the client's own level's add-ons are offered.
+  const addableAddOns = addOnCatalog.filter((item) => item.is_active
+    && (fixing && !walkIn && isMuaItem(item) && ['school', 'both'].includes(item.client_kind || 'both')
+      ? true : addOnOfferedTo(item, walkIn ? 'walkin' : 'school', clientLevelName))
+    && !addOns.some((selected) => selected.id === item.id));
+  // "College only" for an add-on made for some school levels, named as this studio names them.
+  const levelNote = (item: AddOn) => {
+    const keys = packageLevels(item);
+    if (!keys.length) return '';
+    const name = (key: string) => academics?.levels.find((level) => levelKey(level.name) === key)?.name ?? key;
+    return ` · ${keys.map(name).join(' / ')} only`;
+  };
   // Released orders are closed; cancelled ones owe nothing (Restore first). The server enforces both.
   const canEditAddOns = !isCancelled && (reg.status !== 'released' || fixing);
   const canEditDiscount = !cashierCatalog && canEditOrderDiscount(reg);
@@ -154,7 +170,7 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   const clientKind = walkIn ? 'walkin' : 'school';
   // Packages on sale for this type of client (and a school client's level), plus the order's own
   // package (even if retired since). The server refuses a package not for the client's level.
-  const levelName = cashierCatalog?.levels.find((level) => level.id === levelId)?.name ?? reg.expand?.level?.name ?? '';
+  const levelName = clientLevelName;
   const forLevel = (pkg: Package) => walkIn || !packageLevels(pkg).length || !levelName || packageLevels(pkg).includes(levelKey(levelName));
   const packageChoices = packages.filter((pkg) => pkg.id === reg.package
     || (pkg.is_active && [clientKind, 'both'].includes(pkg.client_kind || 'school') && forLevel(pkg)));
@@ -202,12 +218,23 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   const refundDue = priceChanged && !isCancelled ? Math.max(0, paid - currentTotal) : 0;
   const beforePhotography = ['pending_payment', 'paid'].includes(reg.status);
   const canCorrectMua = beforePhotography && !reg.makeup_state;
-  const assignedCourses = cashierCatalog?.schoolCourses.filter((assignment) => assignment.school_id === organizationId && assignment.level === levelId);
+  const assignedCourses = academics?.schoolCourses.filter((assignment) => assignment.school_id === organizationId && assignment.level === levelId);
   const schoolChoices = cashierCatalog ? organizations.filter((org) => org.is_active || org.id === reg.organization) : organizations;
-  const levelChoices = cashierCatalog?.levels.filter((level) => level.organization === organizationId) ?? [];
+  const levelChoices = academics?.levels.filter((level) => level.organization === organizationId) ?? [];
   const courseChoices = assignedCourses ? courses.filter((course) => assignedCourses.some((assignment) => assignment.course_id === course.id)
     || (organizationId === reg.organization && levelId === reg.level && course.id === reg.course)) : courses;
   const academicChanged = organizationId !== (reg.organization || '') || levelId !== (reg.level || '') || courseId !== (reg.course || '');
+  const sectionChoices = sectionsFor(academics?.schoolCourses, organizationId, levelId, courseId);
+  // A new level: add-ons (and an open order's package) made for the old level must be swapped, as the
+  // server refuses the change otherwise. The automatic add-on follows the level by itself.
+  const levelChanged = !walkIn && !!levelId && levelId !== (reg.level || '');
+  const offLevel = levelChanged ? addOns.filter((item) => !isAuto(item)).flatMap((item) => {
+    const entry = addOnCatalog.find((catalogItem) => catalogItem.id === item.id);
+    return entry && !addOnOfferedTo(entry, 'school', clientLevelName) ? [item.name] : [];
+  }) : [];
+  if (levelChanged && selectedPkg && !forLevel(selectedPkg) && !['released', 'cancelled'].includes(reg.status)) {
+    offLevel.unshift(`Package: ${selectedPkg.name}`);
+  }
   const session = sessionTypes.find((type) => type.id === sessionTypeId);
   const requireEvent = !!cashierCatalog && !!session?.on_location
     && (sessionTypeId !== (reg.session_type || '') || eventDate !== (reg.event_date?.slice(0, 10) || '') || eventVenue !== (reg.event_venue || ''));
@@ -261,9 +288,9 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
           event_venue: eventVenue.trim(),
         } : {
           student_id: studentId.trim(),
-          section: section.trim(),
+          section: cleanSection(section),
           organization: organizationId,
-          ...(cashierCatalog ? { level: levelId } : {}),
+          ...(academics ? { level: levelId } : {}),
           course: courseId,
         }),
         package: packageId,
@@ -382,14 +409,26 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
             </div>
             <div>
               <label htmlFor="edit-student-section" className="block font-black uppercase text-ink mb-1">
-                Section
+                Section {academics && (academicChanged || section !== (reg.section || '')) && <span aria-hidden="true" className="text-red-600">*</span>}
               </label>
-              <input
-                type="text"
-                id="edit-student-section" value={section}
-                onChange={(e) => setSection(e.target.value)}
-                className="w-full p-2 bg-panel border border-line uppercase"
-              />
+              {/* The course's sections when set (Schools & Courses); the server checks it on any change. */}
+              {sectionChoices.length > 0 ? (
+                <select id="edit-student-section" value={sectionChoices.includes(cleanSection(section)) ? cleanSection(section) : ''}
+                  required={academicChanged || section !== (reg.section || '')} disabled={fixing}
+                  onChange={(e) => setSection(e.target.value)}
+                  className="w-full p-2 bg-panel border border-line">
+                  <option value="">{section && !sectionChoices.includes(cleanSection(section)) ? `${section} (not in the list)` : 'Choose a section'}</option>
+                  {sectionChoices.map((name) => <option key={name} value={name}>{name}</option>)}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  id="edit-student-section" value={section} maxLength={SECTION_MAX} disabled={fixing}
+                  required={academicChanged || section !== (reg.section || '')}
+                  onChange={(e) => setSection(e.target.value.toUpperCase())}
+                  className="w-full p-2 bg-panel border border-line uppercase"
+                />
+              )}
             </div>
             </>}
             <div>
@@ -458,15 +497,16 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
             {!walkIn && <>
             <div>
               <label htmlFor="edit-student-school" className="block font-black uppercase text-ink mb-1">
-                School / Organization {cashierCatalog && academicChanged && <span aria-hidden="true" className="text-red-600">*</span>}
+                School / Organization {academics && academicChanged && <span aria-hidden="true" className="text-red-600">*</span>}
               </label>
               <select
                 value={organizationId}
                 id="edit-student-school"
-                required={!!cashierCatalog && academicChanged}
+                required={!!academics && academicChanged}
+                disabled={fixing}
                 onChange={(e) => {
                   setOrganizationId(e.target.value);
-                  if (cashierCatalog) { setLevelId(''); setCourseId(''); }
+                  if (academics) { setLevelId(''); setCourseId(''); }
                 }}
                 className="w-full p-2 bg-panel border border-line"
               >
@@ -478,13 +518,13 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
                 ))}
               </select>
             </div>
-            {cashierCatalog && (
+            {academics && (
               <div>
                 <label htmlFor="edit-student-level" className="block font-black uppercase text-ink mb-1">
                   Academic Level {academicChanged && <span aria-hidden="true" className="text-red-600">*</span>}
                 </label>
                 <select id="edit-student-level" className="w-full p-2 bg-panel border border-line"
-                  value={levelId} required={academicChanged}
+                  value={levelId} required={academicChanged} disabled={fixing}
                   onChange={(event) => { setLevelId(event.target.value); setCourseId(''); }}>
                   <option value="">Choose a level</option>
                   {levelChoices.map((level) => <option key={level.id} value={level.id}>{level.name}</option>)}
@@ -493,16 +533,17 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
             )}
             <div>
               <label htmlFor="edit-student-course" className="block font-black uppercase text-ink mb-1">
-                Degree Program / Course {cashierCatalog && academicChanged && <span aria-hidden="true" className="text-red-600">*</span>}
+                Degree Program / Course {academics && academicChanged && <span aria-hidden="true" className="text-red-600">*</span>}
               </label>
               <select
                 value={courseId}
                 id="edit-student-course"
-                required={!!cashierCatalog && academicChanged}
+                required={!!academics && academicChanged}
+                disabled={fixing}
                 onChange={(e) => setCourseId(e.target.value)}
                 className="w-full p-2 bg-panel border border-line"
               >
-                {cashierCatalog && <option value="">Choose a course</option>}
+                {academics && <option value="">Choose a course</option>}
                 {courseChoices.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.code ? `${c.code} - ${c.name}` : c.name}
@@ -596,7 +637,10 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
                         setMuaFix(on);
                         setDirty(true);
                         // Turning it on starts from the order as saved (only MUA add-ons change in a fix).
-                        if (on) { setAddOns(savedAddOns); setPackageId(reg.package || ''); }
+                        if (on) {
+                          setAddOns(savedAddOns); setPackageId(reg.package || '');
+                          setOrganizationId(reg.organization || ''); setLevelId(reg.level || ''); setCourseId(reg.course || '');
+                        }
                       }} />
                     <span>
                       <strong>MUA billing fix (admin override)</strong>
@@ -662,7 +706,7 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
                           .filter((item) => fixing ? isMuaItem(item) : !(photosDone && item.requires_mua))
                           .map((item) => ({
                             value: item.id,
-                            label: `${item.code ? `${item.code} - ` : ''}${item.name} (${formatCurrency(item.amount, { exact: true })})${item.requires_mua ? ' · makeup / grooming' : ''}`,
+                            label: `${item.code ? `${item.code} - ` : ''}${item.name} (${formatCurrency(item.amount, { exact: true })})${item.requires_mua ? ' · makeup / grooming' : ''}${levelNote(item)}`,
                             keywords: `${item.code ?? ''} ${item.name}`,
                           }))}
                         placeholder="Type to find an add-on or item to add…"
@@ -676,6 +720,12 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
                 <p className="text-[10px] text-neutral-600">
                   {isCancelled ? 'Restore the job order to change its add-ons.'
                     : 'Released orders can\'t change add-ons. To correct the MUA services charged, turn on the MUA billing fix above.'}
+                </p>
+              )}
+              {offLevel.length > 0 && (
+                <p role="alert" className="p-2 border border-gold bg-gold-wash text-[11px] leading-relaxed">
+                  {clientLevelName} is a new level for this client. Swap what was made for the old level before saving
+                  (remove it, then add the {clientLevelName} one): {offLevel.join(' · ')}.
                 </p>
               )}
               {addOnsChanged && (

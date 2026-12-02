@@ -3,7 +3,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { Ban, Camera, Users, FileDown, RotateCcw } from 'lucide-react';
 import { ReshootModal } from '../../photographer/components/ReshootModal';
 import { RecordActionButton } from '../../../components/common/RecordActionButton';
-import type { AddOn, Registration, Organization, Level, Course, Package } from '../../../types';
+import type { AddOn, Registration, Organization, Level, Course, Package, SchoolCourse } from '../../../types';
 import { formatCurrency, formatClientName } from '../../../utils/formatters';
 import { RegistrationStatusBadge } from '../../../components/RegistrationStatusBadge';
 import { EditStudentModal, type RegistrationEdits } from './EditStudentModal';
@@ -74,6 +74,8 @@ interface AdminStudentsTabProps {
   registrations: Registration[];
   organizations: Organization[];
   levels: Level[];
+  /** Which courses each school offers at each level (changing a client's level in Edit). */
+  schoolCourses: SchoolCourse[];
   courses: Course[];
   packages: Package[];
   /** The add-on catalog, for adding add-ons to a job order after registration. */
@@ -140,6 +142,7 @@ const StudentList: React.FC<AdminStudentsTabProps> = ({
   registrations,
   organizations,
   levels,
+  schoolCourses,
   courses,
   packages,
   addOns,
@@ -472,6 +475,7 @@ const StudentList: React.FC<AdminStudentsTabProps> = ({
           courses={courses}
           packages={packages}
           addOnCatalog={addOns}
+          academicCatalog={{ levels, schoolCourses }}
           onClose={() => setEditingStudent(null)}
           onSave={async (id, data) => {
             try {

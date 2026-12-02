@@ -101,6 +101,7 @@ export const AdminPage: React.FC = () => {
               onAddCourse={admin.handleAddCourse}
               onUpdateCourse={admin.handleUpdateCourse}
               onRemoveCourse={admin.handleRemoveCourse}
+              onSetSections={admin.handleSetCourseSections}
             />
           )}
 
@@ -163,6 +164,7 @@ export const AdminPage: React.FC = () => {
               registrations={admin.registrations}
               organizations={admin.organizations}
               levels={admin.levels}
+              schoolCourses={admin.schoolCourses}
               courses={admin.courses}
               packages={admin.packages}
               addOns={admin.addOns}

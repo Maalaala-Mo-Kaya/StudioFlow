@@ -86,6 +86,8 @@ export interface SchoolCourse {
   school_id: string;
   course_id: string;
   level: string;
+  /** The course's sections at this school and level, in capitals ([] = none set: the client types it). */
+  sections?: string[];
   expand?: { course_id?: Course };
 }
 

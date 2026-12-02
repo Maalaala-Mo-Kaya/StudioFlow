@@ -252,6 +252,11 @@ function queueMoves(app, id, auth, input) {
   workflow.withRegistration(app, id, (tx, record) => {
     const account = workflow.staff(tx, auth, ["admin", "chooser"]);
     if (workflow.json(record, "photo_pending")) throw new ApiError(409, "Another photo transfer is running. Reopen this gallery to retry.");
+    // The chosen photos were cut to FOR EDITS (studio_edits.js): they are no longer in the client's
+    // folder, so the selection is closed. A paid retake (admin) opens it again.
+    if (require(__hooks + "/studio_edits.js").sentAway(record)) {
+      throw new ApiError(409, "This client's chosen photos were sent to edits (moved to FOR EDITS), so the selection can't change. To choose again, the admin starts a paid retake.");
+    }
     let request = null;
     const notes = input ? cleanNotes(input.notes, input.selected) : {};
     if (input) {
@@ -335,6 +340,8 @@ function details(app, id) {
       limit: override ? 0 : packageLimit(tx, record),
       packageLimit: packageLimit(tx, record),
       limitOverride: override,
+      // The chosen photos were cut to FOR EDITS: the selection is closed (shown read-only).
+      sentToEdits: require(__hooks + "/studio_edits.js").sentAway(record),
       photos: inventory.map(({ id, path, name, group }) => ({
         id, name, group, selected: group === "selected", note: group === "selected" ? notes.get(path) || "" : "",
         type: types.tagOf(name),

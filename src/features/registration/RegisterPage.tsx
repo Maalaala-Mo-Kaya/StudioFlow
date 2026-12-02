@@ -62,7 +62,7 @@ export const RegisterPage: React.FC = () => {
     package: ['package'] as Field[],
     options: ['gender', 'package_options'] as Field[],
     about: ['family_name', 'given_name', 'email', 'mobile_number', ...(hasOptions ? [] : ['gender', 'package_options'])] as Field[],
-    school: ['organization', 'level', 'course', 'session_type', 'event_date', 'event_venue'] as Field[],
+    school: ['organization', 'level', 'course', 'section', 'session_type', 'event_date', 'event_venue'] as Field[],
     extras: ['makeup_look', 'makeup_look_note'] as Field[],
     sign: ['signature'] as Field[],
   })[id];
@@ -345,6 +345,7 @@ export const RegisterPage: React.FC = () => {
                   onCourseChange={form.setSelectedCourseId}
                   section={form.section}
                   onSectionChange={form.setSection}
+                  sectionChoices={form.sectionChoices}
                   errors={form.errors}
                 />
                 <ContactDetailsSection
@@ -399,6 +400,7 @@ export const RegisterPage: React.FC = () => {
                   onCourseChange={form.setSelectedCourseId}
                   section={form.section}
                   onSectionChange={form.setSection}
+                  sectionChoices={form.sectionChoices}
                   errors={form.errors}
                 />
               ))}

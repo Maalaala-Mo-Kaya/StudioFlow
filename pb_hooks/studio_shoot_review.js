@@ -408,6 +408,9 @@ function retake(app, id, auth, rawReason) {
     }]);
     record.set("photo_selection", null);
     record.set("photo_edit_until", 0);
+    // The earlier picks stay where they are (in FOR EDITS when they were sent); the new ones are
+    // sent to a new dated folder.
+    record.set("for_edits", null);
     record.set("framing_status", "");
     record.set("photo_status", "pending_shoot");
     if (!sessions.length) {
