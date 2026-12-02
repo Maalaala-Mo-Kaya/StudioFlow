@@ -20,3 +20,9 @@ export function studioMonthStartUtc(now = Date.now()): string {
   const manilaMonth = new Date(now + MANILA_OFFSET_MS).toISOString().slice(0, 7);
   return new Date(Date.parse(`${manilaMonth}-01T00:00:00Z`) - MANILA_OFFSET_MS).toISOString().replace('T', ' ');
 }
+
+/** The studio day (Manila, YYYY-MM-DD) of a PocketBase timestamp ("2026-12-01 17:30:00.000Z" → "2026-12-02"). */
+export function studioDayOf(timestamp: string | undefined | null): string {
+  const time = Date.parse(String(timestamp ?? '').replace(' ', 'T'));
+  return Number.isFinite(time) ? new Date(time + MANILA_OFFSET_MS).toISOString().slice(0, 10) : '';
+}

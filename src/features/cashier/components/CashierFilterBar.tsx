@@ -3,6 +3,8 @@ import { Clock, CheckCircle2, Banknote, PackageCheck } from 'lucide-react';
 import type { CashierTab } from '../useCashierState';
 import type { Registration } from '../../../types';
 import { ClientGroupFilter } from '../../../components/common/ClientGroupFilter';
+import { DayFilter } from '../../../components/common/DayFilter';
+import { dayLabel, type DayChoice } from '../../../utils/dayChoice';
 import { StudentDirectoryFilters } from '../../admin/components/StudentDirectoryFilters';
 import {
   cashierColumns, cashierFilterSections, type CashierColumnId, type CashierFilterKey, type CashierFilters,
@@ -19,6 +21,11 @@ interface CashierFilterBarProps {
   registrations: Registration[];
   clientGroup: string;
   onClientGroupChange: (group: string) => void;
+  /** Clients registered that day (today by default), or all days. */
+  day: DayChoice;
+  onDayChange: (day: DayChoice) => void;
+  /** Matches left out by the day filter. */
+  hiddenByDay: number;
   searchQuery: string;
   onSearchChange: (query: string) => void;
   filters: CashierFilters;
@@ -46,7 +53,7 @@ const tabs: Array<{
  */
 export const CashierFilterBar: React.FC<CashierFilterBarProps> = ({
   activeTab, onSelectTab, pendingCount, paidCount, balanceCount, readyCount,
-  registrations, clientGroup, onClientGroupChange, searchQuery, onSearchChange,
+  registrations, clientGroup, onClientGroupChange, day, onDayChange, hiddenByDay, searchQuery, onSearchChange,
   filters, filterOptions, onToggleFilter, onClearFilters, visibleColumns, onToggleColumn, onResetColumns,
 }) => {
   const counts: Record<CashierTab, number> = { pending: pendingCount, paid: paidCount, balances: balanceCount, ready: readyCount };
@@ -69,6 +76,17 @@ export const CashierFilterBar: React.FC<CashierFilterBarProps> = ({
             </span>
           </button>
         ))}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <DayFilter id="cashier-day" value={day} onChange={onDayChange} />
+        {hiddenByDay > 0 && (
+          <p role="status" className="m-0 text-[11px] text-neutral-600">
+            Showing {dayLabel(day) === 'Today' ? "today's clients" : `clients of ${dayLabel(day)}`} ·{' '}
+            <strong>{hiddenByDay}</strong> more on other days{' '}
+            <button type="button" onClick={() => onDayChange('all')} className="font-bold text-gold-soft underline cursor-pointer">Show all days</button>
+          </p>
+        )}
       </div>
 
       <div className="font-mono text-xs">

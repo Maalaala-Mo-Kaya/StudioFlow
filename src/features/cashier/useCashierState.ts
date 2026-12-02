@@ -6,10 +6,11 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { workflowApi, workflowError } from '../../hooks/useWorkflowData';
 import type { PaymentRecord, RefundRecord, Registration } from '../../types';
-import { studioDayStartUtc } from '../../utils/studioDay';
+import { studioDayOf, studioDayStartUtc } from '../../utils/studioDay';
+import { matchesClientSearch } from '../../utils/clientSearch';
+import { dayOf, type DayChoice } from '../../utils/dayChoice';
 import { randomId } from '../../utils/randomId';
 import { refreshClientDocuments } from '../receipts/clientDocuments';
-import { clientSummary } from '../../utils/clientInfo';
 import { isReadyForRelease } from '../../utils/releaseReadiness';
 import { ALL_CLIENTS, matchesClientGroup } from '../../utils/clientGroup';
 import type { CashierPaymentIntent } from './components/PaymentModal';
@@ -65,6 +66,8 @@ export function useCashierState() {
   const [searchQuery, setSearchQuery] = useState('');
   // School / walk-in picker next to the search box.
   const [clientGroup, setClientGroup] = useState(ALL_CLIENTS);
+  // Clients registered today (studio day) by default; All days or one day on demand.
+  const [day, setDay] = useState<DayChoice>('today');
   // Advanced Filters panel (funnel button) and the columns shown, kept per device.
   const [filters, setFilters] = useState<CashierFilters>(emptyCashierFilters);
   const [visibleColumns, setVisibleColumns] = useState<CashierColumnId[]>(readCashierColumns);
@@ -365,10 +368,15 @@ export function useCashierState() {
   };
 
   // Orders matching the school picker and the Advanced Filters; the tabs and their counts use this.
-  const inGroup = useMemo(
+  const inGroupAllDays = useMemo(
     () => registrations.filter((r) => matchesClientGroup(r, clientGroup) && matchesCashierFilters(r, filters)),
     [registrations, clientGroup, filters]
   );
+  // The day filter (registered that studio day); the tab counts follow it.
+  const inGroup = useMemo(() => {
+    const wanted = dayOf(day);
+    return wanted ? inGroupAllDays.filter((r) => studioDayOf(r.created) === wanted) : inGroupAllDays;
+  }, [inGroupAllDays, day]);
   const filterOptions = useMemo(() => cashierFilterOptions(registrations), [registrations]);
 
   const pendingCount = useMemo(
@@ -404,16 +412,8 @@ export function useCashierState() {
 
   const totalCollectedToday = fromCentavos(collectedTodayCentavos);
 
-  const filteredRegistrations = useMemo(() => {
-    const q = searchQuery.toLowerCase().trim();
-    return inGroup.filter((r) => {
-      const fullName = `${r.given_name} ${r.family_name}`.toLowerCase();
-      const jobNo = (r.job_order_no || '').toLowerCase();
-      const school = clientSummary(r, true).toLowerCase();
-      const matchesSearch = !q || fullName.includes(q) || jobNo.includes(q) || school.includes(q)
-        || r.id.toLowerCase().includes(q) || r.student_id?.toLowerCase().includes(q);
-
-      if (!matchesSearch) return false;
+  const inTab = useCallback((list: Registration[]) => list.filter((r) => {
+      if (!matchesClientSearch(r, searchQuery)) return false;
 
       if (activeTab === 'pending') {
         return r.status === 'pending_payment';
@@ -428,8 +428,11 @@ export function useCashierState() {
         return isWaitingForPickup(r);
       }
       return true;
-    });
-  }, [inGroup, searchQuery, activeTab]);
+    }), [searchQuery, activeTab]);
+  const filteredRegistrations = useMemo(() => inTab(inGroup), [inTab, inGroup]);
+  // Matches on other days, left out by the day filter (the page offers "Show all days").
+  const hiddenByDay = useMemo(() => (inGroup === inGroupAllDays ? 0 : inTab(inGroupAllDays).length - filteredRegistrations.length),
+    [inTab, inGroup, inGroupAllDays, filteredRegistrations]);
 
   return {
     registrations,
@@ -455,6 +458,9 @@ export function useCashierState() {
     setSearchQuery,
     clientGroup,
     setClientGroup,
+    day,
+    setDay,
+    hiddenByDay,
     filters,
     filterOptions,
     toggleFilter,
