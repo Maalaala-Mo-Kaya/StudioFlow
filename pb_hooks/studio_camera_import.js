@@ -381,7 +381,10 @@ function scan(app, id, flush = false, ready = null) {
   }
   // The client changed (an unlink here, a finished session) or a change was missed: record it.
   logLink(app, id);
-  if (imported || unlink || resolved) require(__hooks + "/studio_station_events.js").notify(app);
+  // A finished link is a workflow change; new shots only concern the camera screens.
+  const events = require(__hooks + "/studio_station_events.js");
+  if (unlink || resolved) events.notify(app);
+  else if (imported) events.notifyCamera(app);
   return true;
 }
 
@@ -918,7 +921,7 @@ function fileUpload(app, id, partial, name, shotTime, options) {
       WHERE id = {:id} AND active_registration = {:reg} AND session_started = {:started}`)
       .bind({ id, time, ms: Date.now(), reg: link.reg, started: link.started }).execute();
   }
-  require(__hooks + "/studio_station_events.js").notify(app);
+  require(__hooks + "/studio_station_events.js").notifyCamera(app);
   return { status: result.duplicate ? "already" : "saved", name: result.rel.split("/").pop() };
 }
 

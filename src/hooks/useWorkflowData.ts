@@ -18,11 +18,16 @@ function loadError(error: unknown, timedOut: boolean, timeoutMs: number) {
   return response?.message ? `Could not load the latest data: ${response.message}` : `Could not load the latest data (error ${status}).`;
 }
 
+/** Shots filed, deleted, restored or retyped (pb_hooks/studio_station_events.js notifyCamera). */
+export const CAMERA_TOPIC = 'studioflow-camera';
+
 /**
  * `timeoutMs`: a request that takes longer is dropped and the next refresh tries again. Without it,
  * one request that never answered (Wi-Fi drop mid-request) stopped every later refresh for good.
+ * `cameraEvents`: also refresh on each shot (camera screens only; other stations ignore shots).
  */
-export function useWorkflowData<T>(path: string | null, interval = 8_000, keepPreviousData = false, publicTopic?: string, timeoutMs = 60_000) {
+export function useWorkflowData<T>(path: string | null, interval = 8_000, keepPreviousData = false, publicTopic?: string, timeoutMs = 60_000,
+  cameraEvents = false) {
   const [result, setResult] = useState<{ path: string; dataPath?: string; data?: T; error?: string; pending?: boolean; at?: number }>();
   const refreshRef = useRef<() => void>(() => {});
   const refresh = useCallback(() => refreshRef.current(), []);
@@ -86,6 +91,9 @@ export function useWorkflowData<T>(path: string | null, interval = 8_000, keepPr
     };
     void load();
     const stop = mountSubscription((listener) => realtime.realtime.subscribe(publicTopic || 'studioflow-workflow', listener), scheduleRefresh);
+    const stopCamera = cameraEvents && !publicTopic
+      ? mountSubscription((listener) => realtime.realtime.subscribe(CAMERA_TOPIC, listener), scheduleRefresh)
+      : () => {};
     const timer = window.setInterval(scheduleRefresh, interval);
     window.addEventListener('focus', scheduleRefresh);
     return () => {
@@ -95,8 +103,9 @@ export function useWorkflowData<T>(path: string | null, interval = 8_000, keepPr
       window.clearInterval(timer);
       window.removeEventListener('focus', scheduleRefresh);
       stop();
+      stopCamera();
     };
-  }, [path, interval, keepPreviousData, refresh, realtime, publicTopic, timeoutMs]);
+  }, [path, interval, keepPreviousData, refresh, realtime, publicTopic, timeoutMs, cameraEvents]);
 
   const data = path !== null && (result?.dataPath === path || keepPreviousData) ? result?.data : undefined;
   const pending = path !== null && (result?.path !== path || !!result.pending);

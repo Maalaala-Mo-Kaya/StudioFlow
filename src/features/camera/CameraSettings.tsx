@@ -26,7 +26,7 @@ const input = 'w-full min-h-[44px] text-xs sm:text-sm px-3.5 py-2 border border-
 export const CameraSettings: React.FC = () => {
   const { user } = useAuth();
   const { toast } = useToast();
-  const { data: stations, loading, refreshing, error, refresh } = useWorkflowData<CameraStatus[]>('/camera');
+  const { data: stations, loading, refreshing, error, refresh } = useWorkflowData<CameraStatus[]>('/camera', undefined, false, undefined, undefined, true);
   const [form, setForm] = useState<CameraConfig>(blank);
   // Editing has its own copy (in a popup), so the "Add Camera" form stays ready.
   const [editForm, setEditForm] = useState<CameraConfig>(blank);

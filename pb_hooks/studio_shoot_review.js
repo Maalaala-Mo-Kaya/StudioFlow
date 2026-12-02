@@ -212,7 +212,7 @@ function change(app, id, auth, photos, restore) {
       return { moved, ...shots(root, folder, require(__hooks + "/studio_shot_types.js").origins(tx, record.id)), canEdit: true, reason: "" };
     });
   });
-  require(__hooks + "/studio_station_events.js").notify(app);
+  require(__hooks + "/studio_station_events.js").notifyCamera(app);
   return result;
 }
 
@@ -256,7 +256,7 @@ function retag(app, id, auth, photo, rawCode) {
       return { renamed: name, ...shots(root, folder, types.origins(tx, record.id)), canEdit: true, reason: "" };
     });
   });
-  require(__hooks + "/studio_station_events.js").notify(app);
+  require(__hooks + "/studio_station_events.js").notifyCamera(app);
   return result;
 }
 

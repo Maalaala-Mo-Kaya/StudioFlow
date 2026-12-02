@@ -88,7 +88,7 @@ export const ShootGallery: React.FC<{
   statusStrip?: React.ReactNode;
 }> = ({ registrationId, listing, shotType, onShotType, onEditMenu, onPendingChange, stationId, userId, isAdmin, statusStrip }) => {
   const { toast } = useToast();
-  const live = useWorkflowData<ShootData>(`/shoot/${registrationId}/photos`, 4_000, true, undefined, 15_000);
+  const live = useWorkflowData<ShootData>(`/shoot/${registrationId}/photos`, 4_000, true, undefined, 15_000, true);
   // A delete, restore or type answer is newer than the last poll, until the next poll arrives.
   const [override, setOverride] = useState<{ base?: ShootData; data: ShootData }>();
   // Changes are sent one after another, in the order chosen: a fast reviewer's next choice waits its
