@@ -59,6 +59,9 @@ export const CashierPage: React.FC = () => {
         registrations={cashier.registrations}
         clientGroup={cashier.clientGroup}
         onClientGroupChange={cashier.setClientGroup}
+        day={cashier.day}
+        onDayChange={cashier.setDay}
+        hiddenByDay={cashier.hiddenByDay}
         searchQuery={cashier.searchQuery}
         onSearchChange={cashier.setSearchQuery}
         filters={cashier.filters}

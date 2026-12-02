@@ -9,6 +9,8 @@ import { usePhotographerQueue } from './usePhotographerQueue';
 import { CopyPathButton } from '../../components/common/CopyPathButton';
 import { BoughtDetails, FloorVisits, PhotographerQueueCard } from './components/PhotographerQueueCard';
 import { PhotographerHistoryList } from './components/PhotographerHistoryList';
+import { QueueFilters } from './components/QueueFilters';
+import { emptyQueueFilters, matchesQueueFilters, queueFiltersActive, type QueueFilterValue } from './queueFilters';
 import { CameraImportPanel, ShotFlowStatus } from './components/CameraImportPanel';
 import { ShootGallery } from './components/ShootGallery';
 import { ReshootModal } from './components/ReshootModal';
@@ -104,6 +106,11 @@ export const PhotographerPage: React.FC = () => {
   const shotHere = (reg: Registration) => !!station && (reg.floor_visits ?? []).some((visit) => visit.camera === station.id);
   const waiting = queue.filter((reg) => reg.id !== selectedId);
   const unselected = [...waiting.filter((reg) => !shotHere(reg)), ...waiting.filter(shotHere)];
+  // Find a client fast: search and school / level / course pickers (Waiting Queue and Completed Today).
+  const [find, setFind] = useState<QueueFilterValue>(emptyQueueFilters);
+  const finding = queueFiltersActive(find);
+  const shownUnselected = unselected.filter((reg) => matchesQueueFilters(reg, find));
+  const shownDone = recentlyDone.filter((reg) => matchesQueueFilters(reg, find));
   const busy = queueBusy || camera.busy;
   // The on-set client's full card opens in a popup when they are selected. Closing it only hides the card:
   // the client stays selected (and the camera linked) until Mark Done.
@@ -284,8 +291,14 @@ export const PhotographerPage: React.FC = () => {
             ) : (!loadError || queue.length > 0) && (
               <StationClientQueue
                 placeholderIcon={<Camera className="size-7 text-gold" aria-hidden="true" />}
-                empty={selected ? 'No other clients in the queue.' : 'The studio floor queue is clear.'}
+                empty={finding && unselected.length ? 'No client in the queue matches. Clear the search or filters.'
+                  : selected ? 'No other clients in the queue.' : 'The studio floor queue is clear.'}
                 narrow
+                totalUnselected={unselected.length}
+                tools={unselected.length > 0 && (
+                  <QueueFilters registrations={unselected} value={find} onChange={setFind}
+                    shown={shownUnselected.length} total={unselected.length} />
+                )}
                 selected={selected && (
                   <div className="border-2 border-gold bg-obsidian p-4 space-y-3 shadow-lux-gold">
                     <div className="flex items-start justify-between gap-3">
@@ -349,10 +362,10 @@ export const PhotographerPage: React.FC = () => {
                     </div>
                   </div>
                 )}
-                unselected={unselected.map((reg, index) => <PhotographerQueueCard
+                unselected={shownUnselected.map((reg) => <PhotographerQueueCard
                   key={reg.id}
                   registration={reg}
-                  nextUp={index === 0 && !shotHere(reg)}
+                  nextUp={reg.id === unselected[0]?.id && !shotHere(reg)}
                   shotHere={shotHere(reg)}
                   compact
                   busy={busy}
@@ -407,10 +420,16 @@ export const PhotographerPage: React.FC = () => {
         {/* COMPLETED SHOOTS HISTORY */}
         {activeTab === 'history' && (loading && !recentlyDone.length
           ? <p role="status" className="text-sm text-neutral-600">Loading completed sessions…</p>
-          : (recentlyDone.length > 0 || !loadError) && <PhotographerHistoryList recentlyDone={recentlyDone} busy={busy}
+          : (recentlyDone.length > 0 || !loadError) && <>
+            {recentlyDone.length > 0 && (
+              <QueueFilters registrations={recentlyDone} value={find} onChange={setFind}
+                shown={shownDone.length} total={recentlyDone.length} />
+            )}
+            <PhotographerHistoryList recentlyDone={shownDone} busy={busy}
             admin={user?.role === 'admin'}
             onReshoot={(registration, task) => setReshooting({ registration, task })}
-            onPaidRetake={(registration) => setReshooting({ registration, paid: true })} />)}
+            onPaidRetake={(registration) => setReshooting({ registration, paid: true })} />
+          </>)}
 
         {doneCheck && (
           <Modal title={doneCheck.others.length ? 'Others are still shooting' : 'Next camera or finish?'}
