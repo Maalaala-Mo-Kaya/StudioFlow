@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Play, Send } from 'lucide-react';
-import { SENDER_OFFLINE_AFTER_S, type CameraStatus } from '../cameraApi';
+import type { CameraStatus } from '../cameraApi';
 import type { AutoSend } from './useAutoSend';
 
 /** How long the "this tab was asleep" line stays after the tab woke up. */
@@ -24,19 +24,11 @@ export const AutoSendStrip: React.FC<{ autoSend: AutoSend; camera: CameraStatus 
   if (!camera || autoSend.status === 'loading') return null;
 
   const { status, state, folderName, asleep, problem } = autoSend;
-  const sender = camera.sender;
-  // The Photo Sender (installed on the laptop) sends instead of this page.
-  const otherSender = sender && sender.via !== 'browser' && sender.seenAgo <= SENDER_OFFLINE_AFTER_S ? sender : null;
   const first = (camera.client?.name ?? '').split(' ')[0];
   const lines: { tone: Tone; text: React.ReactNode; action?: React.ReactNode }[] = [];
 
   if (!camera.enabled) {
     lines.push({ tone: 'amber', text: `${camera.name} is turned off: its shots are not imported.` });
-  } else if (status !== 'running' && otherSender) {
-    lines.push({
-      tone: 'ok',
-      text: <>Photo Sender online · {otherSender.waiting ?? 0} waiting on the laptop · last shot {ago(otherSender.lastSentAgo)}</>,
-    });
   } else if (status === 'insecure' || status === 'unsupported') {
     lines.push({ tone: 'amber', text: 'Auto-send can’t run in this browser, so shots stay on the laptop. See Camera Auto-Import (close this popup).' });
   } else if (status === 'off') {

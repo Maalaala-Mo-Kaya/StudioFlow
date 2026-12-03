@@ -189,7 +189,7 @@ export const ShotFlowStatus: React.FC<{ link: CameraLink; autoSend: AutoSend; cl
       {camera.enabled && client && !here && (
         <Notice>{camera.name} on this device is sending to <strong className="mx-1">{client.name}</strong>, not to this client. Shots taken now go to them.</Notice>
       )}
-      {/* Auto-send on this page reports in the strip; the Photo Sender (or a silent Auto-send elsewhere) here. */}
+      {/* Auto-send on this page reports in the strip; Auto-send on another laptop (or a silent one) here. */}
       {camera.enabled && camera.sender && !(camera.sender.via === 'browser' && autoSend.status === 'running')
         && <SenderStatus sender={camera.sender} />}
       {error && <Notice tone="red"><span><strong>Camera import problem:</strong> {error}</span></Notice>}
@@ -223,20 +223,16 @@ export const ShotFlowStatus: React.FC<{ link: CameraLink; autoSend: AutoSend; cl
   );
 };
 
-/** The Photo Sender on the tethering laptop: online / offline, last shot sent, shots waiting. */
+/** Auto-send on the tethering laptop: online / offline, last shot sent, shots waiting. */
 const SenderStatus: React.FC<{ sender: NonNullable<CameraStatus['sender']> }> = ({ sender }) => {
   const online = sender.seenAgo <= SENDER_OFFLINE_AFTER_S;
   const from = sender.host ? ` · ${sender.host}` : '';
-  const browser = sender.via === 'browser';
-  const what = browser ? 'Auto-send' : 'Photo Sender';
   if (!online) {
     return (
       <Notice tone="red">
         <span>
-          <strong>{what} not heard from{from}</strong> for {agoLabel(sender.seenAgo).replace(' ago', '')}.
-          {' '}Shots stay on that laptop until it's back. {browser
-            ? 'Check the Photo Floor page is open on the laptop with Auto-send on.'
-            : 'Check the laptop is on, signed in and on the studio Wi-Fi.'}
+          <strong>Auto-send not heard from{from}</strong> for {agoLabel(sender.seenAgo).replace(' ago', '')}.
+          {' '}Shots stay on that laptop until it's back. Check the Photo Floor page is open on the laptop with Auto-send on.
         </span>
       </Notice>
     );
@@ -245,13 +241,12 @@ const SenderStatus: React.FC<{ sender: NonNullable<CameraStatus['sender']> }> = 
     <div role="status" className="space-y-1 border border-emerald-400 bg-emerald-50 p-3 text-xs text-emerald-900">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="inline-flex items-center gap-1.5 font-black uppercase tracking-wider">
-          <Laptop className="h-3.5 w-3.5" /> {what} online{from}
+          <Laptop className="h-3.5 w-3.5" /> Auto-send online{from}
         </span>
         <span className="font-mono text-[11px]">
           {sender.lastSentAgo === null ? 'no shot sent yet' : `last shot ${agoLabel(sender.lastSentAgo)}`}
           {sender.lastSentName && sender.lastSentAgo !== null && ` (${sender.lastSentName})`}
           {sender.waiting ? ` · ${sender.waiting} waiting on the laptop` : ' · 0 waiting'}
-          {browser ? ' · from the Photo Floor page' : sender.via === 'upload' ? ' · network upload' : ' · shared folder'}
         </span>
       </div>
       {sender.error && <p className="m-0 font-mono text-[11px] text-amber-800">{sender.error}</p>}
