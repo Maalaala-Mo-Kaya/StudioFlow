@@ -7,7 +7,8 @@
 //   course     a course id (school) or session type id (walk-in)
 //   selection  one exact selection state (awaiting, in_progress, completed, needs_review, recovering)
 //   day        YYYY-MM-DD: job orders created that studio day (Manila time), e.g. today's
-// Only photographed clients are listed (the photographer marked the shoot done), with or without a search.
+// Photographed clients are listed, and clients still on the Photo Floor once they have a shot: the
+// client sees their photos as they are taken (the Chooser marks them done, studio_photography_done.js).
 // `counts` gives the number of clients per selection filter for the current search, school and course.
 routerAdd("GET", "/api/studioflow/chooser", (e) => {
   const workflow = require(__hooks + "/studio_workflow.js");
@@ -34,7 +35,8 @@ routerAdd("GET", "/api/studioflow/chooser", (e) => {
     LEFT JOIN courses c ON c.id = r.course
     LEFT JOIN session_types s ON s.id = r.session_type
     WHERE r.status != 'cancelled'
-    AND r.shoot_completed = true AND r.status IN ('done_shooting','completed','ready_for_pickup','released')
+    AND ((r.shoot_completed = true AND r.status IN ('done_shooting','completed','ready_for_pickup','released'))
+      OR (r.status IN ('paid','shooting') AND EXISTS (SELECT 1 FROM shot_origins so WHERE so.registration = r.id)))
     AND ({:q} = '' OR lower(
         r.given_name || ' ' || r.middle_name || ' ' || r.family_name || ' ' ||
         r.family_name || ' ' || r.given_name || ' ' || r.student_id || ' ' || r.job_order_no || ' ' ||
@@ -88,7 +90,8 @@ routerAdd("GET", "/api/studioflow/chooser-filters", (e) => {
   const workflow = require(__hooks + "/studio_workflow.js");
   workflow.staff(e.app, e.auth, ["admin", "chooser"]);
   const db = e.app.db();
-  const photographed = "r.status != 'cancelled' AND r.shoot_completed = true AND r.status IN ('done_shooting','completed','ready_for_pickup','released')";
+  const photographed = `r.status != 'cancelled' AND ((r.shoot_completed = true AND r.status IN ('done_shooting','completed','ready_for_pickup','released'))
+      OR (r.status IN ('paid','shooting') AND EXISTS (SELECT 1 FROM shot_origins so WHERE so.registration = r.id)))`;
 
   // Photographed clients per school + course, and per walk-in session.
   const counted = arrayOf(new DynamicModel({ school: "", course: "", clients: 0 }));
@@ -173,13 +176,14 @@ routerAdd("POST", "/api/studioflow/chooser/{id}/confirm", (e) => {
   const selection = require(__hooks + "/studio_photo_selection.js");
   workflow.staff(e.app, e.auth, ["admin", "chooser"]);
   const id = e.request.pathValue("id");
-  const input = new DynamicModel({ version: "", requestId: "", selected: arrayOf("") });
+  // seen: the photos the client's gallery showed (new shots arriving meanwhile don't fail the confirm).
+  const input = new DynamicModel({ version: "", requestId: "", selected: arrayOf(""), seen: arrayOf("") });
   e.bindBody(input);
   if (!/^[a-z0-9-]{15,80}$/i.test(input.requestId) || !input.version) throw new BadRequestError("A selection version and request ID are required.");
   // notes: { photo id: text } for selected photos, for the editor.
   const notes = (e.requestInfo().body || {}).notes;
   selection.queueMoves(e.app, id, e.auth, {
-    version: input.version, requestId: input.requestId, selected: [...input.selected], notes,
+    version: input.version, requestId: input.requestId, selected: [...input.selected], seen: Array.from(input.seen || []), notes,
   });
   return e.json(200, selection.details(e.app, id));
 }, $apis.requireAuth("users"));
@@ -191,6 +195,24 @@ routerAdd("GET", "/api/studioflow/chooser/{id}/image/{photo}", (e) => {
   workflow.staff(e.app, e.auth, ["admin", "chooser"]);
   const record = e.app.findRecordById("registrations", e.request.pathValue("id"));
   if (workflow.json(record, "photo_pending")) throw new ApiError(409, "The gallery is being updated.");
+  // A photo already sent to edits: from the client's FOR EDITS folder.
+  if (e.request.url.query().get("group") === "sent") {
+    if (!selection.canChoose(record)) throw new NotFoundError("Photo not found.");
+    const name = e.request.url.query().get("name");
+    const dir = require(__hooks + "/studio_edits.js").sentFolder(record);
+    if (!dir || !storage.usableName(name) || $security.sha256("sent/" + name) !== e.request.pathValue("photo")) throw new NotFoundError("Photo not found.");
+    const base = $os.openRoot(dir);
+    try {
+      const mime = storage.photoMime(base, name, storage.statEntry(base, name));
+      if (!mime) throw new NotFoundError("Photo not found.");
+      const file = base.open(name);
+      try {
+        e.response.header().set("Cache-Control", "private, no-store");
+        e.response.header().set("X-Content-Type-Options", "nosniff");
+        return e.stream(200, mime, file);
+      } finally { file.close(); }
+    } finally { base.close(); }
+  }
   return selection.gallery(e.app, record, (root, folder) => {
     const query = e.request.url.query();
     const photo = storage.image(root, folder, query.get("group"), query.get("name"), e.request.pathValue("photo"));
@@ -210,8 +232,8 @@ routerAdd("POST", "/api/studioflow/photo-folder/{id}", (e) => {
   const path = workflow.withRegistration(e.app, e.request.pathValue("id"), (tx, record) => {
     const account = workflow.staff(tx, e.auth, ["admin", "photographer", "chooser"]);
     const chooser = account.getString("role") === "chooser";
-    if (chooser && !workflow.photographyComplete(record)) {
-      throw new ApiError(409, "Photography must be completed before copying the photo folder path.");
+    if (chooser && !require(__hooks + "/studio_photo_selection.js").canChoose(record)) {
+      throw new ApiError(409, "This client has no photos to choose from yet.");
     }
     const folder = storage.photoFolder(tx, record);
     if (chooser) return storage.displayPath(folder);

@@ -439,6 +439,8 @@ function sender(watch) {
     // "upload": the sender sends over HTTP (studio_camera_sender.js); "share": into a shared folder.
     // "browser": the Photo Floor page's auto-send (studio_camera_sender.js, staff login).
     via: data.via === "upload" || data.via === "browser" ? data.via : "share",
+    // Auto-send's shots still to be checked on the laptop, per client (studio_photography_done.js).
+    review: data.review && typeof data.review === "object" && !Array.isArray(data.review) ? data.review : {},
   };
 }
 
@@ -491,27 +493,42 @@ function status(app, station) {
   };
 }
 
-function startSession(app, id, registrationId, photographerId) {
+// One camera per client: a client another camera is linked to can't be selected (the Photo Floor
+// shows who is shooting them). The admin may take over (`options.takeover`): the other camera files
+// its last shots to the client and is unlinked first. Assigned photography sessions are not used on
+// the floor any more: their clients are linked like everyone else.
+function startSession(app, id, registrationId, photographerId, options = {}) {
   const before = findStation(app, id);
   if (!before.getBool("enabled")) throw new BadRequestError("This camera is turned off in Admin → Camera Import.");
   let registration;
   try { registration = app.findRecordById("registrations", registrationId || ""); } catch (_) {
     throw new NotFoundError("Registration not found.");
   }
-  if (!["paid", "shooting", "done_shooting"].includes(registration.getString("status")) || !require(__hooks + "/studio_workflow.js").paymentEligible(registration)) {
+  if (registration.getString("status") === "done_shooting") {
+    throw new BadRequestError("Photography for this client is done (the Chooser closed it). A retake goes through the admin.");
+  }
+  if (!["paid", "shooting"].includes(registration.getString("status")) || !require(__hooks + "/studio_workflow.js").paymentEligible(registration)) {
     throw new BadRequestError("Only paid clients on the photo floor can receive camera photos.");
   }
-  if (before.getString("session_task") || photography.active(photography.data(registration)).length) {
-    throw new ApiError(409, "Use the assigned photography session to link this camera.");
+  if (before.getString("session_task")) {
+    throw new ApiError(409, "This camera is still in an assigned photography session. End it first.");
   }
   if (before.getString("active_registration") === registration.id) return;
+  if (options.takeover) {
+    for (const other of app.findRecordsByFilter("camera_stations", "active_registration = {:reg} && id != {:id}", "", 0, 0, { reg: registration.id, id })) {
+      if (other.getString("session_task")) throw new ApiError(409, other.getString("name") + " is in an assigned photography session with this client.");
+      endSession(app, other.id, registration.id);
+    }
+  }
   // The previous client's last shots go to them before the camera switches.
   if (before.getString("active_registration")) scan(app, id, true);
   const station = findStation(app, id);
   let skip = [];
   try { skip = candidates(station).map((file) => file.key); } catch (_) { /* reported by the next scan */ }
   workflow.withRegistration(app, registration.id, (tx, current) => {
-    if (photography.active(photography.data(current)).length) throw new ApiError(409, "Use the assigned photography session to link this camera.");
+    // Checked under the client's lock: two photographers selecting the same client at once can't both get them.
+    const other = tx.findRecordsByFilter("camera_stations", "active_registration = {:reg} && id != {:id}", "", 1, 0, { reg: current.id, id })[0];
+    if (other) throw new ApiError(409, beingShot(tx, current, other));
     const linked = tx.db().newQuery(`UPDATE camera_stations SET active_registration = {:reg}, session_started = {:time},
         session_photographer = {:user}, session_imported = 0, session_skip = {:skip}, waiting_count = {:waiting}, last_error = ''
         WHERE id = {:id} AND enabled = true AND watch_folder = {:folder} AND session_task = '' AND active_registration = {:before}
@@ -527,6 +544,17 @@ function startSession(app, id, registrationId, photographerId) {
     recordVisit(app, previous, { id: station.id, name: station.getString("name") }, station.getString("session_photographer"), station.getInt("session_imported"));
   }
   require(__hooks + "/studio_station_events.js").notify(app);
+}
+
+/** "JUAN is being shot by Ana on Camera 1." */
+function beingShot(app, registration, station) {
+  let who = "";
+  try {
+    const user = app.findRecordById("users", station.getString("session_photographer"));
+    who = user.getString("name") || user.getString("username");
+  } catch (_) { /* no photographer recorded */ }
+  const name = [registration.getString("given_name"), registration.getString("family_name")].filter(Boolean).join(" ") || "This client";
+  return name + " is being shot" + (who ? " by " + who : "") + " on " + station.getString("name") + ". Wait until they are done, or pick another client.";
 }
 
 function endSession(app, id, registrationId) {
@@ -874,6 +902,10 @@ function fileUpload(app, id, partial, name, shotTime, options) {
   try { registration = app.findRecordById("registrations", link.reg); } catch (_) { /* removed */ }
   const current = currentLink(station);
   const isCurrent = current.reg === link.reg && current.started === link.started;
+  // A selection being saved takes a moment: the sender tries again instead of the shot being parked.
+  if (registration && !isCurrent && workflow.json(registration, "photo_pending")) {
+    throw new ApiError(503, "The client's photos are being saved. The shot is sent again in a moment.");
+  }
   const block = !registration ? "removed"
     : isCurrent ? "" : require(__hooks + "/studio_shoot_review.js").uploadBlock(registration);
   if (block) {

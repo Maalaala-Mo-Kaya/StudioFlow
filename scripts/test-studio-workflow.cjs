@@ -796,9 +796,18 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.ok(!leftInSelected.includes(pickedName) && !leftInSelected.includes('EDITOR_NOTES.txt'), JSON.stringify(leftInSelected));
   assert.equal((await forEdits()).state, 'sent');
   assert.match((await sendToEdits(chooser.token, 409)).message, /already sent/);
-  // The selection is closed: the Chooser can't open or change it (a paid retake opens it again).
-  assert.match((await send(route + '/open', { token: chooser.token, method: 'POST', status: 409 })).payload.message, /sent to edits/);
-  assert.equal((await send(route, { token: chooser.token })).payload.sentToEdits, true);
+  // The client can still choose again: the photo already in FOR EDITS shows as picked (group "sent"),
+  // with its note, and its picture comes from FOR EDITS.
+  const sentGallery = (await send(route + '/open', { token: chooser.token, method: 'POST' })).payload;
+  assert.equal(sentGallery.sentToEdits, true);
+  const sentPhoto = sentGallery.photos.find((photo) => photo.group === 'sent');
+  assert.deepEqual([sentPhoto.name, sentPhoto.selected, sentPhoto.note], [pickedName, true, 'Soften the light']);
+  assert.deepEqual((await send(route + '/image/' + sentPhoto.id + '?' + new URLSearchParams({ group: 'sent', name: pickedName }), { token: chooser.token })).payload, pickedBytes);
+  await send(route + '/image/' + sentPhoto.id + '?' + new URLSearchParams({ group: 'sent', name: '../x.png' }), { token: chooser.token, status: 404 });
+  // Keeping the same pick changes nothing for the editor.
+  await send(route + '/confirm', { token: chooser.token, method: 'POST',
+    body: { version: sentGallery.version, requestId: randomUUID(), selected: [sentPhoto.id], notes: { [sentPhoto.id]: 'Soften the light' } } });
+  assert.equal((await forEdits()).state, 'sent');
   // View photos reads them from FOR EDITS.
   const inEdits = (await send(`${api}/for-edits/${galleryStudent.id}`, { token: chooser.token })).payload;
   assert.deepEqual(inEdits.photos.map((photo) => [photo.name, photo.note]), [[pickedName, 'Soften the light']]);
@@ -813,6 +822,36 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   } finally { pendingDb.close(); }
   const finished = await sendToEdits(admin);
   assert.deepEqual([finished.moved, finished.kept, finished.folder], [0, 1, sentEdits.folder]);
+  assert.equal((await forEdits()).state, 'sent');
+
+  // Choosing again after a send: a new pick goes into the SAME FOR EDITS folder; the photos sent
+  // before stay there, and the notes file holds every note.
+  const again = (await send(route + '/open', { token: chooser.token, method: 'POST' })).payload;
+  const keptSent = again.photos.find((photo) => photo.group === 'sent');
+  const extra = again.photos.find((photo) => photo.group !== 'sent');
+  await send(route + '/confirm', { token: chooser.token, method: 'POST', body: {
+    version: again.version, requestId: randomUUID(), selected: [keptSent.id, extra.id],
+    notes: { [keptSent.id]: 'Soften the light', [extra.id]: 'Brighten' },
+  } });
+  assert.equal((await forEdits()).state, 'changed');
+  const secondSend = await sendToEdits();
+  assert.deepEqual([secondSend.moved, secondSend.kept, secondSend.folder], [1, 1, sentEdits.folder]);
+  assert.deepEqual((await readdir(editingDir)).sort(), ['EDITOR_NOTES.txt', extra.name, pickedName].sort());
+  const allNotes = await readFile(join(editingDir, 'EDITOR_NOTES.txt'), 'utf8');
+  assert.ok(allNotes.includes("Soften the light") && allNotes.includes("Brighten"), allNotes);
+  assert.equal((await forEdits()).state, 'sent');
+  // Un-picking a sent photo gives it back to the client's folder (never deleted); FOR EDITS no longer has it.
+  const third = (await send(route + '/open', { token: chooser.token, method: 'POST' })).payload;
+  const stillSent = third.photos.filter((photo) => photo.group === 'sent');
+  assert.deepEqual(stillSent.map((photo) => photo.name).sort(), [extra.name, pickedName].sort());
+  const unpicked = stillSent.find((photo) => photo.name === pickedName);
+  await send(route + '/confirm', { token: chooser.token, method: 'POST', body: {
+    version: third.version, requestId: randomUUID(), selected: stillSent.filter((photo) => photo !== unpicked).map((photo) => photo.id),
+  } });
+  assert.ok(!(await readdir(editingDir)).includes(pickedName));
+  assert.deepEqual(await readFile(join(path, 'Unselected', pickedName)), pickedBytes);
+  const afterDrop = (await send(route, { token: chooser.token })).payload;
+  assert.deepEqual(afterDrop.photos.filter((photo) => photo.selected).map((photo) => photo.name), [extra.name]);
   assert.equal((await forEdits()).state, 'sent');
 
   // Configuration is captured at registration and stays attached to the order.
@@ -1337,8 +1376,9 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.equal((await cameraApi('end', { registration: onSet.id }, { token: nextShift.token })).client, null, 'Anyone may free the camera.');
   assert.equal((await cameraApi('start', { registration: onSet.id })).client.id, onSet.id);
 
-  // Two photographers shoot one single-session client on their own cameras. Mark Done by one
-  // finishes the client: the other camera first files its last shot to them, then unlinks.
+  // One camera per client: a client another camera is on can't be selected; the photographer just
+  // selects the next client (no Mark Done) and the client stays on the floor for the next camera.
+  // The Chooser closes the photography ("Is the client done?"), refused while a camera is still on them.
   const pairDirs = [join(home, 'camera-pair-1'), join(home, 'camera-pair-2')];
   for (const dir of pairDirs) await mkdir(dir);
   const pairCameras = [
@@ -1351,25 +1391,50 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   await pay(pair, 1000);
   await shoot(pair, 'shooting');
   await pairApi(pairCameras[0], 'start', { registration: pair.id }, photographer);
-  const pairSecond = await pairApi(pairCameras[1], 'start', { registration: pair.id }, nextShift.token);
-  assert.equal(pairSecond.photographerName, 'nextshift', 'The camera shows who linked it.');
-  for (const [dir, name] of [[pairDirs[0], 'SOLO_001.jpg'], [pairDirs[1], 'GROUP_001.jpg']]) {
+  const busyPair = await send(`${api}/camera/${pairCameras[1].id}/start`, { method: 'POST', token: nextShift.token, body: { registration: pair.id }, status: 409 });
+  assert.match(busyPair.payload.message, /being shot by .* on Pair 1/);
+  const pairShot = async (dir, name) => {
     await writeFile(join(dir, name), shotBytes());
     await utimes(join(dir, name), settled, settled);
-  }
-  // "Send to next camera": camera 1 frees itself, the client stays on the floor, and the visit is recorded.
+  };
+  await pairShot(pairDirs[0], 'SOLO_001.jpg');
+  // Camera 1 moves on (selects another client, or frees itself): the client stays on the floor, the visit is recorded.
   await pairApi(pairCameras[0], 'end', { registration: pair.id }, photographer);
   let pairRecord = (await send(records('registrations', pair.id), { token: admin })).payload;
   assert.equal(pairRecord.status, 'shooting');
   assert.deepEqual(pairRecord.floor_visits.map((visit) => [visit.cameraName, visit.shots]), [['Pair 1', 1]]);
   await send(records('registrations', pair.id), { token: photographer, method: 'PATCH', body: { floor_visits: [] }, status: 403 });
-  await shoot(pair, 'done_shooting');
+  const pairSecond = await pairApi(pairCameras[1], 'start', { registration: pair.id }, nextShift.token);
+  assert.equal(pairSecond.photographerName, 'nextshift', 'The camera shows who linked it.');
+  await pairShot(pairDirs[1], 'GROUP_001.jpg');
+  // The admin may take the client over: the other camera files its last shot, then unlinks.
+  await send(`${api}/camera/${pairCameras[0].id}/start`, { method: 'POST', token: admin, body: { registration: pair.id }, status: 409 });
+  await send(`${api}/camera/${pairCameras[0].id}/start`, { method: 'POST', token: nextShift.token, body: { registration: pair.id, takeover: true }, status: 409 });
+  assert.equal((await pairApi(pairCameras[0], 'start', { registration: pair.id, takeover: true }, admin)).client.id, pair.id);
   pairRecord = (await send(records('registrations', pair.id), { token: admin })).payload;
   assert.deepEqual(pairRecord.floor_visits.map((visit) => [visit.cameraName, visit.photographerName, visit.shots]),
-    [['Pair 1', pairRecord.floor_visits[0].photographerName, 1], ['Pair 2', 'nextshift', 1]], 'Both cameras are on the client.');
-  for (const cam of pairCameras) assert.equal((await pairApi(cam, 'scan', undefined, photographer)).client, null, cam.name);
+    [['Pair 1', pairRecord.floor_visits[0].photographerName, 1], ['Pair 2', 'nextshift', 1]], 'Both cameras shot the client.');
   const pairDir = (await send(`${api}/photo-folder/${pair.id}`, { method: 'POST', token: photographer })).payload.path;
-  assert.ok((await readdir(pairDir)).includes('GROUP_001.jpg'), "The other camera's last shot reaches the finished client.");
+  assert.ok((await readdir(pairDir)).includes('GROUP_001.jpg'), "The other camera's last shot reaches the client.");
+  // The Chooser sees the client while they are still on the floor.
+  const floorList = (await send(`${api}/chooser?` + new URLSearchParams({ q: pair.student_id }), { token: chooser.token })).payload.items;
+  assert.deepEqual(floorList.map((item) => [item.id, item.onFloor, item.availability]), [[pair.id, true, 'available']]);
+  // Photography is closed by the Chooser, not while a camera is still on the client; photographers can't.
+  const doneRoute = `${api}/photography-done/${pair.id}`;
+  assert.match((await send(doneRoute, { method: 'POST', token: chooser.token, body: { done: true }, status: 409 })).payload.message, /Pair 1.* still on this client/);
+  await pairApi(pairCameras[0], 'end', { registration: pair.id }, admin);
+  await send(doneRoute, { method: 'POST', token: photographer, body: { done: true }, status: 403 });
+  await send(doneRoute, { method: 'POST', token: chooser.token, body: {}, status: 400 });
+  assert.deepEqual((await send(doneRoute, { method: 'POST', token: chooser.token, body: { done: true } })).payload, { done: true });
+  pairRecord = (await send(records('registrations', pair.id), { token: admin })).payload;
+  assert.deepEqual([pairRecord.status, pairRecord.photo_status, pairRecord.photography.closed.by], ['done_shooting', 'shot_raw', chooser.id]);
+  // Closed: a camera can't add shots any more ...
+  await send(`${api}/camera/${pairCameras[1].id}/start`, { method: 'POST', token: nextShift.token, body: { registration: pair.id }, status: 400 });
+  // ... until the Chooser says the client is not done after all (back on the floor).
+  assert.deepEqual((await send(doneRoute, { method: 'POST', token: chooser.token, body: { done: false } })).payload, { done: false });
+  pairRecord = (await send(records('registrations', pair.id), { token: admin })).payload;
+  assert.deepEqual([pairRecord.status, pairRecord.photo_status], ['shooting', 'pending_shoot']);
+  for (const cam of pairCameras) assert.equal((await pairApi(cam, 'scan', undefined, photographer)).client, null, cam.name);
   for (const cam of pairCameras) await send(records('camera_stations', cam.id), { token: admin, method: 'DELETE', status: 204 });
 
   // Shot untethered on a memory card: any photographer adds the files straight to the client (no
@@ -1629,12 +1694,13 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.equal(camState.client, null);
   assert.ok((await readdir(clientDir)).includes('last.jpg'));
   assert.equal(Buffer.compare(await readFile(join(clientDir, 'last.jpg')), large), 0);
-  // Without a camera link, and after Mark Done, photographers can still clean up the shots: they
-  // are fixed only once the Chooser starts (checked further down).
+  // Without a camera link photographers can still clean up the shots; once photography is done
+  // (closed) the shots are fixed.
   assert.equal((await shots()).canEdit, true);
   await shoot(onSet, 'done_shooting');
   gallery = await shots();
-  assert.equal(gallery.canEdit, true, gallery.reason);
+  assert.equal(gallery.canEdit, false);
+  assert.match(gallery.reason, /Photography for this client is done/);
   // Re-shoot: back on set before the Chooser starts, by any photographer or the admin; the reason is optional.
   const reshoot = (token, reason, status = 200) =>
     send(`${shootApi}/reshoot`, { method: 'POST', token, status, body: { reason } }).then((r) => r.payload);
@@ -1644,8 +1710,8 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   await reshoot(photographer, 'Again', 409);
   let reshot = (await send(records('registrations', onSet.id), { token: admin })).payload;
   assert.deepEqual([reshot.status, reshot.photo_status], ['shooting', 'pending_shoot']);
-  assert.equal((await send(`${api}/chooser?q=${encodeURIComponent(onSet.student_id)}`, { token: chooser.token })).payload.items.length, 0,
-    'A client back on set leaves the Chooser list.');
+  assert.deepEqual((await send(`${api}/chooser?q=${encodeURIComponent(onSet.student_id)}`, { token: chooser.token })).payload.items.map((item) => item.onFloor), [true],
+    'A client back on set stays in the Chooser list, as still being shot.');
   assert.ok((await readdir(clientDir)).includes('IMG_0001.jpg'), 'The shots so far stay in the folder.');
   await send(records('registrations', onSet.id), { token: admin, method: 'PATCH', body: { photo_reshoots: [] }, status: 403 });
   await shoot(onSet, 'done_shooting');
@@ -1681,7 +1747,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.equal((await chooserItem()).selectionState, 'completed');
   await reshoot(photographer, 'Not after choosing', 409);
   assert.equal((await retake(admin, 'Paid retake: eyes closed')).status, 'shooting');
-  assert.equal(await chooserItem(), undefined, 'A paid retake takes the client off the Chooser list.');
+  assert.equal((await chooserItem()).onFloor, true, 'After a paid retake the client is back on the floor (still in the Chooser, being shot).');
   const retaken = (await send(records('registrations', onSet.id), { token: admin })).payload;
   assert.deepEqual([retaken.status, retaken.photo_status], ['shooting', 'pending_shoot']);
   const lastLog = retaken.photo_reshoots.at(-1);
@@ -1700,7 +1766,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   camState = await cameraApi('scan');
   assert.equal(camState.waiting, 2, 'The status file is not a waiting photo.');
   assert.deepEqual({ ...camState.sender, seenAgo: camState.sender.seenAgo < 10, lastSentAgo: camState.sender.lastSentAgo >= 40 },
-    { host: 'BOOTH2', source: 'C:\\EOS_Out', seenAgo: true, lastSentName: 'IMG_9.JPG', lastSentAgo: true, waiting: 3, error: '', via: 'share' });
+    { host: 'BOOTH2', source: 'C:\\EOS_Out', seenAgo: true, lastSentName: 'IMG_9.JPG', lastSentAgo: true, waiting: 3, error: '', via: 'share', review: {} });
   const quiet = new Date(Date.now() - 5 * 60_000);
   await utimes(senderStatus, quiet, quiet);
   assert.ok((await cameraApi('scan')).sender.seenAgo >= 290, 'A sender that stopped writing shows as not heard from.');
@@ -1781,7 +1847,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
       }
       assert.fail('The linked camera did not finish syncing.');
     };
-    const inChooser = async (student) => (await list(student.student_id)).filter((item) => item.id === student.id).length;
+    const inChooser = async (student) => (await list(student.student_id)).filter((item) => item.id === student.id && !item.onFloor).length; // photographed (clients still on the floor show too, as being shot)
 
     for (const familyFirst of [false, true]) {
       // The second order references the same item as an inclusion, freebie and add-on.
@@ -3563,15 +3629,18 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     const camA = await floorCamera('Floor A');
     const camB = await floorCamera('Floor B');
 
-    // Two cameras shoot one client and both number a shot IMG_0001, with different shot types.
+    // Two cameras shoot one client (one after the other: one camera per client at a time) and both
+    // number a shot IMG_0001, with different shot types.
     const both = await floorClient();
     await camA.act('start', { registration: both.id });
-    await camB.act('start', { registration: both.id }, photographer2.token);
     await camA.act('shot-type', { code: 'SOLO CAP' });
-    await camB.act('shot-type', { code: 'FAM' }, photographer2.token);
     await camA.put('IMG_0001.JPG', shotBytes());
     await camA.put('IMG_0001.CR3', Buffer.from('raw of camera A'));
     await camA.act('scan');
+    await camB.act('start', { registration: both.id }, photographer2.token, 409);
+    await camA.act('end', { registration: both.id });
+    await camB.act('start', { registration: both.id }, photographer2.token);
+    await camB.act('shot-type', { code: 'FAM' }, photographer2.token);
     await camB.put('IMG_0001.JPG', shotBytes());
     await camB.put('IMG_0001.CR3', Buffer.from('raw of camera B'));
     await camB.act('scan', undefined, photographer2.token);
@@ -3592,6 +3661,9 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.deepEqual(gallery.photos.map((photo) => [photo.name, photo.camera]).sort(),
       [['IMG_0001 [SOLO CAP].JPG', camA.id], ['IMG_0001_3 [FAM].JPG', camB.id]]);
 
+    await camB.act('end', { registration: both.id }, photographer2.token);
+    await camA.act('start', { registration: both.id });
+
     // The same file sent twice (two senders on one laptop, a card picked again) is kept once.
     const twice = shotBytes();
     assert.equal((await camA.upload('TWICE.JPG', twice, takenAt(Date.now()))).payload.status, 'saved');
@@ -3602,7 +3674,6 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.equal((await card('COPY_OF_TWICE.JPG', twice)).status, 'already', 'The same picture from the card is not added again.');
     assert.equal((await files(bothDir)).filter((name) => name.startsWith('TWICE')).length, 1);
     await camA.act('end', { registration: both.id });
-    await camB.act('end', { registration: both.id }, photographer2.token);
 
     // A shot taken of one client reaches them, even when the camera was switched (from another
     // device) to the next client before the shot was sent. Its type is the one on when it was taken.

@@ -9,9 +9,12 @@
 //   photo is renamed whole, never half-copied, and never deleted. The folder is saved on the order
 //   (for_edits, { pending: true }) BEFORE anything moves: an interrupted send is finished by sending
 //   again, into the same folder (photos already there count as moved).
-// - Once sent, the client's selection is closed: the Chooser refuses to open or change it (the photos
-//   are no longer in the client's folder). A paid retake (studio_shoot_review.js) clears for_edits, so
-//   the new picks go to a new dated folder.
+// - Once sent, the client can still choose again (they may be shot more): the Chooser shows the photos
+//   already in FOR EDITS as picked (`sentPhotos`, path "sent/<name>" in photo_selection). New picks are
+//   sent into the SAME folder by the next send; a sent photo the client un-picks is moved back from
+//   FOR EDITS into the client's unselected folder when the selection is saved (studio_photo_selection.js
+//   `returns`). A paid retake (studio_shoot_review.js) clears for_edits, so the new picks go to a new
+//   dated folder.
 // - Clients sent before photos were cut (copied, FOR EDITS/<client>/) keep their folder: sending them
 //   again moves their chosen photos there; a copy the editor may have worked on is never replaced (the
 //   client's file goes to _ORIGINALS/), and photos no longer chosen move to _NO_LONGER_SELECTED/.
@@ -57,12 +60,56 @@ function selectionOf(record) {
   return Array.isArray(selection) ? selection.filter((entry) => Array.isArray(entry) && entry[0]) : [];
 }
 
-const keyOf = (selection) => $security.sha256(JSON.stringify(selection.map(([path]) => String(path))));
+// What was sent: the photos' names (a photo keeps its name from the client's folder to FOR EDITS).
+// `legacyKeyOf`: keys saved before (full paths), still recognised.
+const nameOf = (path) => String(path).split("/").pop().toLowerCase();
+const keyOf = (selection) => $security.sha256(JSON.stringify(selection.map(([path]) => nameOf(path)).sort()));
+const legacyKeyOf = (selection) => $security.sha256(JSON.stringify(selection.map(([path]) => String(path))));
+const sameKey = (sent, selection) => !!sent?.key && (sent.key === keyOf(selection) || sent.key === legacyKeyOf(selection));
 
-/** The order's photos were cut to FOR EDITS: its selection is closed (the Chooser can't change it). */
+/** The order's chosen photos were cut to FOR EDITS (at least once). */
 function sentAway(record) {
   const sent = workflow.json(record, "for_edits");
   return !!(sent && (sent.moved || sent.pending));
+}
+
+/** A send to edits is under way (or was interrupted): the selection waits until it is finished. */
+function sending(record) {
+  return !!workflow.json(record, "for_edits")?.pending;
+}
+
+/**
+ * The photos already in the client's FOR EDITS folder, as the Chooser lists them: picked, group
+ * "sent", path "sent/<name>" (ids never clash with the client folder's). Only for clients whose photos
+ * were cut there (older copied folders keep the client's own selection).
+ */
+function sentPhotos(record) {
+  const sent = workflow.json(record, "for_edits");
+  if (!sent?.folder || !sent.moved) return [];
+  let base;
+  try { base = $os.openRoot(displayFolder(sent.folder)); } catch (_) { return []; }
+  try {
+    const listing = base.open(".");
+    let entries;
+    try { entries = listing.readDir(-1); } finally { listing.close(); }
+    const list = [];
+    for (const entry of entries) {
+      const name = entry.name();
+      if (!entry.type().isRegular() || !storage.usableName(name)) continue;
+      const info = entry.info();
+      const mime = storage.photoMime(base, name, info);
+      if (!mime) continue;
+      const path = "sent/" + name;
+      list.push({ id: $security.sha256(path), path, name, mime, group: "sent", fingerprint: [info.size(), info.modTime().unixNano().toString()] });
+    }
+    return list.sort((a, b) => a.path < b.path ? -1 : Number(a.path > b.path));
+  } finally { base.close(); }
+}
+
+/** The client's FOR EDITS folder on disk ("" when none). */
+function sentFolder(record) {
+  const sent = workflow.json(record, "for_edits");
+  return sent?.folder && sent.moved ? displayFolder(sent.folder) : "";
 }
 
 /** Why this client's photos can't be sent now ("" = they can). */
@@ -74,7 +121,10 @@ function sendBlock(record) {
   const selection = selectionOf(record);
   if (!selection.length) return "The client hasn't chosen any photos yet.";
   const sent = workflow.json(record, "for_edits");
-  if (sent?.moved && !sent.pending && sent.key === keyOf(selection)) return "These photos were already sent to edits.";
+  if (sent?.moved && !sent.pending && sameKey(sent, selection)) return "These photos were already sent to edits.";
+  if (!selection.some(([path]) => !String(path).startsWith("sent/")) && sent?.moved && !sent.pending) {
+    return "Every chosen photo is already in FOR EDITS.";
+  }
   return "";
 }
 
@@ -118,9 +168,9 @@ function send(app, id, auth) {
     const target = before?.folder ? String(before.folder) : folderFor(tx, record, folder.split("/").pop().toUpperCase());
     record.set("for_edits", { ...(before || {}), folder: target, pending: true });
     tx.save(record);
-    return { selection, folder, target };
+    return { selection, folder, target, before };
   });
-  const { selection, folder, target } = plan;
+  const { selection, folder, target, before } = plan;
   const client = storage.openStudent(folder);
   if (!client) throw new ApiError(503, "The client's photo folder is not available.");
   let base = null;
@@ -135,6 +185,8 @@ function send(app, id, auth) {
     for (const [path] of selection) {
       const name = String(path).split("/").pop();
       chosen.add(name.toLowerCase());
+      // Already in FOR EDITS from an earlier send (the client chose again and kept it).
+      if (String(path).startsWith("sent/")) { already++; continue; }
       const from = $filepath.join(clientPath, ...String(path).split("/"));
       const to = $filepath.join(full, name);
       const there = isFile(to);
@@ -159,14 +211,18 @@ function send(app, id, auth) {
       $os.rename(from, to);
       moved++;
     }
-    // No longer picked (clients sent before, who chose again): set aside, never deleted.
-    const listing = base.open(".");
-    let entries;
-    try { entries = listing.readDir(-1); } finally { listing.close(); }
-    for (const entry of entries) {
-      const name = entry.name();
-      if (!entry.type().isRegular() || !storage.formats[$filepath.ext(name).toLowerCase()] || chosen.has(name.toLowerCase())) continue;
-      moveAside(base, name, noLongerSelected, name);
+    // No longer picked (clients sent before photos were cut, whose FOR EDITS holds copies): set aside,
+    // never deleted. Folders the photos were cut into give un-picked photos back when the selection is
+    // saved instead (studio_photo_selection.js), so they are left alone here.
+    if (before && !before.moved) {
+      const listing = base.open(".");
+      let entries;
+      try { entries = listing.readDir(-1); } finally { listing.close(); }
+      for (const entry of entries) {
+        const name = entry.name();
+        if (!entry.type().isRegular() || !storage.formats[$filepath.ext(name).toLowerCase()] || chosen.has(name.toLowerCase())) continue;
+        moveAside(base, name, noLongerSelected, name);
+      }
     }
     // The client's notes for the editor, always the latest; cut too.
     const notes = $filepath.join(clientPath, ...(storage.photoDirectories(client, folder).selected + "/" + notesFile).split("/"));
@@ -208,7 +264,7 @@ function list(app, auth) {
       if (!selection.length) continue;
       const sent = workflow.json(record, "for_edits");
       const done = sent && !sent.pending && sent.at;
-      const state = !done ? "ready" : sent.key === keyOf(selection) ? "sent" : "changed";
+      const state = !done ? "ready" : sameKey(sent, selection) || !selection.some(([path]) => !String(path).startsWith("sent/")) ? "sent" : "changed";
       const summary = workflow.summary(app, record);
       items.push({
         id: record.id, name: [record.getString("family_name"), [record.getString("given_name"), record.getString("middle_name")].filter(Boolean).join(" ")].filter(Boolean).join(", "),
@@ -264,4 +320,4 @@ function openPhoto(app, id, auth, photo, name) {
   return { root: base, name, mime };
 }
 
-module.exports = { editsFolder, list, openPhoto, photos, send, sendBlock, sentAway };
+module.exports = { displayFolder, editsFolder, keyOf, list, openPhoto, photos, send, sendBlock, sending, sentAway, sentFolder, sentPhotos };

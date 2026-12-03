@@ -498,6 +498,10 @@ function retake(app, id, auth, rawReason) {
 // picked again and only the new shots are added.
 const maxUploadBytes = 1 << 30;
 
+// Photos are added while the client is on the Photo Floor, also while the Chooser already shows them
+// (the client sees their photos as they are taken). Photography closes when the Chooser marks the
+// client done (studio_photography_done.js: status done_shooting); after that a retake goes through
+// the admin.
 function uploadBlock(record) {
   const status = record.getString("status");
   if (["cancelled", "released"].includes(status)) return "This job order is closed.";
@@ -508,12 +512,11 @@ function uploadBlock(record) {
   if (!["", "none", "pending_framing"].includes(record.getString("framing_status"))) {
     return "Production has started on this order, so photos can't be added here.";
   }
-  if (!["", "pending_shoot", "shot_raw"].includes(record.getString("photo_status"))
-    || workflow.json(record, "photo_selection") || record.getFloat("photo_edit_until") > 0) {
-    return chooserStarted;
-  }
+  if (status === "done_shooting") return photographyClosed;
   return "";
 }
+
+const photographyClosed = "Photography for this client is done (the Chooser closed it). A retake now goes through the admin.";
 
 function upload(e) {
   const account = workflow.staff(e.app, e.auth, ["admin", "photographer"]);
