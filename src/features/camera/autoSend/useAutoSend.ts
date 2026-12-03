@@ -385,9 +385,10 @@ export function useAutoSend(camera: CameraStatus | null) {
     [allReview, status, reviewOn, chosen],
   );
 
-  // How many shots each client still has here to check, for the heartbeat (the Chooser can't close a
-  // client's photography while some wait).
-  const countsKey = useMemo(() => {
+  // How many shots each client still has here to check: for the page (check before the next client)
+  // and the heartbeat (the Chooser can't close a client's photography while some wait). The worker
+  // posts its state every second, so the counts keep their identity while they don't change.
+  const counted = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const shot of review) {
       const client = clientAt(linkLog, shot.takenAt);
@@ -395,7 +396,8 @@ export function useAutoSend(camera: CameraStatus | null) {
     }
     return JSON.stringify(counts);
   }, [review, linkLog]);
-  useEffect(() => { configure({ reviewCounts: JSON.parse(countsKey) as Record<string, number> }); }, [countsKey, configure]);
+  const reviewCounts = useMemo(() => JSON.parse(counted) as Record<string, number>, [counted]);
+  useEffect(() => { configure({ reviewCounts }); }, [reviewCounts, configure]);
 
   /** A shot on this laptop, to show it (straight from the folder: no network). */
   const readLocal = useCallback(async (path: string) => {
@@ -409,6 +411,8 @@ export function useAutoSend(camera: CameraStatus | null) {
     status, folderName, state: engineState, asleep, restarted, problem, choose, resume, stop, sendHeld,
     /** Check before sending (this laptop's setting) and the photos waiting for a choice, oldest first. */
     reviewOn, setReviewOn, review, decide, readLocal,
+    /** Shots still to check on this laptop, per client id. */
+    reviewCounts,
     /** Which client a shot taken at a time was of, on this laptop's list ('' = none / not known). */
     clientAt: useCallback((time: number) => clientAt(linkLog, time), [linkLog]),
   };

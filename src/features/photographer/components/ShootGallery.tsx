@@ -113,8 +113,6 @@ export const ShootGallery: React.FC<{
   shotType: string;
   onShotType: (code: string) => void;
   onEditMenu: () => void;
-  /** How many new shots this device hasn't reviewed yet. */
-  onPendingChange?: (count: number) => void;
   /** This device's camera ('' when none) and the signed-in photographer: whose shots to review. */
   stationId: string;
   userId: string;
@@ -123,7 +121,7 @@ export const ShootGallery: React.FC<{
   statusStrip?: React.ReactNode;
   /** Check before sending is on for this laptop: its camera's shots are reviewed here before they go. */
   local?: LocalReview;
-}> = ({ registrationId, listing, shotType, onShotType, onEditMenu, onPendingChange, stationId, userId, isAdmin, statusStrip, local }) => {
+}> = ({ registrationId, listing, shotType, onShotType, onEditMenu, stationId, userId, isAdmin, statusStrip, local }) => {
   const { toast } = useToast();
   const live = useWorkflowData<ShootData>(`/shoot/${registrationId}/photos`, 4_000, true, undefined, 15_000, true);
   // A delete, restore or type answer is newer than the last poll, until the next poll arrives.
@@ -172,12 +170,8 @@ export const ShootGallery: React.FC<{
     return [...photos].reverse().filter((shot) => mine(shot) && !reviewed.has(shotKey(shot)));
   }, [photos, reviewed, stationId, userId, checkedOnLaptop]);
   // The shots on this laptop to review: every one (a shot of the previous client, taken before the
-  // switch, is reviewed here too and still goes to them); this client's must be checked before the next client.
-  const localShots = local?.shots;
-  const localPending = localShots ?? [];
-  const clientAt = local?.clientAt;
-  const localHere = useMemo(() => (localShots && clientAt ? localShots.filter((shot) => clientAt(shot.takenAt) === registrationId).length : 0),
-    [localShots, clientAt, registrationId]);
+  // switch, is reviewed here too and still goes to them).
+  const localPending = local?.shots ?? [];
   const toReview = pending.length + localPending.length;
   const latestPending = localPending.length ? localPending[localPending.length - 1].id
     : pending.length ? shotKey(pending[pending.length - 1]) : '';
@@ -186,10 +180,6 @@ export const ShootGallery: React.FC<{
   useEffect(() => {
     if (nextReview) prefetchAuthedImage(imageUrl(registrationId, nextReview, false), shrinkFor(registrationId, nextReview, false));
   }, [nextReview, registrationId]);
-  // Reported when the count changes (the page's callback may be a new function on every render).
-  const reportPending = useRef(onPendingChange);
-  useEffect(() => { reportPending.current = onPendingChange; });
-  useEffect(() => { reportPending.current?.(pending.length + localHere); }, [pending.length, localHere]);
   // A new shot (re)opens the review, unless the photographer turned that off.
   useEffect(() => {
     if (!latestPending || !autoView) return;

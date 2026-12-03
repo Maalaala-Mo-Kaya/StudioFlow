@@ -334,9 +334,12 @@ function PhotoGallery({ initial, close }: { initial: Gallery; close: () => void 
   // Only new shots arrived (the client is still being shot): show them at once, keeping the picks and
   // notes being made. Anything else that changed (another chooser saved) asks for a reload.
   const latest = live.data;
-  const onlyAdded = !!latest && latest.version !== gallery.version
-    && gallery.photos.every((photo) => latest.photos.some((next) => next.id === photo.id && next.group === photo.group))
-    && latest.photos.every((photo) => photo.group === '' || gallery.photos.some((seen) => seen.id === photo.id));
+  const onlyAdded = !!latest && latest.version !== gallery.version && (() => {
+    const before = new Map(gallery.photos.map((photo) => [photo.id, photo.group]));
+    const now = new Map(latest.photos.map((photo) => [photo.id, photo.group]));
+    return [...before].every(([id, group]) => now.get(id) === group)
+      && latest.photos.every((photo) => photo.group === '' || before.has(photo.id));
+  })();
   const shown = onlyAdded && latest ? { ...latest, student: gallery.student } : gallery;
   const stale = conflict || (!!latest && latest.version !== gallery.version && !onlyAdded);
   const limit = live.data?.limit ?? gallery.limit;

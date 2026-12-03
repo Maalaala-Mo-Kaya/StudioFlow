@@ -1,18 +1,16 @@
 import React from 'react';
 import { CheckCircle2, RotateCcw } from 'lucide-react';
-import type { PhotographyTask, Registration } from '../../../types';
-import { activePhotographyTasks } from '../photographyTasks';
+import type { Registration } from '../../../types';
 import {
   formatClientName,
   formatJobOrderNo,
   formatQueueNumber,
 } from '../../../utils/formatters';
 import { clientDetail, clientGroup } from '../../../utils/clientInfo';
-import { PhotographyProgress } from './PhotographyProgress';
 import { Paged } from '../../../components/common/ListPager';
 
-// The Chooser has picked this client's photos (or production started): a retake is then a paid
-// retake through the admin, and the server refuses a re-shoot. The server checks the rest.
+// The Chooser has picked this client's photos (or production started): a retake is a paid retake
+// through the admin. The server checks the rest.
 const chooserStarted = (reg: Registration) =>
   !['', 'pending_shoot', 'shot_raw'].includes(reg.photo_status ?? '')
   || !['', 'none', 'pending_framing'].includes(reg.framing_status ?? '');
@@ -26,8 +24,6 @@ const chooserNote = (
 
 interface PhotographerHistoryListProps {
   recentlyDone: Registration[];
-  /** Opens the re-shoot popup for a finished client, or for one finished session of a multi-photographer order. */
-  onReshoot?: (reg: Registration, task?: PhotographyTask) => void;
   busy?: boolean;
   /** Admin: opens the paid retake popup for a client who has already chosen. */
   onPaidRetake?: (reg: Registration) => void;
@@ -36,18 +32,10 @@ interface PhotographerHistoryListProps {
 
 export const PhotographerHistoryList: React.FC<PhotographerHistoryListProps> = ({
   recentlyDone,
-  onReshoot,
   onPaidRetake,
   busy = false,
   admin = false,
 }) => {
-  const reshootButton = (onClick: () => void) => (
-    <button type="button" disabled={busy} onClick={onClick}
-      title="Put this client back on set for more shots (before the Chooser starts)"
-      className="btn-tactile mt-1 inline-flex min-h-9 items-center gap-1 border border-line bg-obsidian px-2.5 font-mono text-[10px] font-black uppercase tracking-wider text-gold hover:border-gold cursor-pointer disabled:opacity-50">
-      <RotateCcw className="w-3.5 h-3.5" /> Re-shoot
-    </button>
-  );
   return (
     <div className="animate-enter bg-panel border-2 border-line shadow-lux p-5 sm:p-6">
       <div className="flex items-center justify-between pb-3 border-b-2 border-line mb-4">
@@ -90,16 +78,9 @@ export const PhotographerHistoryList: React.FC<PhotographerHistoryListProps> = (
               </div>
 
               <div className="flex items-center justify-between sm:justify-end gap-3 pl-11 sm:pl-0">
-                {activePhotographyTasks(reg).length ? (
-                  // One Re-shoot per finished session, for any photographer (the Photo Floor is shared).
-                  <PhotographyProgress registration={reg} action={(task) => onReshoot && task.status === 'completed'
-                    && ['shooting', 'done_shooting'].includes(reg.status)
-                    && !chooserStarted(reg) ? reshootButton(() => onReshoot(reg, task)) : null} />
-                ) : <span className="inline-flex items-center gap-1 font-mono text-[10px] font-black uppercase tracking-wider text-ink bg-gold-wash px-2.5 py-1 border border-gold">
+                <span className="inline-flex items-center gap-1 font-mono text-[10px] font-black uppercase tracking-wider text-ink bg-gold-wash px-2.5 py-1 border border-gold">
                   <CheckCircle2 className="w-3.5 h-3.5 text-gold-soft" /> Done Shooting
-                </span>}
-                {onReshoot && reg.status === 'done_shooting' && !activePhotographyTasks(reg).length
-                  && (chooserStarted(reg) ? null : reshootButton(() => onReshoot(reg)))}
+                </span>
                 {chooserStarted(reg) && (admin && onPaidRetake
                   ? <button type="button" disabled={busy} onClick={() => onPaidRetake(reg)}
                     title="The client chose already: start a paid retake (admin)"

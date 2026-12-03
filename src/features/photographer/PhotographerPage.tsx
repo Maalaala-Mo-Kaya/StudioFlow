@@ -83,7 +83,7 @@ export const PhotographerPage: React.FC = () => {
     typeAt: (time: number) => typeAt(shotTypeHistory(), time),
   } : undefined), [checking, localShots, decide, readLocal, clientAt, clientName]);
   /** Shots of a client still to check on this laptop. */
-  const uncheckedOf = (id: string) => (checking ? localShots.filter((shot) => clientAt(shot.takenAt) === id).length : 0);
+  const uncheckedOf = (id: string) => (checking ? autoSend.reviewCounts[id] ?? 0 : 0);
   const currentShotType = useCurrentShotType();
   const [shotMenuOpen, setShotMenuOpen] = useState(false);
   // Moving on while the current client still has shots to check here: check them first.
@@ -97,12 +97,13 @@ export const PhotographerPage: React.FC = () => {
   const linkedId = station?.client?.id;
   const selectedId = station?.enabled ? linkedId : selectedWithoutCamera;
   const selected = queue.find((reg) => reg.id === selectedId);
+  const selectedUnchecked = selected ? uncheckedOf(selected.id) : 0;
   // Clients this device's camera already shot go to Shot here; another camera's client can't be selected.
   const shotHere = (reg: Registration) => !!station && (reg.floor_visits ?? []).some((visit) => visit.camera === station.id);
-  const lockedBy = (reg: Registration) => {
-    const other = camera.stations.find((entry) => entry.enabled && entry.client?.id === reg.id && entry.id !== station?.id);
-    return other ? `${other.photographerName || 'another photographer'} · ${other.name}` : '';
-  };
+  const lockedClients = new Map(camera.stations
+    .filter((entry) => entry.enabled && entry.client && entry.id !== station?.id)
+    .map((entry) => [entry.client!.id, `${entry.photographerName || 'another photographer'} · ${entry.name}`]));
+  const lockedBy = (reg: Registration) => lockedClients.get(reg.id) ?? '';
   const waiting = queue.filter((reg) => reg.id !== selectedId);
   const fresh = waiting.filter((reg) => !shotHere(reg));
   const shotList = waiting.filter(shotHere);
@@ -148,10 +149,8 @@ export const PhotographerPage: React.FC = () => {
 
   /** Leaving the current client: refused while their shots on this laptop still wait to be checked. */
   const mayLeave = () => {
-    if (!selected) return true;
-    const count = uncheckedOf(selected.id);
-    if (count) setCheckFirst({ registration: selected, count });
-    return !count;
+    if (selected && selectedUnchecked) setCheckFirst({ registration: selected, count: selectedUnchecked });
+    return !selectedUnchecked;
   };
 
   // Selecting the next client is how a client is finished here: the camera moves straight to them
@@ -250,9 +249,9 @@ export const PhotographerPage: React.FC = () => {
                         )}
                       </div>
                     )}
-                    {uncheckedOf(selected.id) > 0 && (
+                    {selectedUnchecked > 0 && (
                       <p role="status" className="m-0 border border-amber-500 bg-obsidian-2 px-3 py-2 text-[11px] font-bold text-amber-300">
-                        {uncheckedOf(selected.id)} new shot{uncheckedOf(selected.id) === 1 ? '' : 's'} to check on this laptop. Check them before the next client.
+                        {selectedUnchecked} new shot{selectedUnchecked === 1 ? '' : 's'} to check on this laptop. Check them before the next client.
                       </p>
                     )}
                     <FloorVisits registration={selected} dark />
@@ -365,7 +364,7 @@ export const PhotographerPage: React.FC = () => {
         )}
 
         {retaking && (
-          <ReshootModal registration={retaking} paid
+          <ReshootModal registration={retaking}
             onClose={() => setRetaking(undefined)} onDone={(reg) => {
               setRetaking(undefined);
               setActiveTab('queue');

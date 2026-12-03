@@ -458,18 +458,10 @@ function status(app, station) {
       client = { ...workflow.summary(app, registration), photoCount: photoCount(app, registration), folder };
     } catch (_) { /* removed */ }
   }
-  let photographerName = "";
-  const photographerId = station.getString("session_photographer");
-  if (photographerId) {
-    try {
-      const user = app.findRecordById("users", photographerId);
-      photographerName = user.getString("name") || user.getString("username");
-    } catch (_) { /* removed account */ }
-  }
   return {
     id: station.id,
     name: station.getString("name"),
-    photographerName,
+    photographerName: photographerName(app, station),
     watchFolder: watch,
     enabled: station.getBool("enabled"),
     includeSubfolders: station.getBool("include_subfolders"),
@@ -546,13 +538,19 @@ function startSession(app, id, registrationId, photographerId, options = {}) {
   require(__hooks + "/studio_station_events.js").notify(app);
 }
 
+/** The name of the photographer linked to the camera ("" when none or the account was removed). */
+function photographerName(app, station) {
+  const id = station.getString("session_photographer");
+  if (!id) return "";
+  try {
+    const user = app.findRecordById("users", id);
+    return user.getString("name") || user.getString("username");
+  } catch (_) { return ""; }
+}
+
 /** "JUAN is being shot by Ana on Camera 1." */
 function beingShot(app, registration, station) {
-  let who = "";
-  try {
-    const user = app.findRecordById("users", station.getString("session_photographer"));
-    who = user.getString("name") || user.getString("username");
-  } catch (_) { /* no photographer recorded */ }
+  const who = photographerName(app, station);
   const name = [registration.getString("given_name"), registration.getString("family_name")].filter(Boolean).join(" ") || "This client";
   return name + " is being shot" + (who ? " by " + who : "") + " on " + station.getString("name") + ". Wait until they are done, or pick another client.";
 }
@@ -1083,6 +1081,7 @@ function addWaiting(app, id, work) {
 }
 
 module.exports = {
+  photographerName, sender,
   setShotType, addWaiting, browse, claimWaiting, clientAt, createFolder, endSession, fileUpload, findStation, listParked, logLink, parkedCount,
   rawFormats, recordVisit, resolveParked, scan, scanAll, sessionFields, startSession, status, typeAt, validateWatchFolder, linkTask,
 };

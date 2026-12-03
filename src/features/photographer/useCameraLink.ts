@@ -142,6 +142,5 @@ export function useCameraLink() {
     linkClient: (registrationId: string) => run('start', registrationId),
     unlinkClient: (registrationId?: string) => run('end', registrationId),
     claimWaiting: () => run('claim-waiting'),
-    sync: () => run('scan'),
   };
 }

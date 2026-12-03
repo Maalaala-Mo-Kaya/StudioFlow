@@ -11,24 +11,23 @@
 // Recorded in registrations.photography.closed { at, by, by_name } (or reopened).
 const workflow = require(__hooks + "/studio_workflow.js");
 
-/** Shots of this client still waiting to be checked on a laptop (Auto-send heartbeats heard in the last 2 min). */
+/**
+ * Shots of this client still waiting to be checked on a laptop (Auto-send heartbeats heard in the
+ * last 2 min). Only each camera's sender status file is read.
+ */
 function laptopShots(app, registrationId) {
   const camera = require(__hooks + "/studio_camera_import.js");
   const waiting = [];
   for (const station of app.findRecordsByFilter("camera_stations", "enabled = true", "", 0, 0)) {
-    const status = camera.status(app, station);
-    const count = status.sender && status.sender.seenAgo <= 120 ? status.sender.review?.[registrationId] || 0 : 0;
-    if (count > 0) waiting.push({ camera: status.name, count });
+    const sender = camera.sender(station.getString("watch_folder"));
+    const count = sender && sender.seenAgo <= 120 ? sender.review[registrationId] || 0 : 0;
+    if (count > 0) waiting.push({ camera: station.getString("name"), count });
   }
   return waiting;
 }
 
 function cameraName(app, station) {
-  let who = "";
-  try {
-    const user = app.findRecordById("users", station.getString("session_photographer"));
-    who = user.getString("name") || user.getString("username");
-  } catch (_) { /* no photographer recorded */ }
+  const who = require(__hooks + "/studio_camera_import.js").photographerName(app, station);
   return station.getString("name") + (who ? " (" + who + ")" : "");
 }
 
