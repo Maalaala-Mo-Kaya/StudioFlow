@@ -782,12 +782,12 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.deepEqual([(await forEdits()).state, (await forEdits()).selectedCount], ['ready', 1]);
   await send(api + '/for-edits', { token: cashier, status: 403 });
   await sendToEdits(cashier, 403);
-  // Filed by the Manila day of the send, then level, course code and section (typed "4a": capitals).
+  // Filed by the Manila day of the send, then school name, level, course code and section (typed "4a": capitals).
   const sendDay = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
-  const editingDir = join(photos, 'FOR EDITS', sendDay, 'COLLEGE', 'MEDIA', '4A', basename(path).toUpperCase());
+  const editingDir = join(photos, 'FOR EDITS', sendDay, 'WORKFLOW ACADEMY', 'COLLEGE', 'MEDIA', '4A', basename(path).toUpperCase());
   const sentEdits = await sendToEdits();
   assert.deepEqual([sentEdits.moved, sentEdits.kept, sentEdits.count], [1, 0, 1]);
-  assert.equal(sentEdits.folder, [sendDay, 'COLLEGE', 'MEDIA', '4A', basename(path).toUpperCase()].join('/'));
+  assert.equal(sentEdits.folder, [sendDay, 'WORKFLOW ACADEMY', 'COLLEGE', 'MEDIA', '4A', basename(path).toUpperCase()].join('/'));
   assert.equal(sentEdits.path, editingDir);
   assert.deepEqual((await readdir(editingDir)).sort(), ['EDITOR_NOTES.txt', pickedName].sort());
   assert.deepEqual(await readFile(join(editingDir, pickedName)), pickedBytes);

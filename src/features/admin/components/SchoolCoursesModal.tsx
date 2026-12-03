@@ -351,7 +351,7 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
           <div className="space-y-3 font-sans text-xs">
             <p className="m-0 text-[11px] text-neutral-600 leading-relaxed">
               Students of this {courseWord(activeName, 1)} pick their section from this list at the kiosk, so the photos sent
-              to FOR EDITS are filed the same way: date › level › {courseWord(activeName, 1)} › section. With no sections, students type their own.
+              to FOR EDITS are filed the same way: date › school › level › {courseWord(activeName, 1)} › section. With no sections, students type their own.
             </p>
             <label className="block text-[11px] font-black uppercase">Sections (separate with commas or new lines)
               <textarea value={sectionsText} rows={4} onChange={(event) => setSectionsText(event.target.value)}

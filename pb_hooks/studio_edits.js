@@ -1,8 +1,9 @@
 // FOR EDITS: after a client has chosen their photos, the chooser or an admin presses SEND TO EDITS and
 // the chosen photos are CUT (moved) out of the client's selected folder into one central folder for
 // the editor:
-//   <STUDIOFLOW_PHOTOS_ROOT>/FOR EDITS/<send date>/<LEVEL>/<COURSE>/<SECTION>/<client folder name>/
-//   e.g. FOR EDITS/2026-12-02/COLLEGE/BSCS/4A/00018_CANDO_MANUEL_M/ (walk-ins: <date>/WALK-IN/<SESSION>/…)
+//   <STUDIOFLOW_PHOTOS_ROOT>/FOR EDITS/<send date>/<SCHOOL>/<LEVEL>/<COURSE>/<SECTION>/<client folder name>/
+//   e.g. FOR EDITS/2026-12-02/SAINT LOUIS COLLEGE/COLLEGE/BSCS/4A/00018_CANDO_MANUEL_M/
+//   (walk-ins: <date>/WALK-IN/<SESSION>/…)
 // with EDITOR_NOTES.txt (the client's notes per photo), moved too.
 // - The date is the Manila day of the send. Both folders are under the photo root (one drive), so each
 //   photo is renamed whole, never half-copied, and never deleted. The folder is saved on the order
@@ -81,7 +82,7 @@ function displayFolder(relative) {
   return $filepath.join(storage.basePath(), editsFolder, ...String(relative).split("/"));
 }
 
-/** Where a client's send goes, under FOR EDITS: date / level / course / section / client. */
+/** Where a client's send goes, under FOR EDITS: date / school / level / course / section / client. */
 function folderFor(app, record, leaf) {
   const day = require(__hooks + "/studio_numbering.js").manilaDay();
   const name = (collection, id, field) => {
@@ -93,8 +94,10 @@ function folderFor(app, record, leaf) {
     return [day, "WALK-IN", part(name("session_types", record.getString("session_type"), "name"), "NO SESSION"), leaf].join("/");
   }
   const course = record.getString("course");
+  const school = record.getString("organization");
   return [
     day,
+    part(name("organizations", school, "name") || name("organizations", school, "code"), "NO SCHOOL"),
     part(name("levels", record.getString("level"), "name"), "NO LEVEL"),
     part(name("courses", course, "code") || name("courses", course, "name"), "NO COURSE"),
     part(record.getString("section"), "NO SECTION"),
