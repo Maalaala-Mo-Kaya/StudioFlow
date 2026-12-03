@@ -7,7 +7,7 @@
  * background. A tab the browser freezes or puts to sleep stops the worker too; the worker notices the
  * gap when it runs again and reports it (`asleep`), so the page can say so.
  */
-import type { EngineState } from './engine';
+import type { Decision, EngineState } from './engine';
 import type { DirectoryHandle } from './browserFolder';
 import type { TypeChange } from '../shotTypes';
 
@@ -27,12 +27,28 @@ export interface WorkerConfig {
   types: readonly TypeChange[];
   /** The folder name, for the heartbeat. */
   source: string;
+  /** Check before sending: photos wait on this laptop until the photographer chose what each is. */
+  review: boolean;
+  /** Shots waiting to be checked here, per client (the heartbeat tells the server: the Chooser waits for them). */
+  reviewCounts: Record<string, number>;
+}
+
+/** A choice made on the page, for one photo (and through `key`, its RAW twin). */
+export interface Choice {
+  /** The photo's upload id. */
+  id: string;
+  /** twinKey of the photo, and its file time: the RAW file beside it follows the same choice. */
+  key: string;
+  at: number;
+  decision: Decision;
 }
 
 export type ToWorker =
   | { type: 'start'; folder: DirectoryHandle; deviceId: string; settleMs: number; roundMs: number; heartbeatMs: number }
   | { type: 'config'; config: Partial<WorkerConfig> }
   | { type: 'sendHeld' }
+  /** Choices made on the page (all the remembered ones when the worker starts). */
+  | { type: 'choose'; choices: Choice[] }
   | { type: 'flush'; id: number; timeoutMs?: number };
 
 /** A gap in the worker's ticks: the browser froze or slept the tab. */

@@ -529,7 +529,7 @@ const StudentList: React.FC<AdminStudentsTabProps> = ({
       />
 
       {retaking && (
-        <ReshootModal registration={retaking} paid onClose={() => setRetaking(null)} onDone={(reg) => {
+        <ReshootModal registration={retaking} onClose={() => setRetaking(null)} onDone={(reg) => {
           setRetaking(null);
           onRetakeStarted(reg.id);
           toast.success(`Paid retake started for ${formatClientName(reg)}. Add the retake fee with Edit (other fees); the cashier collects it.`);

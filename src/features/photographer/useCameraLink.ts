@@ -83,7 +83,7 @@ export function useCameraLink() {
     setBusy(true);
     try {
       if (action === 'end') {
-        // Ending (Mark Done, Return to Queue): the last shots on this laptop are filed first, so the
+        // Ending (Return to Queue): the last shots on this laptop are filed first, so the
         // client never reaches the Chooser without them. Waits if they can't go.
         await flushAutoSend(selectedId);
       } else if (action === 'start') {
@@ -142,6 +142,5 @@ export function useCameraLink() {
     linkClient: (registrationId: string) => run('start', registrationId),
     unlinkClient: (registrationId?: string) => run('end', registrationId),
     claimWaiting: () => run('claim-waiting'),
-    sync: () => run('scan'),
   };
 }

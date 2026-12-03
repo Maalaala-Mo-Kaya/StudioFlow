@@ -1,9 +1,21 @@
 const workflow = require(__hooks + "/studio_workflow.js");
 const storage = require(__hooks + "/studio_photo_storage.js");
 
+// The Chooser opens a client once photographed, and also while they are still on the Photo Floor:
+// the client sees their photos as they are taken (photography is closed by the Chooser later,
+// studio_photography_done.js).
+function onFloor(record) {
+  return !workflow.photographyComplete(record) && ["paid", "shooting"].includes(record.getString("status"))
+    && workflow.paymentEligible(record);
+}
+
+function canChoose(record) {
+  return workflow.photographyComplete(record) || onFloor(record);
+}
+
 function gallery(app, record, callback) {
-  if (!workflow.photographyComplete(record)) {
-    throw new ApiError(409, "Photography must be completed before opening the gallery.");
+  if (!canChoose(record)) {
+    throw new ApiError(409, "This client has no photos to choose from yet.");
   }
   let root;
   let folder;
@@ -21,6 +33,39 @@ function gallery(app, record, callback) {
 function readInventory(root, folder) {
   try { return storage.inventory(root, folder); } catch (_) {
     throw new ApiError(503, "The photo folder could not be read. Try again after storage is available.");
+  }
+}
+
+/** The client's photos and the ones already sent to edits (group "sent", picked). */
+function allPhotos(record, root, folder) {
+  return [...readInventory(root, folder), ...require(__hooks + "/studio_edits.js").sentPhotos(record)];
+}
+
+// The same selection after a send to edits: the photos keep their names and sizes, not their paths.
+const selectionKey = (list) => JSON.stringify(list
+  .map(([path, fingerprint]) => [String(path).split("/").pop().toLowerCase(), Array.isArray(fingerprint) ? fingerprint[0] : null]).sort());
+const byPath = ([a], [b]) => a < b ? -1 : Number(a > b);
+
+// Sent photos the client un-picked come back from FOR EDITS into their unselected folder (never
+// deleted, never over another file). One already back is skipped, so an interrupted save resumes.
+function returnSent(root, folder, record, returns) {
+  const from = require(__hooks + "/studio_edits.js").sentFolder(record);
+  if (!from || !returns.length) return;
+  const dir = storage.photoDirectories(root, folder).unselected;
+  root.mkdirAll(dir, 0o750);
+  const clientPath = storage.displayPath(folder);
+  for (const item of returns) {
+    const name = String(item?.name || "");
+    if (!storage.usableName(name)) continue;
+    const source = $filepath.join(from, name);
+    let info;
+    try { info = $os.stat(source); } catch (_) { continue; }
+    if (!info.mode().isRegular()) continue;
+    const ext = $filepath.ext(name);
+    const stem = name.slice(0, name.length - ext.length);
+    let target = name;
+    for (let n = 2; storage.statEntry(root, dir + "/" + target); n++) target = stem + "_" + n + ext;
+    $os.rename(source, $filepath.join(clientPath, ...(dir + "/" + target).split("/")));
   }
 }
 
@@ -94,30 +139,39 @@ function cleanNotes(raw, chosen) {
 // Removed when the selection has no notes. Best effort: the selection is saved either way.
 function writeNotesFile(app, root, folder, record, notes) {
   try {
-    const dir = storage.photoDirectories(root, folder).selected;
-    const target = dir + "/" + notesFile;
-    if (!notes.length) {
-      if (storage.statEntry(root, target)) root.remove(target);
-      return;
+    putNotes(root, storage.photoDirectories(root, folder).selected + "/" + notesFile, record, notes);
+    // Photos already in FOR EDITS: the editor sees the latest notes there at once.
+    const sentDir = require(__hooks + "/studio_edits.js").sentFolder(record);
+    if (sentDir) {
+      $os.mkdirAll(sentDir, 0o750);
+      const base = $os.openRoot(sentDir);
+      try { putNotes(base, notesFile, record, notes); } finally { base.close(); }
     }
-    const name = ["given_name", "middle_name", "family_name"].map((field) => record.getString(field)).filter(Boolean).join(" ");
-    const lines = [
-      "EDITOR NOTES - Job Order " + (record.getString("job_order_no") || "-") + " - " + name,
-      "Saved " + new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 16).replace("T", " ") + " (Manila time)",
-      "",
-    ];
-    for (const item of notes) {
-      lines.push(item.name);
-      for (const line of item.note.split("\n")) lines.push("    " + line);
-      lines.push("");
-    }
-    const partial = target + ".studioflow-partial";
-    root.writeFile(partial, lines.join("\r\n"), 0o640);
-    if (storage.statEntry(root, target)) root.remove(target);
-    root.rename(partial, target);
   } catch (error) {
     app.logger().warn("Editor notes file could not be written", "registration", record.id, "error", String(error));
   }
+}
+
+function putNotes(root, target, record, notes) {
+  if (!notes.length) {
+    if (storage.statEntry(root, target)) root.remove(target);
+    return;
+  }
+  const name = ["given_name", "middle_name", "family_name"].map((field) => record.getString(field)).filter(Boolean).join(" ");
+  const lines = [
+    "EDITOR NOTES - Job Order " + (record.getString("job_order_no") || "-") + " - " + name,
+    "Saved " + new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 16).replace("T", " ") + " (Manila time)",
+    "",
+  ];
+  for (const item of notes) {
+    lines.push(item.name);
+    for (const line of item.note.split("\n")) lines.push("    " + line);
+    lines.push("");
+  }
+  const partial = target + ".studioflow-partial";
+  root.writeFile(partial, lines.join("\r\n"), 0o640);
+  if (storage.statEntry(root, target)) root.remove(target);
+  root.rename(partial, target);
 }
 
 // The chosen photos reach the editor through SEND TO EDITS (studio_edits.js: one central FOR EDITS
@@ -125,13 +179,13 @@ function writeNotesFile(app, root, folder, record, notes) {
 // before stay where they are (inventory and photoDirectories still skip them).
 
 function describe(record, photos) {
-  const selected = photos?.filter((photo) => photo.group === "selected");
+  const selected = photos?.filter((photo) => photo.group === "selected" || photo.group === "sent");
   const saved = workflow.json(record, "photo_selection");
   let selectionState = "awaiting";
   if (workflow.json(record, "photo_pending")) selectionState = "recovering";
   else if (record.getFloat("photo_edit_until") > Date.now()) selectionState = "in_progress";
   else if (workflow.json(record, "photography")?.selectionReview
-    || (saved && selected && JSON.stringify(saved) !== JSON.stringify(selected.map(({ path, fingerprint }) => [path, fingerprint])))) {
+    || (saved && selected && selectionKey(saved) !== selectionKey(selected.map(({ path, fingerprint }) => [path, fingerprint])))) {
     selectionState = "needs_review";
   } else if (saved) selectionState = "completed";
   return { selectionState, selectedCount: selected?.length ?? saved?.length ?? 0, unselectedCount: selected ? photos.length - selected.length : 0 };
@@ -217,9 +271,12 @@ function recover(app, id) {
         if (!storage.statEntry(root, group)?.isDir()) throw new Error("A photo selection folder is missing or invalid.");
       }
       for (const move of pending.moves) applyMove(root, move);
+      returnSent(root, folder, current, Array.isArray(pending.returns) ? pending.returns : []);
       if (pending.request) {
-        const selected = storage.inventory(root, folder).filter((item) => item.group === "selected")
-          .map(({ path, fingerprint }) => [path, fingerprint]);
+        // The picks already in FOR EDITS stay picked (they are not in the client's folder).
+        const sentKept = (pending.selected || []).filter(([path]) => String(path).startsWith("sent/"));
+        const selected = [...storage.inventory(root, folder).filter((item) => item.group === "selected")
+          .map(({ path, fingerprint }) => [path, fingerprint]), ...sentKept].sort(byPath);
         if (JSON.stringify(selected) !== JSON.stringify(pending.selected)) {
           throw new Error("The selected folder changed during the transfer.");
         }
@@ -252,10 +309,10 @@ function queueMoves(app, id, auth, input) {
   workflow.withRegistration(app, id, (tx, record) => {
     const account = workflow.staff(tx, auth, ["admin", "chooser"]);
     if (workflow.json(record, "photo_pending")) throw new ApiError(409, "Another photo transfer is running. Reopen this gallery to retry.");
-    // The chosen photos were cut to FOR EDITS (studio_edits.js): they are no longer in the client's
-    // folder, so the selection is closed. A paid retake (admin) opens it again.
-    if (require(__hooks + "/studio_edits.js").sentAway(record)) {
-      throw new ApiError(409, "This client's chosen photos were sent to edits (moved to FOR EDITS), so the selection can't change. To choose again, the admin starts a paid retake.");
+    // Photos already sent to edits stay picked and can be un-picked (they come back); a send under
+    // way is finished first.
+    if (require(__hooks + "/studio_edits.js").sending(record)) {
+      throw new ApiError(409, "This client's photos are being sent to edits. Try again in a moment.");
     }
     let request = null;
     const notes = input ? cleanNotes(input.notes, input.selected) : {};
@@ -270,11 +327,15 @@ function queueMoves(app, id, auth, input) {
       }
     }
     gallery(tx, record, (root, folder) => {
-      const photos = readInventory(root, folder);
+      const photos = allPhotos(record, root, folder);
       if (!photos.length) throw new NotFoundError("No supported photographs are available yet.");
       const chosen = input ? new Set(input.selected) : new Set(photos.filter((photo) => photo.group === "selected").map((photo) => photo.id));
+      // The photos the client's gallery showed (`seen`): new shots that arrived since (still being
+      // shot) don't make the confirm fail, and stay where they are.
+      const seen = input && Array.isArray(input.seen) && input.seen.length ? new Set(input.seen.map(String)) : null;
       if (input) {
-        if (version(record, photos) !== input.version) {
+        if (version(record, photos) !== input.version
+          && !(seen && photos.every((photo) => seen.has(photo.id) || photo.group === ""))) {
           throw new ApiError(409, "The photographs or selection changed. Reload the gallery before confirming again.");
         }
         if (!chosen.size || photos.filter((photo) => chosen.has(photo.id)).length !== chosen.size) {
@@ -284,12 +345,19 @@ function queueMoves(app, id, auth, input) {
         if (limit && chosen.size > limit) throw new BadRequestError("This package allows up to " + limit + " selected photographs.");
         checkTypes(tx, record, photos, chosen, limit);
       }
+      // Photos in the client's folder only (sent ones come back through `returns`). While the client
+      // is still on the Photo Floor, shots not picked stay at the top of the folder, where the
+      // photographer's gallery shows them; once photography is done everything is sorted as before.
+      const floor = onFloor(record);
+      const movable = photos.filter((photo) => photo.group !== "sent" && (!seen || seen.has(photo.id))
+        && !(floor && photo.group === "" && !chosen.has(photo.id)));
+      const returns = input ? photos.filter((photo) => photo.group === "sent" && !chosen.has(photo.id)).map(({ name }) => ({ name })) : [];
       let moves;
-      try { moves = planMoves(root, folder, photos, chosen); } catch (_) {
+      try { moves = planMoves(root, folder, movable, chosen); } catch (_) {
         throw new ApiError(503, "The photo folders are not writable. Check storage access and retry.");
       }
       storage.setFolder(record, folder);
-      if (input || moves.length) {
+      if (input || moves.length || returns.length) {
         const destinations = new Map(moves.map(({ from, to }) => [from, to]));
         const selected = photos.filter((photo) => chosen.has(photo.id))
           .map(({ path, fingerprint }) => [destinations.get(path) ?? path, fingerprint])
@@ -300,7 +368,7 @@ function queueMoves(app, id, auth, input) {
           const path = destinations.get(photo.path) ?? photo.path;
           return { path, name: path.split("/").pop(), note: notes[photo.id] };
         }) : undefined;
-        record.set("photo_pending", { moves, selected, request, selectionReview, ...(noted ? { notes: noted } : {}) });
+        record.set("photo_pending", { moves, returns, selected, request, selectionReview, ...(noted ? { notes: noted } : {}) });
       }
       if (!input) {
         record.set("photo_edit_until", Date.now() + 15 * 60 * 1000);
@@ -314,23 +382,26 @@ function queueMoves(app, id, auth, input) {
 function listItem(app, record) {
   const info = workflow.summary(app, record);
   if (workflow.json(record, "photo_pending")) return { ...info, availability: "recovering", ...describe(record) };
-  if (!info.photographyComplete) return { ...info, availability: "pending_shoot", ...describe(record) };
+  // onFloor: still being shot (new photos keep arriving; the Chooser marks them done).
+  const floor = onFloor(record);
+  if (!canChoose(record)) return { ...info, onFloor: floor, availability: "pending_shoot", ...describe(record) };
   try {
     return gallery(app, record, (root, folder) => {
-      const photos = readInventory(root, folder);
-      return { ...info, availability: photos.length ? "available" : "empty", ...describe(record, photos) };
+      const photos = allPhotos(record, root, folder);
+      return { ...info, onFloor: floor, availability: photos.length ? "available" : "empty", ...describe(record, photos) };
     });
   } catch (error) {
-    return { ...info, availability: error.status === 404 ? "missing" : "unavailable", ...describe(record) };
+    return { ...info, onFloor: floor, availability: error.status === 404 ? "missing" : "unavailable", ...describe(record) };
   }
 }
 
 function details(app, id) {
   return workflow.withRegistration(app, id, (tx, record) => gallery(tx, record, (root, folder) => {
     if (workflow.json(record, "photo_pending")) throw new ApiError(409, "The gallery is being updated.");
-    const inventory = readInventory(root, folder);
+    const inventory = allPhotos(record, root, folder);
     const saved = workflow.json(record, "photo_notes");
-    const notes = new Map((Array.isArray(saved) ? saved : []).map((item) => [item.path, item.note]));
+    // By name: a note follows its photo into FOR EDITS.
+    const notes = new Map((Array.isArray(saved) ? saved : []).map((item) => [String(item.name || String(item.path).split("/").pop()).toLowerCase(), item.note]));
     const override = limitOverridden(tx);
     const types = require(__hooks + "/studio_shot_types.js");
     return {
@@ -342,12 +413,13 @@ function details(app, id) {
       limitOverride: override,
       // The chosen photos were cut to FOR EDITS: the selection is closed (shown read-only).
       sentToEdits: require(__hooks + "/studio_edits.js").sentAway(record),
-      photos: inventory.map(({ id, path, name, group }) => ({
-        id, name, group, selected: group === "selected", note: group === "selected" ? notes.get(path) || "" : "",
-        type: types.tagOf(name),
-      })),
+      onFloor: onFloor(record),
+      photos: inventory.map(({ id, name, group }) => {
+        const picked = group === "selected" || group === "sent";
+        return { id, name, group, selected: picked, note: picked ? notes.get(name.toLowerCase()) || "" : "", type: types.tagOf(name) };
+      }),
     };
   }));
 }
 
-module.exports = { details, gallery, listItem, queueMoves, readInventory, recover };
+module.exports = { canChoose, details, gallery, listItem, onFloor, queueMoves, readInventory, recover };

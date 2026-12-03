@@ -62,7 +62,9 @@ routerAdd("POST", "/api/studioflow/camera/{id}/{action}", (e) => {
     case "scan": camera.scan(e.app, id); break;
     case "start":
       if (takeover) camera.endSession(e.app, id, "");
-      camera.startSession(e.app, id, String(body.registration || ""), e.auth.id);
+      // The admin may take a client over from another camera (it files its last shots, then unlinks).
+      camera.startSession(e.app, id, String(body.registration || ""), e.auth.id,
+        { takeover: account.getString("role") === "admin" && body.takeover === true });
       break;
     case "end": camera.endSession(e.app, id, String(body.registration || "")); break;
     case "claim-waiting": camera.claimWaiting(e.app, id, owner || e.auth.id); break;

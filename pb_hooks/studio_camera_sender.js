@@ -209,6 +209,15 @@ function upload(e) {
 
 const statusText = (value, max) => typeof value === "string" ? value.replace(/[\x00-\x1f\x7f]/g, " ").slice(0, max) : "";
 const statusCount = (value) => Number.isInteger(value) && value >= 0 && value < 1e9 ? value : null;
+/** Auto-send's shots waiting to be checked on the laptop, per client: { <registration id>: count }. */
+function statusReview(value) {
+  const review = {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) return review;
+  for (const [id, count] of Object.entries(value).slice(0, 100)) {
+    if (/^[a-z0-9]{15}$/.test(id) && statusCount(count)) review[id] = count;
+  }
+  return review;
+}
 
 // The sender's heartbeat. It is saved as the same status file a shared-folder sender writes,
 // so the Photo Floor shows "Photo Sender online / not heard from" the same way.
@@ -224,6 +233,7 @@ function heartbeat(e) {
     lastSentSecondsAgo: statusCount(body.lastSentSecondsAgo),
     error: statusText(body.error, 300),
     via: body.via === "browser" ? "browser" : "upload",
+    review: statusReview(body.review),
   };
   let folderOk = false;
   try { folderOk = $os.stat(watch).isDir(); } catch (_) { /* reported below */ }

@@ -146,7 +146,10 @@ onRecordUpdateRequest((e) => {
     const account = e.hasSuperuserAuth() ? null : workflow.staff(tx, e.auth, [role]);
     if (role === "photographer") {
       const photography = require(__hooks + "/studio_photography.js");
-      if (photography.active(photography.data(current)).length) {
+      // Assigned sessions are not used on the Photo Floor any more: selecting their client (paid →
+      // shooting) is allowed like anyone's; the Chooser closes the photography (studio_photography_done.js).
+      const startsShoot = changed("status") && current.getString("status") === "paid" && e.record.getString("status") === "shooting";
+      if (photography.active(photography.data(current)).length && !startsShoot) {
         throw new ForbiddenError("Use the assigned photography session to update this order.");
       }
       if (changed("status") && e.record.getString("status") === "done_shooting" && account) {

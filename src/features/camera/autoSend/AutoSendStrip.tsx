@@ -69,6 +69,13 @@ export const AutoSendStrip: React.FC<{ autoSend: AutoSend; camera: CameraStatus 
       </>,
     });
   }
+  if (status === 'running' && autoSend.reviewOn && autoSend.review.length) {
+    const count = autoSend.review.length;
+    lines.push({
+      tone: 'amber',
+      text: `${count} new shot${count === 1 ? '' : 's'} to check on this laptop: ${count === 1 ? 'it is' : 'they are'} sent once you choose Keep or a type.`,
+    });
+  }
   if (status === 'running' && state?.rawKept) {
     lines.push({
       tone: 'quiet',

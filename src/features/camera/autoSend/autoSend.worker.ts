@@ -4,7 +4,7 @@
  * them: a look at the folder every `roundMs`, the uploads, and the heartbeat the Camera Auto-Import
  * panel shows ("Auto-send online").
  */
-import { createEngine, UploadError, type AutoSendEngine, type ShotInfo } from './engine';
+import { createEngine, TWIN_WITHIN_MS, UploadError, type AutoSendEngine, type Decision, type ShotInfo } from './engine';
 import { browserFolder } from './browserFolder';
 import { typeAt } from './typeHistory';
 import type { Asleep, FromWorker, ToWorker, WorkerConfig } from './workerProtocol';
@@ -19,7 +19,10 @@ const uploadTimeoutMs = 180_000;
 /** Ticks are every second; a gap this long means the tab was frozen or asleep. */
 const asleepAfterMs = 10_000;
 
-let config: WorkerConfig = { stationId: '', enabled: false, apiBase: '', token: '', linkedSince: null, clientId: '', types: [], source: '' };
+let config: WorkerConfig = { stationId: '', enabled: false, apiBase: '', token: '', linkedSince: null, clientId: '', types: [], source: '', review: false, reviewCounts: {} };
+/** The photographer's choices made on the page: by photo upload id, and by twin key for the RAW files. */
+const decisions = new Map<string, Decision>();
+const twins = new Map<string, { at: number; decision: Decision }>();
 let engine: AutoSendEngine | null = null;
 let asleep: Asleep | null = null;
 /** The camera's "Also import RAW files", from the last heartbeat (null: not heard yet; RAW files wait). */
@@ -86,6 +89,7 @@ async function heartbeat() {
         lastSentSecondsAgo: current.lastSentAt === null ? null : Math.round((Date.now() - current.lastSentAt) / 1000),
         error: current.error || (current.retrying[0] ? `Trying ${current.retrying[0].name} again: ${current.retrying[0].reason}` : ''),
         via: 'browser',
+        review: config.review ? config.reviewCounts : {},
       }),
     });
     // The camera's settings come back: RAW files are sent only while "Also import RAW files" is on.
@@ -108,6 +112,14 @@ function start(message: Extract<ToWorker, { type: 'start' }>) {
     importRaw: () => importRaw,
     deviceId: message.deviceId,
     settleMs: message.settleMs,
+    review: {
+      on: () => config.review,
+      decision: (id) => decisions.get(id),
+      twinDecision: (key, rawTime) => {
+        const twin = twins.get(key);
+        return twin && Math.abs(twin.at - rawTime) <= TWIN_WITHIN_MS ? twin.decision : undefined;
+      },
+    },
   });
   let lastTick = Date.now();
   let lastBeat = 0;
@@ -146,6 +158,12 @@ scope.onmessage = (event: MessageEvent<ToWorker>) => {
     config = { ...config, ...message.config };
   }
   else if (message.type === 'sendHeld') engine?.sendHeld();
+  else if (message.type === 'choose') {
+    for (const choice of message.choices) {
+      decisions.set(choice.id, choice.decision);
+      twins.set(choice.key, { at: choice.at, decision: choice.decision });
+    }
+  }
   else if (message.type === 'flush') {
     if (!engine || !config.stationId || !config.enabled) {
       post({ type: 'flushed', id: message.id, state: engine?.state() ?? null });

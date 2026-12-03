@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { FolderOutput, ImageOff, Images, Send } from 'lucide-react';
+import { Camera, FolderOutput, ImageOff, Images, Send } from 'lucide-react';
 import { DataTable, tableActions, tableFilterControl, type DataTableColumn } from '../../components/common/DataTable';
 import { Modal } from '../../components/common/Modal';
 import { ConfirmModal } from '../../components/common/ConfirmModal';
@@ -26,6 +26,8 @@ interface ForEditsItem {
   block: string;
   /** moved: the photos were cut there (older sends were copies, read from the client's folder). */
   sent: { at: string; byName: string; count: number; path: string; moved?: boolean } | null;
+  /** Still on the Photo Floor (photography not closed): after a send, "Is the client done?". */
+  onFloor?: boolean;
 }
 
 interface Listing { items: ForEditsItem[]; root: string }
@@ -54,6 +56,22 @@ export function ForEditsPanel() {
   const [sending, setSending] = useState('');
   const [asking, setAsking] = useState<ForEditsItem | null>(null);
   const [viewing, setViewing] = useState<ForEditsItem | null>(null);
+  // After a send: is the client done with photos? Yes closes their photography (they leave the Photo Floor).
+  const [doneAsk, setDoneAsk] = useState<ForEditsItem | null>(null);
+  const [closing, setClosing] = useState(false);
+  const closePhotography = async (item: ForEditsItem) => {
+    setClosing(true);
+    try {
+      await pb.send(`${workflowApi}/photography-done/${item.id}`, { method: 'POST', body: { done: true }, requestKey: null });
+      toast.success(`${item.name} is done with photos and leaves the Photo Floor.`);
+      setDoneAsk(null);
+      refresh();
+    } catch (err) {
+      toast.error(workflowError(err));
+    } finally {
+      setClosing(false);
+    }
+  };
 
   const items = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -72,6 +90,7 @@ export function ForEditsPanel() {
       toast.success(`${item.name}: ${result.moved} photo${result.moved === 1 ? '' : 's'} moved to FOR EDITS`
         + `${result.kept ? ` (${result.kept} already there)` : ''}.`);
       refresh();
+      if (item.onFloor) setDoneAsk(item);
     } catch (err) {
       toast.error(workflowError(err));
       refresh();
@@ -100,6 +119,12 @@ export function ForEditsPanel() {
         <button type="button" className={`${button} border border-line text-ink`} onClick={() => setViewing(item)}>
           <Images className="size-3.5" aria-hidden="true" /> View photos
         </button>
+        {item.onFloor && item.state === 'sent' && (
+          <button type="button" className={`${button} border border-gold text-gold`} onClick={() => setDoneAsk(item)}
+            title="The client is still on the Photo Floor. Mark them done with photos.">
+            <Camera className="size-3.5" aria-hidden="true" /> Done with photos?
+          </button>
+        )}
         {item.state !== 'sent' && (
           <button type="button" className={`${button} bg-gold text-on-gold`} disabled={!!item.block || sending === item.id}
             title={item.block || 'Copy the chosen photos to the FOR EDITS folder'} onClick={() => setAsking(item)}>
@@ -117,8 +142,9 @@ export function ForEditsPanel() {
         <div className="min-w-0 flex-1">
           <p className="m-0 text-xs font-black uppercase tracking-wider text-ink">For Edits</p>
           <p className="m-0 text-[11px] text-neutral-600">
-            After a client has chosen, <strong>Send to edits</strong> copies their chosen photos (and the notes for the editor) into
-            {' '}<span className="font-mono break-all">{data?.root ?? 'the FOR EDITS folder'}</span>. The client&apos;s own photos are not changed.
+            After a client has chosen, <strong>Send to edits</strong> moves their chosen photos (and the notes for the editor) into
+            {' '}<span className="font-mono break-all">{data?.root ?? 'the FOR EDITS folder'}</span>. The client can still choose again:
+            new picks go into the same folder, and a photo they un-pick comes back to their folder.
           </p>
         </div>
       </div>
@@ -149,14 +175,33 @@ export function ForEditsPanel() {
         title={asking?.state === 'changed' ? 'Send again to edits' : 'Send to edits'}
         message={asking ? <>
           Move the {asking.selectedCount} chosen photo{asking.selectedCount === 1 ? '' : 's'} of <strong>{asking.name}</strong> out of the client&apos;s folder into FOR EDITS?
-          {' '}They are cut, not copied: after this the client&apos;s selection can&apos;t change (a paid retake opens it again).
-          {asking.state === 'changed' && ' Photos already there are kept (the editor may have worked on them); photos no longer chosen are moved to _NO_LONGER_SELECTED.'}
+          {' '}They are cut, not copied. The client can still choose again later: new picks go into the same folder.
+          {asking.state === 'changed' && ' Photos already there stay there.'}
         </> : ''}
         confirmText={asking?.state === 'changed' ? 'Send again' : 'Send to edits'}
         onConfirm={async () => { const item = asking; setAsking(null); if (item) await send(item); }}
         onClose={() => setAsking(null)}
       />
       {viewing && <ChosenPhotos item={viewing} onClose={() => setViewing(null)} />}
+      {doneAsk && (
+        <Modal title={`Is ${doneAsk.name} done?`} icon={Camera} size="md" busy={closing} onClose={() => setDoneAsk(null)}
+          footer={<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button type="button" disabled={closing} onClick={() => setDoneAsk(null)}
+              className="btn-tactile min-h-[46px] border border-line px-4 text-xs font-black uppercase tracking-wider text-ink disabled:opacity-50">
+              No, more photos
+            </button>
+            <button type="button" disabled={closing} onClick={() => void closePhotography(doneAsk)}
+              className="btn-tactile min-h-[46px] bg-gold px-5 text-xs font-black uppercase tracking-wider text-on-gold disabled:opacity-50">
+              {closing ? 'Saving…' : 'Yes, done'}
+            </button>
+          </div>}>
+          <div className="space-y-2 text-sm text-ink">
+            <p className="m-0">Is <strong>{doneAsk.name}</strong> done with all their photos?</p>
+            <p className="m-0"><strong>Yes, done:</strong> photography is closed. The client leaves the Photo Floor and goes on to production and pickup.</p>
+            <p className="m-0 text-neutral-600"><strong>No, more photos:</strong> the client stays on the Photo Floor and can be shot again, then choose again.</p>
+          </div>
+        </Modal>
+      )}
     </section>
   );
 }

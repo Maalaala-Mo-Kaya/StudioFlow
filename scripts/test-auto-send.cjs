@@ -35,6 +35,14 @@ function fakeFolder(clock) {
       if (file?.locked) throw new Error('The file is being used by another process.');
       files.delete(path);
     },
+    /** Shots moved to _DELETED on the laptop (never erased). */
+    discarded: [],
+    async discard(path) {
+      const file = files.get(path);
+      if (file?.locked || file?.writing) throw new Error('The file is being used by another process.');
+      files.delete(path);
+      this.discarded.push(path);
+    },
   };
 }
 
@@ -78,7 +86,7 @@ function fakeServer(UploadError) {
 }
 
 async function setup(overrides = {}) {
-  const { createEngine, UploadError, REJECT_RETRY_MS, FILE_TIME_TRUST_MS } = await loadEngine();
+  const { createEngine, UploadError, REJECT_RETRY_MS, FILE_TIME_TRUST_MS, twinKey, TWIN_WITHIN_MS } = await loadEngine();
   const clock = { now: 1_000_000 };
   const folder = fakeFolder(clock);
   const server = fakeServer(UploadError);
@@ -89,6 +97,16 @@ async function setup(overrides = {}) {
     folder, upload: (...args) => server.upload(...args), deviceId: 'laptop-1',
     typeAt: overrides.typeAt ?? (() => type), linkedSince: () => linked, currentClient: () => client,
     now: () => clock.now, settleMs: 2_000,
+    ...(overrides.review ? {
+      review: {
+        on: () => overrides.review.on,
+        decision: (id) => overrides.review.byId.get(id),
+        twinDecision: (key, rawTime) => {
+          const twin = overrides.review.byKey.get(key);
+          return twin && Math.abs(twin.at - rawTime) <= TWIN_WITHIN_MS ? twin.decision : undefined;
+        },
+      },
+    } : {}),
     ...overrides.engine,
   });
   return {
@@ -100,6 +118,11 @@ async function setup(overrides = {}) {
       server.links.push({ at: clock.now, client });
     },
     setType: (code) => { type = code; },
+    /** The photographer chose what a shot waiting for review is (as the page does). */
+    choose: (shot, decision) => {
+      overrides.review.byId.set(shot.id, decision);
+      overrides.review.byKey.set(twinKey(shot.path), { at: shot.lastModified, decision });
+    },
     tick: (ms = 1_500) => { clock.now += ms; },
   };
 }
@@ -540,4 +563,115 @@ test('a big backlog goes over several short rounds, with progress shown while a 
   for (let round = 0; round < 3; round++) state = await engine.round();
   assert.deepEqual([state.sent, state.waiting, folder.files.size], [40, 0, 0]);
   assert.equal(server.received.size, 40);
+});
+
+// --- Check before sending: shots wait on the laptop until the photographer chose what each is ---------
+
+const reviewing = () => ({ on: true, byId: new Map(), byKey: new Map() });
+
+test('check before sending: a photo waits for the choice, then Keep sends it with the type it was taken with', async () => {
+  const { engine, folder, server, tick, choose, setType } = await setup({ review: reviewing() });
+  folder.put('IMG_0001.JPG', 5000);
+  await engine.round();
+  tick();
+  let state = await engine.round();
+  assert.equal(server.calls.length, 0, 'Nothing goes before the photographer chose.');
+  assert.deepEqual(state.review.map((shot) => shot.name), ['IMG_0001.JPG']);
+  assert.equal(state.waiting, 0, 'Waiting for review is not waiting to send: a flush does not wait on it.');
+  setType('FAMILY');
+  choose(state.review[0], { action: 'keep' });
+  tick();
+  state = await engine.round();
+  assert.deepEqual(server.calls.map((call) => call.name), ['IMG_0001 [FAMILY].JPG'], 'Keep: the type that was on when it was taken (the fake has one type).');
+  assert.deepEqual([state.review.length, state.sent, folder.files.size], [0, 1, 0]);
+});
+
+test('check before sending: a chosen type wins, "no type" sends it untagged', async () => {
+  const { engine, folder, server, tick, choose } = await setup({ review: reviewing() });
+  folder.put('A.JPG', 1000);
+  folder.put('B.JPG', 1000);
+  await engine.round();
+  tick();
+  const state = await engine.round();
+  choose(state.review.find((shot) => shot.name === 'A.JPG'), { action: 'type', code: 'SOLO' });
+  choose(state.review.find((shot) => shot.name === 'B.JPG'), { action: 'type', code: '' });
+  tick();
+  await engine.round();
+  assert.deepEqual(server.calls.map((call) => call.name).sort(), ['A [SOLO].JPG', 'B.JPG']);
+});
+
+test('check before sending: Delete never sends the shot, moves it aside on the laptop, and its RAW with it', async () => {
+  const { engine, folder, server, tick, choose } = await setup({ review: reviewing() });
+  folder.put('IMG_0002.JPG', 5000);
+  folder.put('IMG_0002.CR3', 9000);
+  await engine.round();
+  tick();
+  let state = await engine.round();
+  assert.equal(server.calls.length, 0, 'The RAW waits for its photo.');
+  choose(state.review[0], { action: 'delete' });
+  tick();
+  state = await engine.round();
+  assert.equal(server.calls.length, 0);
+  assert.deepEqual(folder.discarded.sort(), ['IMG_0002.CR3', 'IMG_0002.JPG']);
+  assert.deepEqual([state.discarded, state.review.length, state.waiting], [2, 0, 0]);
+});
+
+test('check before sending: a RAW follows its kept photo, even after the photo was sent and is gone', async () => {
+  const { engine, folder, server, tick, choose } = await setup({ review: reviewing() });
+  folder.put('IMG_0003.JPG', 5000);
+  await engine.round();
+  tick();
+  let state = await engine.round();
+  choose(state.review[0], { action: 'type', code: 'SOLO' });
+  tick();
+  await engine.round();
+  assert.deepEqual(server.calls.map((call) => call.name), ['IMG_0003 [SOLO].JPG']);
+  // The RAW arrives after its photo was sent (EOS saved it later): it follows the choice.
+  folder.put('IMG_0003.CR3', 9000);
+  await engine.round();
+  tick();
+  state = await engine.round();
+  assert.deepEqual(server.calls.map((call) => call.name), ['IMG_0003 [SOLO].JPG', 'IMG_0003.CR3']);
+  assert.equal(folder.files.size, 0);
+});
+
+test('check before sending: a RAW with no photo beside it (RAW only) goes as it is after a while', async () => {
+  const { engine, folder, server, tick } = await setup({ review: reviewing(), engine: { rawAloneMs: 10_000 } });
+  folder.put('IMG_0004.CR3', 9000);
+  await engine.round();
+  tick();
+  let state = await engine.round();
+  assert.deepEqual([server.calls.length, state.waiting], [0, 1], 'Its photo may still be on its way.');
+  tick(10_000);
+  state = await engine.round();
+  assert.deepEqual(server.calls.map((call) => call.name), ['IMG_0004.CR3']);
+});
+
+test('check before sending: a shot EOS still holds is moved aside on a later look', async () => {
+  const { engine, folder, tick, choose } = await setup({ review: reviewing() });
+  folder.put('IMG_0005.JPG', 5000);
+  await engine.round();
+  tick();
+  let state = await engine.round();
+  choose(state.review[0], { action: 'delete' });
+  folder.files.get('IMG_0005.JPG').locked = true;
+  tick();
+  state = await engine.round();
+  assert.deepEqual([folder.discarded.length, state.waiting], [0, 1]);
+  folder.files.get('IMG_0005.JPG').locked = false;
+  tick();
+  state = await engine.round();
+  assert.deepEqual([folder.discarded, state.waiting], [['IMG_0005.JPG'], 0]);
+});
+
+test('check before sending off: shots go as before', async () => {
+  const review = reviewing();
+  review.on = false;
+  const { engine, folder, server, tick } = await setup({ review });
+  folder.put('IMG_0006.JPG', 5000);
+  await engine.round();
+  tick();
+  const state = await engine.round();
+  assert.deepEqual(server.calls.map((call) => call.name), ['IMG_0006 [TOGA CAP].JPG']);
+  assert.equal(state.review.length, 0);
 });

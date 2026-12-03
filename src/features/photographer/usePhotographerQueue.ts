@@ -6,21 +6,17 @@ import type { Registration } from '../../types';
 import { playStudioChime } from '../../utils/audio';
 import { useToast } from '../../context/ToastContext';
 import { workflowError } from '../../hooks/useWorkflowData';
-import { useAuth } from '../../context/AuthContext';
-import { activePhotographyTasks } from './photographyTasks';
 
 export function usePhotographerQueue() {
   const { toast } = useToast();
-  const user = useAuth().user;
-  const photographerId = user?.id;
-  const admin = user?.role === 'admin';
   const [queue, setQueue] = useState<Registration[]>([]);
   const [recentlyDone, setRecentlyDone] = useState<Registration[]>([]);
   const [photographyRecords, setPhotographyRecords] = useState<Registration[]>([]);
   const [loading, setLoading] = useState(true);
   const [ready, setReady] = useState(false);
   const [loadError, setLoadError] = useState('');
-  const [activeTab, setActiveTab] = useState<'queue' | 'history'>('queue');
+  // Waiting Queue, Shot here (this camera shot them; still on the floor), Completed Today (the Chooser closed them).
+  const [activeTab, setActiveTab] = useState<'queue' | 'shot' | 'history'>('queue');
   const queueRequest = useRef(0);
 
   const fetchLiveQueue = useCallback(async () => {
@@ -45,13 +41,10 @@ export function usePhotographerQueue() {
 
       if (request !== queueRequest.current) return;
       setPhotographyRecords([...queueRes, ...doneRes.items]);
-      setQueue(queueRes.filter((reg) => {
-        const tasks = activePhotographyTasks(reg);
-        return admin || !tasks.length || tasks.some((task) => task.status !== 'completed' && (!task.photographerId || task.photographerId === photographerId));
-      }));
-      const mine = (reg: Registration) => activePhotographyTasks(reg)
-        .some((task) => task.status === 'completed' && task.photographerId === photographerId);
-      setRecentlyDone([...queueRes.filter(mine), ...doneRes.items]);
+      // Every client on the floor (assigned sessions are not used on the floor any more: one camera
+      // per client at a time instead). They stay until the Chooser marks them done.
+      setQueue(queueRes);
+      setRecentlyDone(doneRes.items);
       setLoadError('');
       setReady(true);
     } catch (err) {
@@ -64,7 +57,7 @@ export function usePhotographerQueue() {
     } finally {
       if (request === queueRequest.current) setLoading(false);
     }
-  }, [admin, photographerId]);
+  }, []);
 
   const live = useRealtimeClient();
   useEffect(() => {
@@ -104,24 +97,6 @@ export function usePhotographerQueue() {
     [fetchLiveQueue, toast]
   );
 
-  const handleMarkDone = useCallback(
-    async (reg: Registration) => {
-      try {
-        await pb.collection('registrations').update(reg.id, {
-          status: 'done_shooting',
-          photo_status: 'shot_raw',
-        });
-        return true;
-      } catch (err) {
-        toast.error(workflowError(err));
-        return false;
-      } finally {
-        void fetchLiveQueue();
-      }
-    },
-    [fetchLiveQueue, toast]
-  );
-
   return {
     queue,
     photographyRecords,
@@ -133,6 +108,5 @@ export function usePhotographerQueue() {
     setActiveTab,
     fetchLiveQueue,
     startPhotography,
-    handleMarkDone,
   };
 }

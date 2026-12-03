@@ -35,7 +35,16 @@ export const AutoSendPanel: React.FC<{ autoSend: AutoSend; camera: CameraStatus 
       {status === 'needs-permission' && (
         <Line tone="amber">The browser wants a click before the page may read <strong>{folderName}</strong> again. Press Resume.</Line>
       )}
-      {status === 'running' && <Running camera={camera} folderName={folderName} state={state} onSendHeld={autoSend.sendHeld} />}
+      {status === 'running' && <Running camera={camera} folderName={folderName} state={state} onSendHeld={autoSend.sendHeld} autoSend={autoSend} />}
+      <label className="flex cursor-pointer items-start gap-2 text-[11px] text-ink">
+        <input type="checkbox" className="mt-0.5 size-4 shrink-0" checked={autoSend.reviewOn}
+          onChange={(event) => autoSend.setReviewOn(event.target.checked)} />
+        <span>
+          <strong>Check shots before sending.</strong> New shots show one by one straight from this laptop, with no wait for the network.
+          Keep or a type sends the shot to the client right away; Delete keeps it off the server (moved to a <code>_DELETED</code> folder on
+          this laptop, never erased). Turn it off to send every shot as soon as it is saved.
+        </span>
+      </label>
       {problem && <Line tone="red">{problem}</Line>}
     </div>
   );
@@ -73,8 +82,8 @@ function Actions({ autoSend }: { autoSend: AutoSend }) {
   return null;
 }
 
-function Running({ camera, folderName, state, onSendHeld }: {
-  camera: CameraStatus | null; folderName: string; state: AutoSend['state']; onSendHeld: () => void;
+function Running({ camera, folderName, state, onSendHeld, autoSend }: {
+  camera: CameraStatus | null; folderName: string; state: AutoSend['state']; onSendHeld: () => void; autoSend: AutoSend;
 }) {
   if (!camera) return <Line tone="amber">Choose this device's camera above, so the page knows where to send the shots.</Line>;
   if (!camera.enabled) return <Line tone="amber">This camera is turned off. Shots wait on this laptop.</Line>;
@@ -90,6 +99,8 @@ function Running({ camera, folderName, state, onSendHeld }: {
           {sentAt === null ? 'no shot sent yet' : `last shot at ${sentAt}${state?.lastSentName ? ` (${state.lastSentName})` : ''}`}
           {` · ${state?.sent ?? 0} sent`}
           {state?.waiting ? ` · ${state.waiting} waiting` : ''}
+          {autoSend.reviewOn && autoSend.review.length ? ` · ${autoSend.review.length} to check` : ''}
+          {state?.discarded ? ` · ${state.discarded} deleted on this laptop` : ''}
         </span>
       </p>
       {state?.phase === 'no-client' && (

@@ -16,6 +16,35 @@ type PickerWindow = Window & { showDirectoryPicker?: (options: { id?: string; mo
 /** Folders inside the chosen one that are read too (EOS can save into dated subfolders). */
 const maxDepth = 2;
 
+/** Where shots the photographer deleted on this laptop go (inside the chosen folder; never read for sending). */
+export const DELETED_DIR = '_DELETED';
+
+type MovableFile = FileSystemFileHandle & { move?: (dir: FileSystemDirectoryHandle, name: string) => Promise<void> };
+
+async function fileIn(dir: FileSystemDirectoryHandle, name: string) {
+  try { return await dir.getFileHandle(name); } catch { return null; }
+}
+
+/** `name`, or name_2, name_3… when taken. */
+async function freeName(dir: FileSystemDirectoryHandle, name: string) {
+  const dot = name.lastIndexOf('.');
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const ext = dot > 0 ? name.slice(dot) : '';
+  for (let n = 1; n < 1000; n++) {
+    const candidate = n === 1 ? name : `${stem}_${n}${ext}`;
+    if (!await fileIn(dir, candidate)) return candidate;
+  }
+  throw new Error(`No free name for ${name} in ${DELETED_DIR}.`);
+}
+
+/** A shot in the chosen folder, by its path there ("IMG_0001.JPG", "100CANON/IMG_0002.JPG"), for the page to show. */
+export async function readShot(root: FileSystemDirectoryHandle, path: string): Promise<File> {
+  const parts = path.split('/');
+  let dir = root;
+  for (const part of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(part);
+  return (await dir.getFileHandle(parts[parts.length - 1])).getFile();
+}
+
 /**
  * A camera's watch folder on the server always holds StudioFlow's own working files. Sending from
  * it would upload its photos back into itself (and then the copies again), so it is refused.
@@ -59,6 +88,7 @@ export function browserFolder(root: DirectoryHandle): SendFolder {
           if (watchFolderMarks.has(handle.name)) throw new Error(WRONG_FOLDER);
           if (/^[.~$]/.test(handle.name)) continue;
           if (handle.kind === 'directory') {
+            if (handle.name.toUpperCase() === DELETED_DIR) continue;
             if (depth < maxDepth) await walk(handle as unknown as DirectoryHandle, `${prefix}${handle.name}/`, depth + 1);
             continue;
           }
@@ -88,6 +118,39 @@ export function browserFolder(root: DirectoryHandle): SendFolder {
     async remove(path) {
       const place = places.get(path);
       if (!place) return;
+      await place.dir.removeEntry(place.name);
+      places.delete(path);
+    },
+    // Moved, never erased: by the browser's move when it has one, otherwise copied whole (size checked)
+    // and then removed. A copy left from an earlier try (same name and size) is not made twice.
+    async discard(path) {
+      const place = places.get(path);
+      if (!place) return;
+      const bin = await root.getDirectoryHandle(DELETED_DIR, { create: true });
+      const file = await place.handle.getFile();
+      const earlier = await fileIn(bin, place.name);
+      if (!earlier || (await earlier.getFile()).size !== file.size) {
+        const name = await freeName(bin, place.name);
+        const movable = place.handle as MovableFile;
+        if (typeof movable.move === 'function') {
+          try {
+            await movable.move(bin, name);
+            places.delete(path);
+            return;
+          } catch { /* not allowed here (or the file is open): copy instead */ }
+        }
+        const target = await bin.getFileHandle(name, { create: true });
+        const writable = await target.createWritable();
+        try {
+          await writable.write(file);
+          await writable.close();
+          if ((await target.getFile()).size !== file.size) throw new Error('The copy in _DELETED is incomplete.');
+        } catch (error) {
+          await writable.abort().catch(() => {});
+          await bin.removeEntry(name).catch(() => {});
+          throw error;
+        }
+      }
       await place.dir.removeEntry(place.name);
       places.delete(path);
     },
