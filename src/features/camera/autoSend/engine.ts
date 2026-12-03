@@ -31,6 +31,14 @@
  *   - Every call to the folder has a time limit, so one that never answers can't hold a round.
  *   - A round stops starting uploads after `budgetMs`; a big backlog goes over several rounds, and
  *     the state (shots sent, last sent) is updated after each shot.
+ *
+ * Check before sending (`review`): a finished photo is not sent until the photographer chose what it
+ * is on this laptop (the page shows it straight from the folder, `state.review`):
+ * - Keep: sent with the type that was on when it was taken; a type: sent with that type; Delete: never
+ *   sent, moved into the folder's `_DELETED` (never erased).
+ * - A RAW file follows its photo (same folder and name): sent when the photo is kept, moved aside
+ *   when it is deleted, waiting while the photo waits. A RAW with no photo beside it (RAW only) goes
+ *   as it is once it has been alone for `rawAloneMs`.
  */
 import { tagOf, tagged, untagged } from '../shotTag';
 
@@ -49,6 +57,35 @@ export interface SendFolder {
   read(path: string): Promise<Blob>;
   /** Throws while another program has the file open. */
   remove(path: string): Promise<void>;
+  /** Moves the file into the folder's `_DELETED` (a shot the photographer deleted: never sent, never erased). */
+  discard?(path: string): Promise<void>;
+}
+
+/** What the photographer chose for a shot on this laptop. */
+export type Decision =
+  | { action: 'keep' }
+  /** This type ('' = no type). */
+  | { action: 'type'; code: string }
+  | { action: 'delete' };
+
+/** A finished photo waiting for the photographer's choice (shown from the laptop folder). */
+export interface ReviewShot {
+  path: string;
+  name: string;
+  /** Its upload id: the choice is given for this. */
+  id: string;
+  size: number;
+  lastModified: number;
+  /** When it was taken (this laptop's clock): which client, and the type Keep gives it. */
+  takenAt: number;
+}
+
+/** A photo and its RAW twin: same folder and name, whatever the type label and extension. */
+export function twinKey(path: string) {
+  const slash = path.lastIndexOf('/');
+  const name = untagged(path.slice(slash + 1));
+  const dot = name.lastIndexOf('.');
+  return (path.slice(0, slash + 1) + (dot > 0 ? name.slice(0, dot) : name)).toLowerCase();
 }
 
 /** An upload the server answered with an error (status 0: no answer at all). */
@@ -98,6 +135,10 @@ export interface EngineState {
   lastSentName: string;
   lastSentAt: number | null;
   error: string;
+  /** Check before sending: the finished photos waiting for the photographer's choice, oldest first. */
+  review: ReviewShot[];
+  /** Shots the photographer deleted on this laptop (moved to `_DELETED`), since the page opened. */
+  discarded: number;
 }
 
 export interface EngineOptions {
@@ -117,6 +158,18 @@ export interface EngineOptions {
   importRaw?: () => { value: boolean; at: number } | null;
   /** Part of every upload id, so two laptops never share one. */
   deviceId: string;
+  /**
+   * Check before sending: on while it returns true. `decision` gives the photographer's choice for a
+   * photo (its upload id), or for a RAW file its photo's (by `twinKey`, `photoTime` = the RAW's file
+   * time, so an old choice for a reused name never counts); undefined while not chosen.
+   */
+  review?: {
+    on: () => boolean;
+    decision: (id: string) => Decision | undefined;
+    twinDecision: (key: string, photoTime: number) => Decision | undefined;
+  };
+  /** A RAW file with no photo beside it is sent as it is after this long (RAW-only shooting). */
+  rawAloneMs?: number;
   now?: () => number;
   settleMs?: number;
   /** A round stops starting uploads after this long, so a big backlog never freezes the state (the next round goes on). */
@@ -169,19 +222,28 @@ export function uploadId(deviceId: string, entry: FolderEntry) {
   return `b-${hash([deviceId, entry.path.toLowerCase(), entry.size, entry.lastModified].join('|'))}-${entry.size}`;
 }
 
-/** The name a shot is sent under: a photo gets the type it was taken with, unless it has one. */
-export function sendName(entry: FolderEntry, typeAt: (time: number) => string, takenAt = entry.lastModified) {
+/**
+ * The name a shot is sent under: a photo gets the type it was taken with, unless it has one; a type
+ * the photographer chose on this laptop (`decision`) wins.
+ */
+export function sendName(entry: FolderEntry, typeAt: (time: number) => string, takenAt = entry.lastModified, decision?: Decision) {
   if (!isPhoto(entry.name)) return untagged(entry.name);
+  if (decision?.action === 'type') return tagged(entry.name, decision.code);
   return tagOf(entry.name) ? entry.name : tagged(entry.name, typeAt(takenAt));
 }
 
+/** A RAW file and its photo are saved together; this far apart in time they are not one shot. */
+export const TWIN_WITHIN_MS = 10 * 60_000;
+
 const initial: EngineState = {
   phase: 'idle', waiting: 0, held: 0, stuck: 0, rejected: [], retrying: [], sent: 0, rawKept: 0, clockOff: null, lastSentName: '', lastSentAt: null, error: '',
+  review: [], discarded: 0,
 };
 
 export function createEngine(options: EngineOptions) {
   const now = options.now ?? Date.now;
   const settleMs = options.settleMs ?? 2_000;
+  const rawAloneMs = options.rawAloneMs ?? 20_000;
   const budgetMs = options.budgetMs ?? 15_000;
   const limits = options.limits ?? { list: 30_000, read: 60_000, remove: 15_000 };
   const seen = new Map<string, { size: number; lastModified: number }>();
@@ -249,7 +311,12 @@ export function createEngine(options: EngineOptions) {
     const failedNow: string[] = [];
     let lastFailure: UploadError | null = null;
     let sentNow = 0;
-    let { sent, lastSentName, lastSentAt } = state;
+    let { sent, lastSentName, lastSentAt, discarded } = state;
+    const reviewing = !!options.review?.on();
+    const review: ReviewShot[] = [];
+    // Photos by twin key, for the RAW files beside them.
+    const photoAt = new Map<string, number>();
+    if (reviewing) for (const entry of entries) if (isPhoto(entry.name)) photoAt.set(twinKey(entry.path), entry.lastModified);
     for (const entry of entries) {
       const id = uploadId(options.deviceId, entry);
       if (delivered.has(entry.path)) {
@@ -264,6 +331,42 @@ export function createEngine(options: EngineOptions) {
         }
         // A new shot under the same name: send it like any other.
         delivered.delete(entry.path);
+      }
+      // Finished: unchanged since the last look (and old enough, unless sending everything now).
+      const before = seen.get(entry.path);
+      seen.set(entry.path, { size: entry.size, lastModified: entry.lastModified });
+      const settled = entry.size > 0 && before?.size === entry.size && before.lastModified === entry.lastModified
+        && (flush || now() - entry.lastModified >= settleMs);
+
+      // Check before sending: the photographer's choice (a RAW file follows its photo).
+      let decision: Decision | undefined;
+      if (reviewing && options.review) {
+        if (isPhoto(entry.name)) {
+          decision = options.review.decision(id);
+        } else if (isRaw(entry.name)) {
+          const key = twinKey(entry.path);
+          decision = options.review.twinDecision(key, entry.lastModified);
+          const photo = photoAt.get(key);
+          if (!decision && photo !== undefined && Math.abs(photo - entry.lastModified) <= TWIN_WITHIN_MS) continue; // its photo waits for review
+          // No photo beside it (yet): it may still be on its way; RAW only, it goes as it is.
+          if (!decision && now() - (appeared.get(entry.path)?.at ?? 0) < rawAloneMs) { waiting++; continue; }
+        }
+        if (decision?.action === 'delete') {
+          if (!options.folder.discard) continue;
+          try {
+            await within(options.folder.discard(entry.path), limits.remove, 'Moving the deleted shot aside');
+            discarded++;
+            seen.delete(entry.path);
+          } catch {
+            waiting++; // still open in EOS: moved on a later look
+          }
+          continue;
+        }
+        if (isPhoto(entry.name) && !decision) {
+          if (!settled) { waiting++; continue; }
+          review.push({ path: entry.path, name: entry.name, id, size: entry.size, lastModified: entry.lastModified, takenAt: takenAt(entry) });
+          continue;
+        }
       }
       // RAW import off for the camera (or not known yet): the RAW stays here, not waiting (Mark Done
       // never waits on it), and goes once it is turned on.
@@ -285,10 +388,7 @@ export function createEngine(options: EngineOptions) {
       if (failed && failed.id !== id) failing.delete(entry.path);
       else if (failed && !flush && now() < failed.until) { waiting++; continue; }
 
-      const before = seen.get(entry.path);
-      seen.set(entry.path, { size: entry.size, lastModified: entry.lastModified });
-      const unchanged = before?.size === entry.size && before.lastModified === entry.lastModified;
-      if (entry.size <= 0 || !unchanged || (!flush && now() - entry.lastModified < settleMs)) { waiting++; continue; }
+      if (!settled) { waiting++; continue; }
 
       let body: Blob;
       try {
@@ -303,7 +403,7 @@ export function createEngine(options: EngineOptions) {
       let reply: Awaited<ReturnType<Upload>>;
       try {
         const taken = takenAt(entry);
-        reply = await options.upload(sendName(entry, options.typeAt, taken), body, id,
+        reply = await options.upload(sendName(entry, options.typeAt, taken, decision), body, id,
           noClient ? { takenAt: taken, forClient: released } : { takenAt: taken });
         if (reply?.status !== 'saved' && reply?.status !== 'already') throw new UploadError('StudioFlow did not confirm the upload.', 502);
       } catch (error) {
@@ -347,7 +447,7 @@ export function createEngine(options: EngineOptions) {
       lastSentName = entry.name;
       lastSentAt = now();
       // Progress shows while a long round is still going (heartbeat, Photo Floor strip).
-      state = { ...state, sent, lastSentName, lastSentAt };
+      state = { ...state, sent, lastSentName, lastSentAt, discarded };
       try {
         await remove(entry.path);
       } catch {
@@ -371,7 +471,7 @@ export function createEngine(options: EngineOptions) {
       error = lastFailure.message;
     }
     state = {
-      phase, waiting, held, stuck, sent, rawKept, clockOff, lastSentName, lastSentAt, error,
+      phase, waiting, held, stuck, sent, rawKept, clockOff, lastSentName, lastSentAt, error, review, discarded,
       rejected: [...rejected.values()].map(({ name, reason }) => ({ name, reason })),
       retrying: [...failing.values()].map(({ name, reason, tries }) => ({ name, reason, tries })),
     };

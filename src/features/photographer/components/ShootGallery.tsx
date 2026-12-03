@@ -9,6 +9,8 @@ import { useToast } from '../../../context/ToastContext';
 import { DataFeedback } from '../../../components/common/DataFeedback';
 import { PhotoLoadStatus } from '../../../components/common/PhotoLoadStatus';
 import { menuTypes, typeLabel, untagged, type ShotType, type ShotTypeListing } from '../../camera/shotTypes';
+import { tagOf } from '../../camera/shotTag';
+import type { Decision, ReviewShot } from '../../camera/autoSend/engine';
 import { ShotTypeBar } from './ShotTypeBar';
 
 interface Shot {
@@ -21,6 +23,28 @@ interface ShootData {
   /** Codes of the shot types the client's package includes. */
   packageTypes?: string[];
 }
+
+/**
+ * Check before sending (Auto-send on this laptop): the new shots are reviewed from the laptop's EOS
+ * folder before they are sent. Keep or a type sends the shot at once; Delete keeps it off the server.
+ */
+export interface LocalReview {
+  /** Every photo on this laptop waiting for a choice, oldest first. */
+  shots: ReviewShot[];
+  decide: (shots: ReviewShot[], decision: Decision) => void;
+  read: (path: string) => Promise<File>;
+  /** The type Keep gives a shot taken at that time. */
+  typeAt: (time: number) => string;
+  /** The client the camera had then ('' none / not known), and a client's name. */
+  clientAt: (time: number) => string;
+  clientName: (id: string) => string;
+}
+
+/** A shot on the laptop, as the viewer shows it: its upload id, the type Keep would give it. */
+const asShot = (shot: ReviewShot, local: LocalReview): Shot => ({
+  id: shot.id, name: shot.name, size: shot.size, modified: shot.lastModified,
+  type: tagOf(shot.name) || local.typeAt(shot.takenAt),
+});
 
 /** Photos and the RAW formats StudioFlow keeps (they go to the client's RAW folder). */
 const cardAccept = 'image/jpeg,image/png,.jpg,.jpeg,.png,.cr2,.cr3,.crw,.dng,.nef,.nrw,.arw,.raf,.orf,.rw2,.pef,.srw';
@@ -97,7 +121,9 @@ export const ShootGallery: React.FC<{
   isAdmin: boolean;
   /** Is this laptop sending the shots (AutoSendStrip): shown on the full-screen review too. */
   statusStrip?: React.ReactNode;
-}> = ({ registrationId, listing, shotType, onShotType, onEditMenu, onPendingChange, stationId, userId, isAdmin, statusStrip }) => {
+  /** Check before sending is on for this laptop: its camera's shots are reviewed here before they go. */
+  local?: LocalReview;
+}> = ({ registrationId, listing, shotType, onShotType, onEditMenu, onPendingChange, stationId, userId, isAdmin, statusStrip, local }) => {
   const { toast } = useToast();
   const live = useWorkflowData<ShootData>(`/shoot/${registrationId}/photos`, 4_000, true, undefined, 15_000, true);
   // A delete, restore or type answer is newer than the last poll, until the next poll arrives.
@@ -138,12 +164,23 @@ export const ShootGallery: React.FC<{
     setReviewed(all);
   }, [photos, reviewed, registrationId]);
   // Only this photographer's shots: another camera's shots of the same client are theirs to review.
+  // With check before sending, this camera's shots were reviewed on the laptop before they came.
+  const checkedOnLaptop = !!local;
   const pending = useMemo(() => {
     if (!photos || !reviewed) return [];
-    const mine = (shot: Shot) => shot.camera === 'card' ? shot.by === userId : !!stationId && shot.camera === stationId;
+    const mine = (shot: Shot) => shot.camera === 'card' ? shot.by === userId : !checkedOnLaptop && !!stationId && shot.camera === stationId;
     return [...photos].reverse().filter((shot) => mine(shot) && !reviewed.has(shotKey(shot)));
-  }, [photos, reviewed, stationId, userId]);
-  const latestPending = pending.length ? shotKey(pending[pending.length - 1]) : '';
+  }, [photos, reviewed, stationId, userId, checkedOnLaptop]);
+  // The shots on this laptop to review: every one (a shot of the previous client, taken before the
+  // switch, is reviewed here too and still goes to them); this client's are counted for Mark Done.
+  const localShots = local?.shots;
+  const localPending = localShots ?? [];
+  const clientAt = local?.clientAt;
+  const localHere = useMemo(() => (localShots && clientAt ? localShots.filter((shot) => clientAt(shot.takenAt) === registrationId).length : 0),
+    [localShots, clientAt, registrationId]);
+  const toReview = pending.length + localPending.length;
+  const latestPending = localPending.length ? localPending[localPending.length - 1].id
+    : pending.length ? shotKey(pending[pending.length - 1]) : '';
   // While one new shot is on screen, the next one downloads, so the review moves on without waiting.
   const nextReview = pending[1];
   useEffect(() => {
@@ -152,7 +189,7 @@ export const ShootGallery: React.FC<{
   // Reported when the count changes (the page's callback may be a new function on every render).
   const reportPending = useRef(onPendingChange);
   useEffect(() => { reportPending.current = onPendingChange; });
-  useEffect(() => { reportPending.current?.(pending.length); }, [pending.length]);
+  useEffect(() => { reportPending.current?.(pending.length + localHere); }, [pending.length, localHere]);
   // A new shot (re)opens the review, unless the photographer turned that off.
   useEffect(() => {
     if (!latestPending || !autoView) return;
@@ -270,7 +307,14 @@ export const ShootGallery: React.FC<{
   for (const shot of kept) if (shot.type) counts[shot.type] = (counts[shot.type] ?? 0) + 1;
   const packageTypes = data.packageTypes ?? [];
   const missing = packageTypes.filter((code) => !counts[code]);
-  const reviewShot = reviewing ? pending[0] : undefined;
+  const localShot = reviewing && local ? localPending[0] : undefined;
+  const reviewShot = reviewing && !localShot ? pending[0] : undefined;
+  const localNote = (shot: ReviewShot) => {
+    if (!local) return '';
+    const client = local.clientAt(shot.takenAt);
+    if (client === registrationId) return '';
+    return client ? `Taken of ${local.clientName(client)}: it goes to them` : 'Taken while no client was linked';
+  };
   // Only the photographer who took a shot (or an admin) may delete or retype it (the server checks too).
   const lockedFor = (shot: Shot) => !isAdmin && shot.by && shot.by !== userId
     ? `Taken by ${shot.byName || 'another photographer'}: only they can delete it or change its type.` : '';
@@ -312,10 +356,10 @@ export const ShootGallery: React.FC<{
           <p className="m-0 text-[11px] font-bold text-neutral-600" role="status">
             {kept.length} {kept.length === 1 ? 'shot' : 'shots'}{deleted.length > 0 && ` · ${deleted.length} deleted`}
           </p>
-          {pending.length > 0 && !reviewShot && (
+          {toReview > 0 && !reviewShot && !localShot && (
             <button type="button" onClick={() => { setViewing(undefined); setReviewing(true); }}
               className="btn-tactile inline-flex min-h-9 items-center gap-1.5 bg-gold px-3 text-[10px] font-black uppercase tracking-wider text-on-gold cursor-pointer">
-              Review {pending.length} new shot{pending.length === 1 ? '' : 's'}
+              Review {toReview} new shot{toReview === 1 ? '' : 's'}
             </button>
           )}
           <label className="inline-flex min-h-9 items-center gap-1.5 text-[11px] font-bold text-ink cursor-pointer">
@@ -334,9 +378,11 @@ export const ShootGallery: React.FC<{
         </div>
       </div>
       <p className="m-0 text-[11px] text-neutral-600">
-        {canEdit
-          ? 'New shots appear a few seconds after you take them and show one by one: choose what each one is, or Delete. The Chooser only sees what is left.'
-          : reason}
+        {local
+          ? 'Check before sending is on: new shots show one by one straight from this laptop. Keep or a type sends the shot to the client; Delete keeps it off the server.'
+          : canEdit
+            ? 'New shots appear a few seconds after you take them and show one by one: choose what each one is, or Delete. The Chooser only sees what is left.'
+            : reason}
       </p>
       {kept.length === 0 && deleted.length > 0 && (
         <p role="alert" className="m-0 border border-amber-500 px-2 py-1 text-[11px] font-bold text-amber-700">
@@ -375,12 +421,19 @@ export const ShootGallery: React.FC<{
         </div>
       )}
 
-      {reviewShot ? (
-        <ShotViewer key="review" registrationId={registrationId} shots={[reviewShot]} index={0} canEdit={canEdit}
+      {localShot && local ? (
+        <LocalShotViewer key="local-review" read={local.read} path={localShot.path} shots={[asShot(localShot, local)]} index={0} canEdit
+          review={toReview} note={localNote(localShot)} menu={menu} types={listing?.types} nextType={shotType} packageTypes={packageTypes}
+          strip={statusStrip} onMove={() => {}} onClose={() => setReviewing(false)}
+          onKeep={() => local.decide([localShot], { action: 'keep' })}
+          onRetag={(_, code) => local.decide([localShot], { action: 'type', code })}
+          onDelete={() => local.decide([localShot], { action: 'delete' })} />
+      ) : reviewShot ? (
+        <ServerShotViewer key="review" registrationId={registrationId} shots={[reviewShot]} index={0} canEdit={canEdit}
           review={pending.length} menu={menu} types={listing?.types} nextType={shotType} packageTypes={packageTypes} strip={statusStrip}
           onMove={() => {}} onDelete={remove} onRetag={chooseType} onKeep={keep} onClose={() => setReviewing(false)} />
       ) : index >= 0 && (
-        <ShotViewer registrationId={registrationId} shots={kept} index={index} canEdit={canEdit && !busy && !lockedFor(kept[index])}
+        <ServerShotViewer registrationId={registrationId} shots={kept} index={index} canEdit={canEdit && !busy && !lockedFor(kept[index])}
           locked={lockedFor(kept[index])} menu={menu} types={listing?.types} nextType={shotType} packageTypes={packageTypes} strip={statusStrip}
           onMove={(next) => setViewing(kept[next]?.id)}
           onDelete={(shot) => {
@@ -481,20 +534,63 @@ function ShotTile({ registrationId, shot, types, deleted = false, isNew = false,
  * `review`: reviewing new shots (how many are left); a choice shows the next one, Keep (Enter) keeps
  * the shot as it is, Esc pauses. `locked`: someone else's shot (why it can't be changed here).
  */
-function ShotViewer({ registrationId, shots, index, canEdit, review, locked = '', menu, types, nextType, packageTypes, strip, onMove, onDelete, onRetag, onKeep, onClose }: {
-  registrationId: string; shots: Shot[]; index: number; canEdit: boolean; review?: number; locked?: string; strip?: React.ReactNode;
+interface ViewerProps {
+  shots: Shot[]; index: number; canEdit: boolean; review?: number; locked?: string; strip?: React.ReactNode;
+  /** A line under the title (e.g. which client a shot on this laptop was taken of). */
+  note?: string;
   onKeep?: (shot: Shot) => void;
   menu: ShotType[]; types: ShotType[] | undefined; nextType: string; packageTypes: string[];
   onMove: (index: number) => void; onDelete: (shot: Shot) => void; onRetag: (shot: Shot, code: string) => void; onClose: () => void;
-}) {
-  const shot = shots[index];
+}
+interface ViewerImage { src: string; progress: ReturnType<typeof useAuthedImage>['progress']; error: string; retry: () => void }
+
+/** A shot in the client's folder: its preview, or the full-size shot on demand (F) to check focus. */
+function ServerShotViewer({ registrationId, ...props }: ViewerProps & { registrationId: string }) {
+  const shot = props.shots[props.index];
   const frame = useRef<HTMLDivElement>(null);
-  // The photo on screen downloads before the gallery tiles: its preview, or the full-size shot on
-  // demand (Full size, F) to check focus. Back to the preview on the next shot.
+  // The photo on screen downloads before the gallery tiles. Back to the preview on the next shot.
   const [fullOf, setFullOf] = useState('');
   const full = fullOf === shot.id;
   const toggleFull = useCallback(() => setFullOf((current) => (current === shot.id ? '' : shot.id)), [shot.id]);
   const image = useAuthedImage(imageUrl(registrationId, shot, false, !full), frame, 0, full ? undefined : shrinkFor(registrationId, shot, false));
+  return <ShotViewer {...props} frame={frame} image={image} full={full} onToggleFull={toggleFull} />;
+}
+
+/** A shot still on this laptop (check before sending): read straight from the EOS folder, full size. */
+function LocalShotViewer({ read, path, ...props }: ViewerProps & { read: (path: string) => Promise<File>; path: string }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const image = useLocalImage(read, path);
+  return <ShotViewer {...props} frame={frame} image={image} full={false} />;
+}
+
+function useLocalImage(read: (path: string) => Promise<File>, path: string): ViewerImage {
+  const [state, setState] = useState<{ key: string; src: string; error: string }>();
+  const [tries, setTries] = useState(0);
+  const key = `${tries}|${path}`;
+  useEffect(() => {
+    let live = true;
+    let url = '';
+    read(path).then(
+      (file) => {
+        url = URL.createObjectURL(file);
+        if (live) setState({ key, src: url, error: '' });
+        else URL.revokeObjectURL(url);
+      },
+      (error: unknown) => {
+        if (live) setState({ key, src: '', error: `This shot can't be read on the laptop: ${error instanceof Error ? error.message : String(error)}` });
+      },
+    );
+    return () => { live = false; if (url) URL.revokeObjectURL(url); };
+  }, [read, path, key]);
+  const current = state?.key === key ? state : undefined;
+  const retry = useCallback(() => setTries((count) => count + 1), []);
+  return { src: current?.src ?? '', progress: undefined, error: current?.error ?? '', retry };
+}
+
+function ShotViewer({ shots, index, canEdit, review, locked = '', note, menu, types, nextType, packageTypes, strip, onMove, onDelete, onRetag, onKeep, onClose, frame, image, full, onToggleFull }: ViewerProps & {
+  frame: React.RefObject<HTMLDivElement | null>; image: ViewerImage; full: boolean; onToggleFull?: () => void;
+}) {
+  const shot = shots[index];
   const [menuHidden, setMenuHidden] = useState(() => readFlag(menuHiddenKey, false));
   const toggleMenu = useCallback(() => setMenuHidden((hidden) => { writeFlag(menuHiddenKey, !hidden); return !hidden; }), []);
   // A shot whose type isn't on this photographer's menu still shows it.
@@ -510,7 +606,7 @@ function ShotViewer({ registrationId, shots, index, canEdit, review, locked = ''
       else if (event.key === 'Delete' && canEdit) onDelete(shot);
       else if ((event.key === 'Enter' || event.key === ' ') && onKeep) { event.preventDefault(); onKeep(shot); }
       else if (event.key.toLowerCase() === 'h') toggleMenu();
-      else if (event.key.toLowerCase() === 'f') toggleFull();
+      else if (event.key.toLowerCase() === 'f') onToggleFull?.();
       else if (canEdit && /^[0-9]$/.test(event.key)) {
         const number = Number(event.key);
         if (number === 0) onRetag(shot, '');
@@ -520,7 +616,7 @@ function ShotViewer({ registrationId, shots, index, canEdit, review, locked = ''
     // Capture phase, so the popup underneath doesn't also close on Esc.
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [index, shots.length, shot, canEdit, options, onMove, onDelete, onRetag, onKeep, onClose, toggleMenu, toggleFull]);
+  }, [index, shots.length, shot, canEdit, options, onMove, onDelete, onRetag, onKeep, onClose, toggleMenu, onToggleFull]);
 
   const nav = 'w-11 h-11 shrink-0 flex items-center justify-center border border-line bg-canvas text-ink cursor-pointer disabled:opacity-30';
   return createPortal(
@@ -531,6 +627,7 @@ function ShotViewer({ registrationId, shots, index, canEdit, review, locked = ''
           <p className="m-0 min-w-0 truncate text-xs font-black uppercase tracking-wider text-gold">
             New shot · {review} to review · choose what it is
             <span className="ml-2 font-mono font-normal normal-case text-neutral-400">{untagged(shot.name)}</span>
+            {note && <span className="ml-2 font-sans normal-case text-amber-300">{note}</span>}
           </p>
         ) : (
           <p className="m-0 min-w-0 truncate font-mono text-xs">
@@ -540,11 +637,13 @@ function ShotViewer({ registrationId, shots, index, canEdit, review, locked = ''
         )}
         {strip && <div className="hidden min-w-0 max-w-2xl flex-1 sm:block">{strip}</div>}
         <div className="flex shrink-0 gap-2">
-          <button type="button" onClick={toggleFull} aria-pressed={full}
-            aria-label={full ? 'Back to the quick preview' : 'Show the full-size photo (to check focus)'}
-            title={full ? 'Quick preview (F)' : 'Full size, to check focus (F)'} className={nav}>
-            <Maximize size={18} />
-          </button>
+          {onToggleFull && (
+            <button type="button" onClick={onToggleFull} aria-pressed={full}
+              aria-label={full ? 'Back to the quick preview' : 'Show the full-size photo (to check focus)'}
+              title={full ? 'Quick preview (F)' : 'Full size, to check focus (F)'} className={nav}>
+              <Maximize size={18} />
+            </button>
+          )}
           <button type="button" onClick={toggleMenu} aria-pressed={!menuHidden}
             aria-label={menuHidden ? 'Show the menu' : 'Hide the menu to see the whole photo'}
             title={menuHidden ? 'Show the menu (H)' : 'Hide the menu (H)'} className={nav}>
@@ -607,7 +706,7 @@ function ShotViewer({ registrationId, shots, index, canEdit, review, locked = ''
       </div>
       <p className="m-0 text-center text-[11px] text-neutral-400">
         {review
-          ? 'Enter keeps it as it is · 1–9 another type (0 no type) · Delete · then the next new shot shows · H hide menu · Esc to pause'
+          ? `Enter keeps it as it is · 1–9 another type (0 no type) · Delete · then the next new shot shows${onToggleFull ? '' : ' (sent to the client once chosen)'} · H hide menu · Esc to pause`
           : 'Delete key to delete · 1–9 to set the type · 0 no type · F full size · H hide menu · ← → to move · Esc to close'}
       </p>
     </div>,

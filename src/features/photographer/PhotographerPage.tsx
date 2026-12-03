@@ -1,5 +1,5 @@
 import { DataFeedback } from '../../components/common/DataFeedback';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Aperture, Camera, CheckCircle2, ChevronDown, ChevronUp, FolderInput, Images, ListChecks, Maximize2, Undo2, Users, Volume2 } from 'lucide-react';
 import { CourseBadge } from './components/CourseBadge';
 import { clientDetail } from '../../utils/clientInfo';
@@ -12,7 +12,7 @@ import { PhotographerHistoryList } from './components/PhotographerHistoryList';
 import { QueueFilters } from './components/QueueFilters';
 import { emptyQueueFilters, matchesQueueFilters, queueFiltersActive, type QueueFilterValue } from './queueFilters';
 import { CameraImportPanel, ShotFlowStatus } from './components/CameraImportPanel';
-import { ShootGallery } from './components/ShootGallery';
+import { ShootGallery, type LocalReview } from './components/ShootGallery';
 import { ReshootModal } from './components/ReshootModal';
 import { useCameraLink } from './useCameraLink';
 import type { CameraStatus } from '../camera/cameraApi';
@@ -27,7 +27,8 @@ import { workflowError } from '../../hooks/useWorkflowData';
 import { activePhotographyTasks, photographyAction, photographyStatus } from './photographyTasks';
 import { PhotographyProgress } from './components/PhotographyProgress';
 import { ShotMenuModal } from './components/ShotTypeBar';
-import { useCurrentShotType, useShotTypes } from '../camera/shotTypes';
+import { shotTypeHistory, useCurrentShotType, useShotTypes } from '../camera/shotTypes';
+import { typeAt } from '../camera/autoSend/typeHistory';
 import { useAutoSend } from '../camera/autoSend/useAutoSend';
 import { AutoSendStrip } from '../camera/autoSend/AutoSendStrip';
 import { flushAutoSend, noteLinkStart } from '../camera/autoSend/registry';
@@ -86,6 +87,16 @@ export const PhotographerPage: React.FC = () => {
   const camera = useCameraLink();
   const autoSend = useAutoSend(camera.camera);
   const shotTypes = useShotTypes();
+  // Check before sending: this laptop's shots are reviewed from the EOS folder, then sent.
+  const clientName = useCallback((id: string) => {
+    const reg = photographyRecords.find((record) => record.id === id);
+    return reg ? formatClientName(reg) : 'another client';
+  }, [photographyRecords]);
+  const { review: localShots, decide, readLocal, clientAt } = autoSend;
+  const localReview = useMemo<LocalReview | undefined>(() => (autoSend.status === 'running' && autoSend.reviewOn ? {
+    shots: localShots, decide, read: readLocal, clientAt, clientName,
+    typeAt: (time: number) => typeAt(shotTypeHistory(), time),
+  } : undefined), [autoSend.status, autoSend.reviewOn, localShots, decide, readLocal, clientAt, clientName]);
   const currentShotType = useCurrentShotType();
   const [shotMenuOpen, setShotMenuOpen] = useState(false);
   // New shots of the on-set client this device hasn't reviewed yet (from the shoot gallery).
@@ -413,7 +424,7 @@ export const PhotographerPage: React.FC = () => {
               onShotType={(code) => void camera.setShotType(code)} onEditMenu={() => setShotMenuOpen(true)}
               onPendingChange={onPendingReview} stationId={station?.enabled ? station.id : ''} userId={userId ?? ''}
               isAdmin={user?.role === 'admin'}
-              statusStrip={<AutoSendStrip autoSend={autoSend} camera={camera.camera} compact />} />
+              statusStrip={<AutoSendStrip autoSend={autoSend} camera={camera.camera} compact />} local={localReview} />
           </Modal>
         )}
 
@@ -481,7 +492,14 @@ export const PhotographerPage: React.FC = () => {
           <Modal title="New shots not reviewed yet" subtitle={formatClientName(reviewCheck.registration)} icon={Images} size="md"
             onClose={() => setReviewCheck(undefined)}
             footer={<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <button type="button" onClick={() => { const { proceed } = reviewCheck; setReviewCheck(undefined); proceed(); }}
+              <button type="button" onClick={() => {
+                const { proceed, registration } = reviewCheck;
+                setReviewCheck(undefined);
+                // Shots still on this laptop: kept as they are (sent with the type they were taken with).
+                const left = localShots.filter((shot) => clientAt(shot.takenAt) === registration.id);
+                if (left.length) decide(left, { action: 'keep' });
+                proceed();
+              }}
                 className="btn-tactile min-h-[46px] border border-line px-4 text-xs font-black uppercase tracking-wider text-ink">
                 Mark Done anyway
               </button>
