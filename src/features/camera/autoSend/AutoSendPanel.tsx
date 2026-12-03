@@ -107,6 +107,12 @@ function Running({ camera, folderName, state, onSendHeld, autoSend }: {
         <Line tone="amber">No client is linked to {camera.name}. Shots taken now wait on this laptop until you Call or Select a client (shots of the last client still go to them).</Line>
       )}
       {state?.error && <Line tone="red">{state.error}</Line>}
+      {!!state?.unsupported.length && (
+        <Line tone="red">
+          {state.unsupported.length} file{state.unsupported.length === 1 ? '' : 's'} in {folderName} can't be sent ({state.unsupported.slice(0, 2).join(', ')}
+          {state.unsupported.length > 2 ? '…' : ''}): StudioFlow takes JPEG and RAW only. Set the camera to JPEG (not HEIF), and keep videos out of this folder.
+        </Line>
+      )}
       {!!state?.held && client && (
         <Line tone="amber">
           <span>

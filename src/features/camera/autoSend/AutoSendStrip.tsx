@@ -79,8 +79,16 @@ export const AutoSendStrip: React.FC<{ autoSend: AutoSend; camera: CameraStatus 
     const minutes = Math.max(1, Math.round(Math.abs(state.clockOff.offsetMs) / 60_000));
     lines.push({
       tone: 'amber',
-      text: `The camera's clock looks wrong: ${state.clockOff.name} is stamped about ${minutes} min ${state.clockOff.offsetMs > 0 ? 'ahead of' : 'behind'} this laptop. `
-        + "Shots still go to the right client (the time they arrived is used), but set the camera's date and time when you can.",
+      text: `${state.clockOff.name} is stamped about ${minutes} min ${state.clockOff.offsetMs > 0 ? 'ahead of' : 'behind'} this laptop: a copied file, or the camera's clock is wrong. `
+        + 'It goes to the client linked when it appeared. If the camera clock is wrong, set its date and time when you can.',
+    });
+  }
+  if (status === 'running' && state?.unsupported.length) {
+    const count = state.unsupported.length;
+    lines.push({
+      tone: 'red',
+      text: `${count === 20 ? '20+' : count} file${count === 1 ? '' : 's'} in the EOS folder can't be sent (${state.unsupported.slice(0, 2).join(', ')}${count > 2 ? '…' : ''}): `
+        + 'StudioFlow takes JPEG and RAW only. Set the camera to JPEG (not HEIF), and keep videos out of this folder.',
     });
   }
   if (status === 'running' && state && state.held > 0 && camera.client) {

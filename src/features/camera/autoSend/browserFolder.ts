@@ -4,7 +4,7 @@
  * setting described in AutoSendPanel. The chosen folder is remembered in this browser
  * (IndexedDB); after a restart the browser asks once more before the page may use it again.
  */
-import { isSendable, type FolderEntry, type SendFolder } from './engine';
+import { isSendable, isUnsupported, type FolderEntry, type SendFolder } from './engine';
 
 type Permission = 'granted' | 'denied' | 'prompt';
 interface DirectoryHandle extends FileSystemDirectoryHandle {
@@ -90,6 +90,11 @@ export function browserFolder(root: DirectoryHandle): SendFolder {
           if (handle.kind === 'directory') {
             if (handle.name.toUpperCase() === DELETED_DIR) continue;
             if (depth < maxDepth) await walk(handle as unknown as DirectoryHandle, `${prefix}${handle.name}/`, depth + 1);
+            continue;
+          }
+          // A picture StudioFlow can't use (HEIF, video…): listed by name only, so the page can say so.
+          if (isUnsupported(handle.name)) {
+            entries.push({ path: prefix + handle.name, name: handle.name, size: 0, lastModified: 0 });
             continue;
           }
           if (!isSendable(handle.name)) continue;

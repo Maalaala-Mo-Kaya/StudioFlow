@@ -129,7 +129,7 @@ const watchdogMs = 15_000;
 /** The flush the worker runs is limited by `timeoutMs`; the page waits this much longer at most. */
 const flushGraceMs = 10_000;
 
-function startWorker(onState: (state: EngineState, asleep: Asleep | null) => void, onCrash: () => void): SendWorker {
+function startWorker(onState: (state: EngineState, asleep: Asleep | null) => void, onCrash: () => void, onForget: (ids: string[]) => void): SendWorker {
   const worker = new Worker(new URL('./autoSend.worker.ts', import.meta.url), { type: 'module', name: 'studioflow-auto-send' });
   const flushes = new Map<number, { resolve: () => void; reject: (error: Error) => void }>();
   let nextId = 1;
@@ -138,6 +138,7 @@ function startWorker(onState: (state: EngineState, asleep: Asleep | null) => voi
     heard = Date.now();
     const message = event.data;
     if (message.type === 'state') onState(message.state, message.asleep);
+    else if (message.type === 'forget') onForget(message.ids);
     else {
       const waiting = flushes.get(message.id);
       flushes.delete(message.id);
@@ -199,6 +200,15 @@ export function useAutoSend(camera: CameraStatus | null) {
   const [savedChoices] = useState(readChoices);
   const choices = useRef(savedChoices);
   const [chosen, setChosen] = useState(() => new Set(savedChoices.keys()));
+  // Delete choices the worker used up: forgotten here too, so a shot moved back is asked about again.
+  const forget = useRef<(ids: string[]) => void>(() => {});
+  useEffect(() => {
+    forget.current = (ids) => {
+      for (const id of ids) choices.current.delete(id);
+      writeChoices(choices.current);
+      setChosen((current) => new Set([...current].filter((id) => !ids.includes(id))));
+    };
+  });
   const [linkLog, setLinkLog] = useState(readLinkLog);
   const configure = useCallback((patch: Partial<WorkerConfig>) => {
     config.current = { ...config.current, ...patch };
@@ -248,7 +258,7 @@ export function useAutoSend(camera: CameraStatus | null) {
     const started = startWorker((state, gap) => {
       setEngineState(state);
       if (gap) setAsleep((current) => current?.at === gap.at ? current : gap);
-    }, () => restart.current('crashed'));
+    }, () => restart.current('crashed'), (ids) => forget.current(ids));
     worker.current = started;
     config.current = { ...config.current, source: folder.name };
     started.post({ type: 'config', config: config.current });

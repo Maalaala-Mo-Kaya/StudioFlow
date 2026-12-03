@@ -78,10 +78,11 @@ export const PhotographerPage: React.FC = () => {
   }, [photographyRecords]);
   const { review: localShots, decide, readLocal, clientAt } = autoSend;
   const checking = autoSend.status === 'running' && autoSend.reviewOn;
+  const linkedClient = camera.camera?.enabled ? camera.camera.client?.id ?? '' : '';
   const localReview = useMemo<LocalReview | undefined>(() => (checking ? {
-    shots: localShots, decide, read: readLocal, clientAt, clientName,
+    shots: localShots, decide, read: readLocal, clientAt, clientName, linkedClient,
     typeAt: (time: number) => typeAt(shotTypeHistory(), time),
-  } : undefined), [checking, localShots, decide, readLocal, clientAt, clientName]);
+  } : undefined), [checking, localShots, decide, readLocal, clientAt, clientName, linkedClient]);
   /** Shots of a client still to check on this laptop. */
   const uncheckedOf = (id: string) => (checking ? autoSend.reviewCounts[id] ?? 0 : 0);
   const currentShotType = useCurrentShotType();

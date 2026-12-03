@@ -57,4 +57,6 @@ export interface Asleep { at: number; ms: number }
 export type FromWorker =
   | { type: 'state'; state: EngineState; asleep: Asleep | null }
   | { type: 'flushed'; id: number; state: EngineState | null }
-  | { type: 'flushFailed'; id: number; message: string };
+  | { type: 'flushFailed'; id: number; message: string }
+  /** Delete choices used up (the shots were moved aside): forget them, so a shot moved back is asked about again. */
+  | { type: 'forget'; ids: string[] };

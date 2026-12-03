@@ -39,6 +39,14 @@
  * - A RAW file follows its photo (same folder and name): sent when the photo is kept, moved aside
  *   when it is deleted, waiting while the photo waits. A RAW with no photo beside it (RAW only) goes
  *   as it is once it has been alone for `rawAloneMs`.
+ * - A deleted shot moved back from `_DELETED` (same file) is asked about again: a Delete is used once.
+ * - A shot taken of another client (or with none linked) may be sent to the client linked now
+ *   (`forClient` on the choice).
+ *
+ * Copied files: a JPEG whose end marker (FF D9) isn't written yet may still be being copied in (a copy
+ * keeps its full size and old time while it is written): it waits until it has its end, or hasn't
+ * changed for `INCOMPLETE_WAIT_MS` (some cameras write data after the marker). Files StudioFlow can't
+ * use (HEIF, TIFF, video) are listed in `state.unsupported` instead of being left behind silently.
  */
 import { tagOf, tagged, untagged } from '../shotTag';
 
@@ -63,9 +71,10 @@ export interface SendFolder {
 
 /** What the photographer chose for a shot on this laptop. */
 export type Decision =
-  | { action: 'keep' }
+  /** `forClient`: send it to this client (the camera's client now) whenever it was taken. */
+  | { action: 'keep'; forClient?: string }
   /** This type ('' = no type). */
-  | { action: 'type'; code: string }
+  | { action: 'type'; code: string; forClient?: string }
   | { action: 'delete' };
 
 /** A finished photo waiting for the photographer's choice (shown from the laptop folder). */
@@ -139,6 +148,8 @@ export interface EngineState {
   review: ReviewShot[];
   /** Shots the photographer deleted on this laptop (moved to `_DELETED`), since the page opened. */
   discarded: number;
+  /** Files in the folder StudioFlow can't use (HEIF, TIFF, video…): never sent (first 20 names). */
+  unsupported: string[];
 }
 
 export interface EngineOptions {
@@ -167,6 +178,8 @@ export interface EngineOptions {
     on: () => boolean;
     decision: (id: string) => Decision | undefined;
     twinDecision: (key: string, photoTime: number) => Decision | undefined;
+    /** A shot chosen for Delete was moved aside: its choice is used up (moved back, it is asked about again). */
+    discarded?: (id: string) => void;
   };
   /** A RAW file with no photo beside it is sent as it is after this long (RAW-only shooting). */
   rawAloneMs?: number;
@@ -205,6 +218,18 @@ const rawFile = /\.(3fr|arw|cr2|cr3|crw|dng|erf|iiq|kdc|mef|mos|nef|nrw|orf|pef|
 export const isPhoto = (name: string) => photoFile.test(name);
 export const isRaw = (name: string) => rawFile.test(name);
 export const isSendable = (name: string) => !/^[.~$]/.test(name) && (photoFile.test(name) || rawFile.test(name));
+/** Pictures and videos a camera may save that StudioFlow can't use: reported, never sent. */
+const unusableFile = /\.(hif|heic|heif|tiff?|bmp|mov|mp4|avi|mts|m2ts|crm)$/i;
+export const isUnsupported = (name: string) => !/^[.~$]/.test(name) && unusableFile.test(name);
+
+/** A JPEG without its end marker that stops changing is sent after this long (it may have data after the marker). */
+export const INCOMPLETE_WAIT_MS = 10_000;
+const isJpeg = (name: string) => /\.jpe?g$/i.test(name);
+async function endsJpeg(body: Blob) {
+  if (body.size < 2) return false;
+  const tail = new Uint8Array(await body.slice(body.size - 2).arrayBuffer());
+  return tail[0] === 0xff && tail[1] === 0xd9;
+}
 
 /** A short stable hash (two FNV-1a passes), as hex. */
 function hash(text: string) {
@@ -237,7 +262,7 @@ export const TWIN_WITHIN_MS = 10 * 60_000;
 
 const initial: EngineState = {
   phase: 'idle', waiting: 0, held: 0, stuck: 0, rejected: [], retrying: [], sent: 0, rawKept: 0, clockOff: null, lastSentName: '', lastSentAt: null, error: '',
-  review: [], discarded: 0,
+  review: [], discarded: 0, unsupported: [],
 };
 
 export function createEngine(options: EngineOptions) {
@@ -246,7 +271,8 @@ export function createEngine(options: EngineOptions) {
   const rawAloneMs = options.rawAloneMs ?? 20_000;
   const budgetMs = options.budgetMs ?? 15_000;
   const limits = options.limits ?? { list: 30_000, read: 60_000, remove: 15_000 };
-  const seen = new Map<string, { size: number; lastModified: number }>();
+  /** Each file's size and time at the last look, and since when they haven't changed. */
+  const seen = new Map<string, { size: number; lastModified: number; since: number }>();
   const delivered = new Map<string, string>();
   const rejected = new Map<string, { id: string; name: string; reason: string; at: number }>();
   const failing = new Map<string, { id: string; name: string; reason: string; tries: number; until: number }>();
@@ -256,6 +282,8 @@ export function createEngine(options: EngineOptions) {
   const appeared = new Map<string, { at: number; first: boolean }>();
   let looks = 0;
   let clockOff: EngineState['clockOff'] = null;
+  /** Shots sent on purpose to a client the camera is no longer linked to: sent by their time instead. */
+  const notFor = new Set<string>();
   /** When the server last refused a RAW file because RAW import is off (it wins over an older setting heard before). */
   let rawRefusedAt = -Infinity;
   const rawAllowed = () => {
@@ -272,8 +300,11 @@ export function createEngine(options: EngineOptions) {
   async function pass(flush: boolean): Promise<EngineState> {
     const started = now();
     let entries: FolderEntry[];
+    let unsupported: string[];
     try {
-      entries = (await within(options.folder.list(), limits.list, 'The folder')).filter((entry) => isSendable(entry.name));
+      const all = await within(options.folder.list(), limits.list, 'The folder');
+      entries = all.filter((entry) => isSendable(entry.name));
+      unsupported = all.filter((entry) => isUnsupported(entry.name)).map((entry) => entry.path).sort().slice(0, 20);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       // A folder the rules refuse says why on its own; anything else is a read problem.
@@ -314,9 +345,13 @@ export function createEngine(options: EngineOptions) {
     let { sent, lastSentName, lastSentAt, discarded } = state;
     const reviewing = !!options.review?.on();
     const review: ReviewShot[] = [];
-    // Photos by twin key, for the RAW files beside them.
-    const photoAt = new Map<string, number>();
-    if (reviewing) for (const entry of entries) if (isPhoto(entry.name)) photoAt.set(twinKey(entry.path), entry.lastModified);
+    // Photos by twin key, for the RAW files beside them (a RAW follows its photo's own choice).
+    const photoAt = new Map<string, { id: string; lastModified: number }>();
+    if (reviewing) {
+      for (const entry of entries) {
+        if (isPhoto(entry.name)) photoAt.set(twinKey(entry.path), { id: uploadId(options.deviceId, entry), lastModified: entry.lastModified });
+      }
+    }
     for (const entry of entries) {
       const id = uploadId(options.deviceId, entry);
       if (delivered.has(entry.path)) {
@@ -334,9 +369,10 @@ export function createEngine(options: EngineOptions) {
       }
       // Finished: unchanged since the last look (and old enough, unless sending everything now).
       const before = seen.get(entry.path);
-      seen.set(entry.path, { size: entry.size, lastModified: entry.lastModified });
-      const settled = entry.size > 0 && before?.size === entry.size && before.lastModified === entry.lastModified
-        && (flush || now() - entry.lastModified >= settleMs);
+      const unchanged = before?.size === entry.size && before.lastModified === entry.lastModified;
+      const since = unchanged && before ? before.since : now();
+      seen.set(entry.path, { size: entry.size, lastModified: entry.lastModified, since });
+      const settled = entry.size > 0 && unchanged && (flush || now() - entry.lastModified >= settleMs);
 
       // Check before sending: the photographer's choice (a RAW file follows its photo).
       let decision: Decision | undefined;
@@ -345,11 +381,17 @@ export function createEngine(options: EngineOptions) {
           decision = options.review.decision(id);
         } else if (isRaw(entry.name)) {
           const key = twinKey(entry.path);
-          decision = options.review.twinDecision(key, entry.lastModified);
           const photo = photoAt.get(key);
-          if (!decision && photo !== undefined && Math.abs(photo - entry.lastModified) <= TWIN_WITHIN_MS) continue; // its photo waits for review
-          // No photo beside it (yet): it may still be on its way; RAW only, it goes as it is.
-          if (!decision && now() - (appeared.get(entry.path)?.at ?? 0) < rawAloneMs) { waiting++; continue; }
+          if (photo && Math.abs(photo.lastModified - entry.lastModified) <= TWIN_WITHIN_MS) {
+            // Its photo is here: the photo's own choice (none yet: it waits for the review).
+            decision = options.review.decision(photo.id);
+            if (!decision) continue;
+          } else {
+            // Its photo was sent (or moved aside) already: the choice made for it.
+            decision = options.review.twinDecision(key, entry.lastModified);
+            // No photo beside it (yet): it may still be on its way; RAW only, it goes as it is.
+            if (!decision && now() - (appeared.get(entry.path)?.at ?? 0) < rawAloneMs) { waiting++; continue; }
+          }
         }
         if (decision?.action === 'delete') {
           if (!options.folder.discard) continue;
@@ -357,6 +399,8 @@ export function createEngine(options: EngineOptions) {
             await within(options.folder.discard(entry.path), limits.remove, 'Moving the deleted shot aside');
             discarded++;
             seen.delete(entry.path);
+            // Used up: the same file moved back from _DELETED is asked about again.
+            if (isPhoto(entry.name)) options.review.discarded?.(id);
           } catch {
             waiting++; // still open in EOS: moved on a later look
           }
@@ -375,9 +419,11 @@ export function createEngine(options: EngineOptions) {
       const refusal = rejected.get(entry.path);
       if (refusal?.id === id && now() - refusal.at < REJECT_RETRY_MS) continue;
       rejected.delete(entry.path);
+      // Sent on purpose to the client linked now (chosen at the review), whenever it was taken.
+      const chosenFor = decision && decision.action !== 'delete' && !notFor.has(id) ? decision.forClient ?? '' : '';
       // Taken while no client was linked: it waits (no client now) or is held (until sent on purpose).
       const noClient = unassigned.get(entry.path) === id;
-      if (noClient && !released) {
+      if (noClient && !released && !chosenFor) {
         if (linked === null) waiting++;
         else held++;
         continue;
@@ -399,15 +445,24 @@ export function createEngine(options: EngineOptions) {
         continue;
       }
       if (body.size !== entry.size) { waiting++; continue; }
+      // A JPEG still being copied in has its full size before its end is written.
+      if (isJpeg(entry.name) && now() - since < INCOMPLETE_WAIT_MS && !await endsJpeg(body)) { waiting++; continue; }
 
       let reply: Awaited<ReturnType<Upload>>;
       try {
         const taken = takenAt(entry);
+        const forClient = chosenFor || (noClient ? released : '');
         reply = await options.upload(sendName(entry, options.typeAt, taken, decision), body, id,
-          noClient ? { takenAt: taken, forClient: released } : { takenAt: taken });
+          forClient ? { takenAt: taken, forClient } : { takenAt: taken });
         if (reply?.status !== 'saved' && reply?.status !== 'already') throw new UploadError('StudioFlow did not confirm the upload.', 502);
       } catch (error) {
         const failure = error instanceof UploadError ? error : new UploadError(error instanceof Error ? error.message : String(error), 0);
+        if (failure.code === 'client-changed') {
+          // The camera moved to another client before it was sent: it goes by the time it was taken.
+          notFor.add(id);
+          waiting++;
+          continue;
+        }
         if (failure.code === 'raw-off') {
           // The setting was turned off since it was last heard: keep this and the other RAW files here.
           rawRefusedAt = now();
@@ -471,7 +526,7 @@ export function createEngine(options: EngineOptions) {
       error = lastFailure.message;
     }
     state = {
-      phase, waiting, held, stuck, sent, rawKept, clockOff, lastSentName, lastSentAt, error, review, discarded,
+      phase, waiting, held, stuck, sent, rawKept, clockOff, lastSentName, lastSentAt, error, review, discarded, unsupported,
       rejected: [...rejected.values()].map(({ name, reason }) => ({ name, reason })),
       retrying: [...failing.values()].map(({ name, reason, tries }) => ({ name, reason, tries })),
     };

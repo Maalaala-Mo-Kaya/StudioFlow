@@ -54,7 +54,7 @@ async function uploadShot(name: string, body: Blob, uploadId: string, shot: Shot
   }
   const reply = await response.json().catch(() => ({})) as { status?: string; name?: string; message?: string; registration?: string };
   if (!response.ok) {
-    const code = reply.status === 'unassigned' || reply.status === 'raw-off' ? reply.status : '';
+    const code = reply.status === 'unassigned' || reply.status === 'raw-off' || reply.status === 'client-changed' ? reply.status : '';
     throw new UploadError(reply.message || `StudioFlow answered ${response.status}.`, response.status, code);
   }
   // The gallery's small copy, made here from the bytes just sent, so the Photo Floor never has to
@@ -118,6 +118,11 @@ function start(message: Extract<ToWorker, { type: 'start' }>) {
       twinDecision: (key, rawTime) => {
         const twin = twins.get(key);
         return twin && Math.abs(twin.at - rawTime) <= TWIN_WITHIN_MS ? twin.decision : undefined;
+      },
+      // The RAW beside it still finds the choice through `twins`; the photo itself is asked about again.
+      discarded: (id) => {
+        decisions.delete(id);
+        post({ type: 'forget', ids: [id] });
       },
     },
   });
