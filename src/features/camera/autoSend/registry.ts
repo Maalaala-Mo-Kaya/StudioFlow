@@ -1,6 +1,6 @@
 /**
  * Ties Auto-send to the camera actions on the Photo Floor:
- * - Before a camera changes client (link, unlink, Mark Done, a session start or finish), the last
+ * - Before a camera changes client (link, unlink, the next client), the last
  *   shots on this laptop are sent first, so they reach the client they were taken of.
  * - A link made from this device notes its time, so shots taken right after Call Client (before
  *   the page has seen the new link) still count as the new client's.

@@ -63,7 +63,7 @@ export const ReshootModal: React.FC<{
             : task
             ? <>Only the <strong>{task.name}</strong> session ({task.photographerName || 'unassigned'}) goes back on set; other sessions stay as they are.
               The client leaves the Chooser's list until every session is marked done again.</>
-            : <>The client goes back on set and leaves the Chooser's list until you click <strong>Mark Done</strong> again.</>}
+            : <>The client goes back on set and is shot again; the Chooser marks them done after they choose.</>}
           {' '}Their shots so far stay in their folder; new shots are added to them.
         </p>
         <label className="block">

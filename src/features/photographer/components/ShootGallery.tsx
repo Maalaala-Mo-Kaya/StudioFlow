@@ -172,7 +172,7 @@ export const ShootGallery: React.FC<{
     return [...photos].reverse().filter((shot) => mine(shot) && !reviewed.has(shotKey(shot)));
   }, [photos, reviewed, stationId, userId, checkedOnLaptop]);
   // The shots on this laptop to review: every one (a shot of the previous client, taken before the
-  // switch, is reviewed here too and still goes to them); this client's are counted for Mark Done.
+  // switch, is reviewed here too and still goes to them); this client's must be checked before the next client.
   const localShots = local?.shots;
   const localPending = localShots ?? [];
   const clientAt = local?.clientAt;
@@ -386,7 +386,7 @@ export const ShootGallery: React.FC<{
       </p>
       {kept.length === 0 && deleted.length > 0 && (
         <p role="alert" className="m-0 border border-amber-500 px-2 py-1 text-[11px] font-bold text-amber-700">
-          All shots were deleted. Restore at least one, or take more, before Mark Done.
+          All shots were deleted. Restore at least one, or take more.
         </p>
       )}
       <ListFreshness updatedAt={live.updatedAt} error={live.error} onRetry={refresh} />

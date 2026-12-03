@@ -19,7 +19,7 @@ const uploadTimeoutMs = 180_000;
 /** Ticks are every second; a gap this long means the tab was frozen or asleep. */
 const asleepAfterMs = 10_000;
 
-let config: WorkerConfig = { stationId: '', enabled: false, apiBase: '', token: '', linkedSince: null, clientId: '', types: [], source: '', review: false };
+let config: WorkerConfig = { stationId: '', enabled: false, apiBase: '', token: '', linkedSince: null, clientId: '', types: [], source: '', review: false, reviewCounts: {} };
 /** The photographer's choices made on the page: by photo upload id, and by twin key for the RAW files. */
 const decisions = new Map<string, Decision>();
 const twins = new Map<string, { at: number; decision: Decision }>();
@@ -89,6 +89,7 @@ async function heartbeat() {
         lastSentSecondsAgo: current.lastSentAt === null ? null : Math.round((Date.now() - current.lastSentAt) / 1000),
         error: current.error || (current.retrying[0] ? `Trying ${current.retrying[0].name} again: ${current.retrying[0].reason}` : ''),
         via: 'browser',
+        review: config.review ? config.reviewCounts : {},
       }),
     });
     // The camera's settings come back: RAW files are sent only while "Also import RAW files" is on.

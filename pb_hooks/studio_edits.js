@@ -270,6 +270,8 @@ function list(app, auth) {
         id: record.id, name: [record.getString("family_name"), [record.getString("given_name"), record.getString("middle_name")].filter(Boolean).join(" ")].filter(Boolean).join(", "),
         jobOrderNo: record.getString("job_order_no"), school: summary.school || "", course: summary.course || "", packageName: summary.packageName || "",
         selectedCount: selection.length, state, block: sendBlock(record),
+        // Still on the Photo Floor: after a send the Chooser asks whether the client is done.
+        onFloor: require(__hooks + "/studio_photo_selection.js").onFloor(record),
         sent: done ? { at: sent.at, byName: sent.by_name || "", count: sent.count || 0, path: displayFolder(sent.folder || ""), moved: !!sent.moved } : null,
         chosenAt: record.getString("updated"),
       });

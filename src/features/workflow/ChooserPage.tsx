@@ -38,6 +38,8 @@ interface ChooserStudent extends StationStudent {
   selectionState: keyof typeof selectionStates;
   selectedCount: number;
   unselectedCount: number;
+  /** Still on the Photo Floor: new photos keep arriving (the Chooser marks the client done after Send to edits). */
+  onFloor?: boolean;
 }
 interface Photo {
   id: string;
@@ -49,6 +51,8 @@ interface Photo {
   /** Shot type code from the file name ('' = none). */
   type?: string;
 }
+/** A photo already in FOR EDITS (sent before): picked; un-picking it brings it back to the client's folder. */
+const isSent = (photo: Photo) => photo.group === 'sent';
 interface Gallery {
   student: StationStudent;
   photos: Photo[];
@@ -60,6 +64,8 @@ interface Gallery {
   /** The shot type list, and the codes of the types the client's package includes. */
   types?: ShotType[];
   packageTypes?: string[];
+  /** Still on the Photo Floor: new shots appear while the client chooses. */
+  onFloor?: boolean;
 }
 
 interface PhotoGroup { code: string; name: string; inPackage: boolean; photos: Photo[] }
@@ -174,11 +180,14 @@ export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
       {student.school || '—'}{student.course && <span className="block text-neutral-600">{student.course}</span>}
     </> },
     { id: 'package', minWidth: 148, header: 'Package', accessor: (student) => student.packageName },
-    { id: 'status', width: 166, header: 'Photo selection status', cell: (student) => (
+    { id: 'status', width: 166, header: 'Photo selection status', cell: (student) => (<>
       <span className={`inline-block border px-1.5 py-0.5 font-bold ${student.selectionState === 'completed' ? 'border-emerald-600/40 text-emerald-700' : 'border-line text-ink'}`}>
         {selectionStates[student.selectionState]}
       </span>
-    ) },
+      {student.onFloor && (
+        <span className="mt-1 block w-fit border border-amber-500 px-1.5 py-0.5 text-[10px] font-black uppercase text-amber-700">Still being shot</span>
+      )}
+    </>) },
     { id: 'actions', width: 324, header: 'Actions', cell: chooserActions },
   ];
 
@@ -260,7 +269,7 @@ export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
                 {dayMode === 'pick' && <DataFeedback {...calendar} loadingMessage="Loading available dates…" />}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-[11px] text-neutral-600">
-                    Showing photographed clients only{search.trim() ? ' that match the search' : ''}.
+                    Showing clients with photos (also those still being shot){search.trim() ? ' that match the search' : ''}.
                     {day && ` Created ${dayMode === 'today' ? 'today' : dayMode === 'yesterday' ? 'yesterday' : 'on ' + day}.`}
                   </p>
                   <button type="button" className={stationButton} disabled={!filtered} onClick={clearFilters}>Clear filters</button>
@@ -287,7 +296,7 @@ export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
                 <div className="space-y-3 text-sm">
                 <StationStudentDetails student={student} />
                 <dl className="grid gap-2 sm:grid-cols-2">
-                  <div><dt className="font-bold">Photography</dt><dd>{student.photographyComplete ? 'Completed' : 'Pending'}</dd></div>
+                  <div><dt className="font-bold">Photography</dt><dd>{student.photographyComplete ? 'Completed' : student.onFloor ? 'Still being shot (photos keep arriving)' : 'Pending'}</dd></div>
                   <div><dt className="font-bold">Photo selection</dt><dd>{selectionStates[student.selectionState]}</dd></div>
                   <div><dt className="font-bold">Client repository</dt><dd>{availability[student.availability]}</dd></div>
                   {(student.availability === 'available' || student.availability === 'empty') && (
@@ -321,13 +330,20 @@ function PhotoGallery({ initial, close }: { initial: Gallery; close: () => void 
   const [conflict, setConflict] = useState(false);
   const request = useRef<string | undefined>(undefined);
   const path = `/chooser/${gallery.student.id}`;
-  const live = useWorkflowData<Gallery>(path);
-  const stale = conflict || (!!live.data && live.data.version !== gallery.version);
+  const live = useWorkflowData<Gallery>(path, 5_000, false, undefined, undefined, true);
+  // Only new shots arrived (the client is still being shot): show them at once, keeping the picks and
+  // notes being made. Anything else that changed (another chooser saved) asks for a reload.
+  const latest = live.data;
+  const onlyAdded = !!latest && latest.version !== gallery.version
+    && gallery.photos.every((photo) => latest.photos.some((next) => next.id === photo.id && next.group === photo.group))
+    && latest.photos.every((photo) => photo.group === '' || gallery.photos.some((seen) => seen.id === photo.id));
+  const shown = onlyAdded && latest ? { ...latest, student: gallery.student } : gallery;
+  const stale = conflict || (!!latest && latest.version !== gallery.version && !onlyAdded);
   const limit = live.data?.limit ?? gallery.limit;
   const packageLimit = live.data?.packageLimit ?? gallery.packageLimit ?? 0;
   const override = live.data?.limitOverride ?? gallery.limitOverride ?? false;
   const overLimit = !!limit && selected.size > limit;
-  const groups = groupPhotos(live.data && live.data.version === gallery.version ? { ...gallery, types: live.data.types, packageTypes: live.data.packageTypes } : gallery);
+  const groups = groupPhotos(latest && latest.version === shown.version ? { ...shown, types: latest.types, packageTypes: latest.packageTypes } : shown);
   const typed = groups.some((group) => group.code);
   const missing = missingTypes(groups, selected, limit);
   const savedNotes = notesOf(gallery);
@@ -353,7 +369,8 @@ function PhotoGallery({ initial, close }: { initial: Gallery; close: () => void 
       const next = await pb.send<Gallery>(endpoint, {
         method: 'POST',
         body: confirm ? {
-          selected: [...selected], version: gallery.version, requestId: request.current,
+          // seen: the photos on screen, so a shot arriving meanwhile doesn't fail the confirm.
+          selected: [...selected], version: shown.version, seen: shown.photos.map((photo) => photo.id), requestId: request.current,
           notes: Object.fromEntries([...selected].filter((id) => notes[id]?.trim()).map((id) => [id, notes[id].trim()])),
         } : undefined,
       });
@@ -374,8 +391,8 @@ function PhotoGallery({ initial, close }: { initial: Gallery; close: () => void 
       const next = new Set(current);
       if (next.has(id)) { next.delete(id); return next; }
       // One photo per type: picking another of the same type swaps the pick.
-      const code = gallery.photos.find((photo) => photo.id === id)?.type;
-      const sameType = limit && code ? gallery.photos.find((photo) => photo.type === code && next.has(photo.id)) : undefined;
+      const code = shown.photos.find((photo) => photo.id === id)?.type;
+      const sameType = limit && code ? shown.photos.find((photo) => photo.type === code && next.has(photo.id)) : undefined;
       if (sameType) next.delete(sameType.id);
       if (!limit || next.size < limit) next.add(id);
       return next;
@@ -408,6 +425,16 @@ function PhotoGallery({ initial, close }: { initial: Gallery; close: () => void 
             </p>
           )}
           <p className="m-0 mt-1 text-[11px] text-neutral-600">Add a note under a selected photo to tell the editor what the client wants (e.g. remove pimple, brighten).</p>
+          {shown.onFloor && (
+            <p className="m-0 mt-1 inline-block border border-amber-500 px-1.5 py-0.5 text-[11px] font-bold text-amber-700">
+              Still being shot: new photos show here as they arrive.
+            </p>
+          )}
+          {shown.photos.some(isSent) && (
+            <p className="m-0 mt-1 text-[11px] text-neutral-600">
+              Photos marked <strong>In edits</strong> were sent to the editor before. Un-pick one to take it back; new picks go to the editor with the next Send to edits.
+            </p>
+          )}
         </div>
         <div className="flex gap-2 flex-wrap">
           <button type="button" className={stationButton} disabled={busy} onClick={() => void update(false)}>Reload gallery</button>
@@ -498,6 +525,12 @@ function PhotoTile({ photo, path, checked, disabled, onToggle, onPreview, note, 
             {failed && <ImageOff size={20} />}{failed ? 'Image unavailable' : 'Loading photo…'}
           </span>}
         {checked && <span className="absolute top-1 left-1 bg-gold text-black border border-line p-1"><Check size={16} /></span>}
+        {isSent(photo) && (
+          <span className={`absolute top-1 right-1 border px-1 py-0.5 text-[9px] font-black uppercase ${checked ? 'border-emerald-700 bg-emerald-50 text-emerald-800' : 'border-red-600 bg-red-50 text-red-700'}`}>
+            {checked ? 'In edits' : 'Taken back from edits'}
+          </span>
+        )}
+        {photo.group === '' && <span className="absolute bottom-1 right-1 bg-gold px-1 py-0.5 text-[9px] font-black uppercase text-on-gold">New</span>}
       </button>
       <div className="flex items-center justify-between gap-1 p-1.5">
         <span className="truncate text-xs font-mono" title={photo.name}>{untagged(photo.name)}</span>

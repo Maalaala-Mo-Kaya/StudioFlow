@@ -67,8 +67,10 @@ interface PhotographerQueueCardProps {
   cameraName?: string;
   /** Queue view: name, job order, Copy Path and actions only; Full View opens the details. */
   compact?: boolean;
-  /** This device's camera already shot the client: the card is dimmed. */
+  /** This device's camera already shot the client (Shot here tab): Select shoots them again. */
   shotHere?: boolean;
+  /** Another camera is on this client now ("Ana · Camera 1"): they can't be selected here. */
+  lockedBy?: string;
 }
 
 /** Cameras that already shot this client (solo, group...), in the order they did. */
@@ -99,26 +101,33 @@ export const PhotographerQueueCard: React.FC<PhotographerQueueCardProps> = ({
   cameraName = '',
   compact = false,
   shotHere = false,
+  lockedBy = '',
 }) => {
   const [fullView, setFullView] = useState(false);
 
   const actions = sessionActions ?? (onSelect && (
     <div className="border-t border-neutral-500/20 pt-3">
+      {lockedBy && (
+        <p role="status" className="m-0 mb-2 flex items-center gap-1.5 border border-amber-500 bg-amber-50 px-2 py-1.5 text-[11px] font-bold text-amber-900">
+          <Camera className="size-3.5 shrink-0" aria-hidden="true" /> Being shot · {lockedBy}
+        </p>
+      )}
       <button
         type="button"
-        disabled={busy}
+        disabled={busy || !!lockedBy}
+        title={lockedBy ? 'Another camera is on this client. Wait until they are done.' : undefined}
         onClick={() => { setFullView(false); onSelect(reg); }}
         className="btn-tactile flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-1.5 border border-line bg-obsidian px-1 py-2.5 text-xs font-black uppercase tracking-wider text-white hover:border-gold disabled:cursor-default disabled:opacity-50"
       >
         <MousePointer2 className="size-4 shrink-0 text-gold" aria-hidden="true" />
-        <span>Select</span>
+        <span>{shotHere ? 'Select · shoot again' : 'Select'}</span>
       </button>
     </div>
   ));
 
   if (compact) {
     return (
-      <article className={`card-interactive min-w-0 border-2 p-3.5 flex flex-col gap-3 bg-panel text-ink border-line ${nextUp ? 'shadow-lux-gold' : 'shadow-lux'} ${shotHere ? 'opacity-60 hover:opacity-100 focus-within:opacity-100' : ''}`}>
+      <article className={`card-interactive min-w-0 border-2 p-3.5 flex flex-col gap-3 bg-panel text-ink border-line ${nextUp ? 'shadow-lux-gold' : 'shadow-lux'} ${lockedBy ? 'opacity-70' : ''}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
               <span className="font-mono text-sm font-black px-2 py-0.5 bg-obsidian text-gold">{formatQueueNumber(reg.queue_number)}</span>
@@ -151,7 +160,7 @@ export const PhotographerQueueCard: React.FC<PhotographerQueueCardProps> = ({
           <Modal title={formatClientName(reg)} icon={Camera} size="md" onClose={() => setFullView(false)}
             subtitle={<>{formatJobOrderNo(reg.job_order_no)} · {formatQueueNumber(reg.queue_number)}</>}>
             <PhotographerQueueCard registration={reg} nextUp={nextUp} busy={busy} onSelect={onSelect && ((item) => { setFullView(false); onSelect(item); })}
-              sessionActions={sessionActions} cameraName={cameraName} />
+              sessionActions={sessionActions} cameraName={cameraName} shotHere={shotHere} lockedBy={lockedBy} />
           </Modal>
         )}
       </article>

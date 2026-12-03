@@ -155,7 +155,7 @@ export const CameraSettings: React.FC = () => {
             <li>Point the camera software (EOS Utility, Lightroom, Capture One, Nikon tether, Wi-Fi/FTP transfer…) at the folder above.</li>
             <li>On the Photo Floor, the photographer picks this camera under <strong>Camera Auto-Import</strong>.</li>
             <li>Pressing <strong>Select</strong> links the camera to that client. Every finished shot moves into the client's folder within a few seconds.</li>
-            <li>After your camera software finishes sending the last shot, press <strong>Mark Done</strong>. Assigned sessions keep the camera linked while StudioFlow checks for remaining files and syncs them.</li>
+            <li>When you are done with a client, select the next one: the camera moves to them and the last shots still go to the client they were taken of. The Photo Chooser marks a client done after they choose.</li>
           </ol>
           <p className="text-neutral-500 pt-1">
             If the camera is tethered to a laptop (EOS Utility can't save to the server), press <strong>Photo Sender</strong> on

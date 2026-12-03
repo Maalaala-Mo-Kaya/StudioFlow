@@ -152,7 +152,7 @@ function startWorker(onState: (state: EngineState, asleep: Asleep | null) => voi
   return {
     lastHeard: () => heard,
     post: (message) => worker.postMessage(message),
-    // Never waits forever (a dead worker would hold Call Client / Mark Done).
+    // Never waits forever (a dead worker would hold selecting a client).
     flush: (timeoutMs = 15_000) => new Promise<void>((resolve, reject) => {
       const id = nextId++;
       const timer = window.setTimeout(() => {
@@ -192,7 +192,7 @@ export function useAutoSend(camera: CameraStatus | null) {
   // What the worker needs from the page; every change is passed on to it.
   const config = useRef<WorkerConfig>({
     stationId: '', enabled: false, apiBase: pb.buildURL(workflowApi), token: pb.authStore.token,
-    linkedSince: null, clientId: '', types: shotTypeHistory(), source: '', review: readReviewPref(),
+    linkedSince: null, clientId: '', types: shotTypeHistory(), source: '', review: readReviewPref(), reviewCounts: {},
   });
   const [reviewOn, setReviewOnState] = useState(readReviewPref);
   // The photographer's choices on this laptop, sent to the worker (all of them again when it starts).
@@ -384,6 +384,18 @@ export function useAutoSend(camera: CameraStatus | null) {
     () => (status === 'running' && reviewOn ? (allReview ?? []).filter((shot) => !chosen.has(shot.id)) : []),
     [allReview, status, reviewOn, chosen],
   );
+
+  // How many shots each client still has here to check, for the heartbeat (the Chooser can't close a
+  // client's photography while some wait).
+  const countsKey = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const shot of review) {
+      const client = clientAt(linkLog, shot.takenAt);
+      if (client) counts[client] = (counts[client] ?? 0) + 1;
+    }
+    return JSON.stringify(counts);
+  }, [review, linkLog]);
+  useEffect(() => { configure({ reviewCounts: JSON.parse(countsKey) as Record<string, number> }); }, [countsKey, configure]);
 
   /** A shot on this laptop, to show it (straight from the folder: no network). */
   const readLocal = useCallback(async (path: string) => {

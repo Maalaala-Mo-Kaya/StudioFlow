@@ -29,6 +29,8 @@ export interface WorkerConfig {
   source: string;
   /** Check before sending: photos wait on this laptop until the photographer chose what each is. */
   review: boolean;
+  /** Shots waiting to be checked here, per client (the heartbeat tells the server: the Chooser waits for them). */
+  reviewCounts: Record<string, number>;
 }
 
 /** A choice made on the page, for one photo (and through `key`, its RAW twin). */
