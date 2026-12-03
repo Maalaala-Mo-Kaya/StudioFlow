@@ -195,6 +195,27 @@ routerAdd("GET", "/api/studioflow/chooser/{id}/image/{photo}", (e) => {
   workflow.staff(e.app, e.auth, ["admin", "chooser"]);
   const record = e.app.findRecordById("registrations", e.request.pathValue("id"));
   if (workflow.json(record, "photo_pending")) throw new ApiError(409, "The gallery is being updated.");
+  // ?preview=1: the photo's small copy (made on the Photo Floor, ~1600 px) when there is one, so the
+  // Chooser's tiles and side-by-side views don't download each full-size original.
+  if (e.request.url.query().get("preview") === "1") {
+    const name = e.request.url.query().get("name");
+    if (storage.usableName(name)) {
+      const sent = selection.gallery(e.app, record, (root) => {
+        const small = require(__hooks + "/studio_shoot_review.js").previewPath(name);
+        const info = storage.statEntry(root, small);
+        if (!info?.mode().isRegular() || !info.size()) return false;
+        const file = root.open(small);
+        try {
+          e.response.header().set("Cache-Control", "private, no-store");
+          e.response.header().set("X-Content-Type-Options", "nosniff");
+          e.response.header().set("X-Preview", "yes");
+          e.stream(200, "image/jpeg", file);
+          return true;
+        } finally { file.close(); }
+      });
+      if (sent) return;
+    }
+  }
   // A photo already sent to edits: from the client's FOR EDITS folder.
   if (e.request.url.query().get("group") === "sent") {
     if (!selection.canChoose(record)) throw new NotFoundError("Photo not found.");

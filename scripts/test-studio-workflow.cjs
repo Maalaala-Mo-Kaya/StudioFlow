@@ -31,6 +31,27 @@ test('photo repository names retain the official number and normalize client nam
   assert.throws(() => clientFolderName('', 'Dela Cruz', 'Juan', ''), /official job order/);
 });
 
+test('photo shapes for the Chooser: JPEG size and the camera rotation flag, PNG size', () => {
+  // A PocketBase hook module (CommonJS in a .js file, which Node reads as an ES module here).
+  const shapeModule = { exports: {} };
+  new Function('module', require('node:fs').readFileSync(join(__dirname, '../pb_hooks/studio_photo_shape.js'), 'utf8'))(shapeModule);
+  const { jpegShape, pngShape } = shapeModule.exports;
+  const fileOf = (bytes) => ({ readAt: (into, offset) => { const part = bytes.subarray(offset, offset + into.length); into.set(part); return part.length; } });
+  // EXIF APP1 (little endian) with only the orientation tag, then a baseline frame of 600 × 400.
+  const exif = (orientation) => {
+    const tiff = Buffer.from([0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00,
+      0x12, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, orientation, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+    const body = Buffer.concat([Buffer.from('Exif\0\0', 'binary'), tiff]);
+    return Buffer.concat([Buffer.from([0xff, 0xe1, (body.length + 2) >> 8, (body.length + 2) & 0xff]), body]);
+  };
+  const sof = Buffer.from([0xff, 0xc0, 0x00, 0x11, 0x08, 0x01, 0x90, 0x02, 0x58, 0x03, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
+  const jpegOf = (orientation) => new Uint8Array(Buffer.concat([Buffer.from([0xff, 0xd8]), exif(orientation), sof, Buffer.from([0xff, 0xd9])]));
+  assert.deepEqual(jpegShape(fileOf(jpegOf(1))), { w: 600, h: 400 }, 'Landscape as saved.');
+  assert.deepEqual(jpegShape(fileOf(jpegOf(6))), { w: 400, h: 600 }, 'Turned by the camera: shown as portrait.');
+  assert.equal(jpegShape(fileOf(new Uint8Array([1, 2, 3, 4]))), null, 'Not a JPEG.');
+  assert.deepEqual(pngShape(fileOf(new Uint8Array(png))), { w: 1, h: 1 });
+});
+
 async function port() {
   const socket = createServer();
   await new Promise((done, reject) => socket.once('error', reject).listen(0, '127.0.0.1', done));
@@ -629,6 +650,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   const route = `${api}/chooser/${galleryStudent.id}`;
   const open = (actor = chooser) => send(route + '/open', { token: actor.token, method: 'POST' }).then((r) => r.payload);
   const first = await open();
+  assert.ok(first.photos.every((photo) => photo.w === 1 && photo.h === 1), 'Each photo comes with its shape.');
   const concurrent = await open(otherChooser);
   assert.equal((await list(galleryStudent.student_id))[0].selectionState, 'in_progress');
   assert.equal(first.photos.length, 3);
