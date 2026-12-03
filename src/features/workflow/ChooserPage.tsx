@@ -50,6 +50,9 @@ interface Photo {
   note?: string;
   /** Shot type code from the file name ('' = none). */
   type?: string;
+  /** Its shape as shown (portrait shots are laid out side by side in View all). */
+  w?: number;
+  h?: number;
 }
 /** A photo already in FOR EDITS (sent before): picked; un-picking it brings it back to the client's folder. */
 const isSent = (photo: Photo) => photo.group === 'sent';
@@ -119,6 +122,21 @@ interface ChooserList {
 
 export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
   const { toast } = useToast();
+  // A client still on the floor who has all their photos: the Chooser closes the photography here too
+  // (not only after Send to edits). Refused while a camera or a laptop still has shots of them.
+  const [closing, setClosing] = useState(false);
+  async function closePhotography(student: ChooserStudent) {
+    setClosing(true);
+    try {
+      await pb.send(`${workflowApi}/photography-done/${student.id}`, { method: 'POST', body: { done: true }, requestKey: null });
+      toast.success(`${student.name} is done with photos and leaves the Photo Floor.`);
+      refresh();
+    } catch (error) {
+      toast.error(workflowError(error));
+    } finally {
+      setClosing(false);
+    }
+  }
   const [search, setSearch] = useState('');
   const [pages, setPages] = useState<Partial<Record<Done, number>>>({});
   const [filter, setFilter] = useState('');
@@ -304,6 +322,12 @@ export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
                   )}
                 </dl>
                 {chooserActions(student)}
+                {student.onFloor && (
+                  <button type="button" className={stationButton} disabled={closing} onClick={() => void closePhotography(student)}
+                    title="The client has all their photos: close the photography (they leave the Photo Floor)">
+                    {closing ? 'Saving…' : 'Done with photos'}
+                  </button>
+                )}
               </div>
               </Modal>
             );
@@ -353,10 +377,26 @@ function PhotoGallery({ initial, close }: { initial: Gallery; close: () => void 
   const noteCount = [...selected].filter((id) => notes[id]?.trim()).length;
   const notesChanged = [...selected].some((id) => (notes[id]?.trim() || '') !== (savedNotes[id] || ''));
 
-  function setCurrent(next: Gallery) {
+  /**
+   * `keepPicks`: a reload (the gallery changed under the client: a shot deleted or retyped on the
+   * Photo Floor) keeps the picks and notes not saved yet, for the photos still there (matched by
+   * name, so a retyped shot keeps its pick).
+   */
+  function setCurrent(next: Gallery, keepPicks = false) {
     setGallery(next);
-    setSelected(new Set(next.photos.filter((item) => item.selected).map((item) => item.id)));
-    setNotes(notesOf(next));
+    const base = (name: string) => untagged(name).toLowerCase();
+    if (keepPicks) {
+      const byName = new Map(next.photos.map((photo) => [base(photo.name), photo.id]));
+      const was = new Map(gallery.photos.map((photo) => [photo.id, base(photo.name)]));
+      const carried = [...selected].map((id) => byName.get(was.get(id) ?? '')).filter((id): id is string => !!id);
+      setSelected(new Set(carried));
+      setNotes(Object.fromEntries(Object.entries(notes)
+        .map(([id, text]) => [byName.get(was.get(id) ?? ''), text] as const)
+        .filter((entry): entry is readonly [string, string] => !!entry[0])));
+    } else {
+      setSelected(new Set(next.photos.filter((item) => item.selected).map((item) => item.id)));
+      setNotes(notesOf(next));
+    }
     setConflict(false);
     request.current = undefined;
     live.refresh();
@@ -377,7 +417,7 @@ function PhotoGallery({ initial, close }: { initial: Gallery; close: () => void 
           notes: Object.fromEntries([...selected].filter((id) => notes[id]?.trim()).map((id) => [id, notes[id].trim()])),
         } : undefined,
       });
-      setCurrent(next);
+      setCurrent(next, !confirm);
       if (confirm) setStatus('Photo selection saved.');
     } catch (failure) {
       setError(workflowError(failure));
@@ -513,7 +553,8 @@ function PhotoTile({ photo, path, checked, disabled, onToggle, onPreview, note, 
 }) {
   const tile = useRef<HTMLElement>(null);
   const image = useAuthedImage(
-    `${workflowApi}${path}/image/${photo.id}?${new URLSearchParams({ group: photo.group, name: photo.name })}`, tile,
+    // The small copy when there is one: a page of tiles doesn't download every full-size original.
+    `${workflowApi}${path}/image/${photo.id}?${new URLSearchParams({ group: photo.group, name: photo.name, preview: '1' })}`, tile,
   );
   const url = image.src;
   const [broken, setFailed] = useState(false);

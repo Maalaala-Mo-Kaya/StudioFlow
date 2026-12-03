@@ -5,34 +5,39 @@ import { useAuthedImage } from '../../hooks/useAuthedImage';
 import { workflowApi } from '../../hooks/useWorkflowData';
 import { untagged } from '../camera/shotTypes';
 
-export interface ViewerPhoto { id: string; name: string; group: string }
+/** `w` × `h`: the photo's shape as shown (from the server), when known. */
+export interface ViewerPhoto { id: string; name: string; group: string; w?: number; h?: number }
 
-const photoUrl = (path: string, photo: ViewerPhoto) =>
-  `${workflowApi}${path}/image/${photo.id}?${new URLSearchParams({ group: photo.group, name: photo.name })}`;
+// `preview`: the photo's small copy when there is one (side by side views); the full-size photo otherwise.
+const photoUrl = (path: string, photo: ViewerPhoto, preview = false) =>
+  `${workflowApi}${path}/image/${photo.id}?${new URLSearchParams({ group: photo.group, name: photo.name, ...(preview ? { preview: '1' } : {}) })}`;
 
 /** At most this many photos are compared side by side. */
 const COMPARE_MAX = 4;
-const perRowKey = 'studioflow-chooser-per-row';
-const PER_ROW_CHOICES = [2, 3, 4, 5];
+/** View all: portrait shots side by side, this many per screen; landscape shots as big as they fit, this many. */
+const PORTRAITS_PER_PAGE = 7;
+const LANDSCAPES_PER_PAGE = 4;
 
-function readPerRow() {
-  try {
-    const value = Number(localStorage.getItem(perRowKey));
-    return PER_ROW_CHOICES.includes(value) ? value : 2;
-  } catch { return 2; }
+/** Pages of View all: the portrait shots (in one row each) first, then the landscape ones. */
+function pagesOf(photos: ViewerPhoto[], aspectOf: (photo: ViewerPhoto) => number) {
+  const chunk = (list: ViewerPhoto[], size: number, portrait: boolean) =>
+    Array.from({ length: Math.ceil(list.length / size) }, (_, i) => ({ portrait, photos: list.slice(i * size, i * size + size) }));
+  const portraits = photos.filter((photo) => aspectOf(photo) < 0.95);
+  const landscapes = photos.filter((photo) => aspectOf(photo) >= 0.95);
+  return [...chunk(portraits, PORTRAITS_PER_PAGE, true), ...chunk(landscapes, LANDSCAPES_PER_PAGE, false)];
 }
 
 /**
  * One photo. `fill`: it fits inside a box of fixed size (side by side on one screen). Otherwise it
  * takes the full width of its column at its own shape (wide for landscape, tall for portrait).
  */
-function ViewerImage({ path, photo, fill, onShape }: {
-  path: string; photo: ViewerPhoto; fill: boolean;
+function ViewerImage({ path, photo, fill, preview = false, onShape }: {
+  path: string; photo: ViewerPhoto; fill: boolean; preview?: boolean;
   /** Reports the photo's width / height once it has loaded. */
   onShape?: (aspect: number) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  const image = useAuthedImage(photoUrl(path, photo), box);
+  const image = useAuthedImage(photoUrl(path, photo, preview), box);
   return (
     <div ref={box} className={fill ? 'flex size-full min-h-0 items-center justify-center' : 'flex w-full items-center justify-center'}>
       {image.src
@@ -80,8 +85,8 @@ function useScreenSize() {
 
 /**
  * One shot type group full screen for the Chooser, three ways:
- * - All: up to 4 photos fill the screen side by side; more are shown at their own shape, 2–5 per row
- *   (the chooser's pick, remembered on this device), and scroll.
+ * - All: portrait shots side by side in one row, up to 7 a screen; landscape shots as big as they fit,
+ *   up to 4 a screen; more go on the next pages (← → or the arrows). Shown from the small copies.
  * - Compare: the 2–4 photos ticked "Compare", side by side on one screen, as big as they fit.
  * - One by one: one photo, ← → to move.
  * The client chooses in every view; the same rules apply as on the page (one per type: choosing
@@ -103,10 +108,13 @@ export function ChooserGroupViewer({ title, photos, path, selected, disabled, su
   const [view, setView] = useState<View>(startIndex === null ? { kind: 'all' } : { kind: 'one', index: startIndex });
   // Where Esc goes back to from one by one (or compare): the view it was opened from.
   const [back, setBack] = useState<View | null>(null);
-  const [perRow, setPerRow] = useState(readPerRow);
   const [compare, setCompare] = useState<string[]>([]);
-  // The photos' shape, from the first one that loads (a shoot's photos share it); landscape until then.
-  const [aspect, setAspect] = useState(1.5);
+  // Each photo's shape: from the server, or measured once it loads (landscape until then).
+  const [measured, setMeasured] = useState<Record<string, number>>({});
+  const aspectOf = (photo: ViewerPhoto) => (photo.w && photo.h ? photo.w / photo.h : measured[photo.id] ?? 1.5);
+  const pages = pagesOf(photos, aspectOf);
+  const [pageAt, setPageAt] = useState(0);
+  const page = Math.min(pageAt, Math.max(0, pages.length - 1));
   const screen = useScreenSize();
   const comparing = photos.filter((photo) => compare.includes(photo.id));
   const index = view.kind === 'one' ? Math.min(view.index, photos.length - 1) : -1;
@@ -115,10 +123,6 @@ export function ChooserGroupViewer({ title, photos, path, selected, disabled, su
   const open = (next: View) => {
     setBack(view.kind === 'one' ? back : view);
     setView(next);
-  };
-  const changePerRow = (value: number) => {
-    setPerRow(value);
-    try { localStorage.setItem(perRowKey, String(value)); } catch { /* this visit only */ }
   };
   const toggleCompare = (id: string) => setCompare((list) => list.includes(id)
     ? list.filter((value) => value !== id)
@@ -130,13 +134,15 @@ export function ChooserGroupViewer({ title, photos, path, selected, disabled, su
       if (event.key === 'Escape') {
         event.stopPropagation();
         if (view.kind !== 'all' && back) { setView(back); setBack(null); } else onClose();
-      } else if (view.kind === 'one' && event.key === 'ArrowLeft' && index > 0) setView({ kind: 'one', index: index - 1 });
+      } else if (view.kind === 'all' && event.key === 'ArrowLeft' && page > 0) setPageAt(page - 1);
+      else if (view.kind === 'all' && event.key === 'ArrowRight' && page < pages.length - 1) setPageAt(page + 1);
+      else if (view.kind === 'one' && event.key === 'ArrowLeft' && index > 0) setView({ kind: 'one', index: index - 1 });
       else if (view.kind === 'one' && event.key === 'ArrowRight' && index < photos.length - 1) setView({ kind: 'one', index: index + 1 });
       else if (current && !disabled && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onToggle(current.id); }
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [view, back, index, photos.length, current, disabled, onToggle, onClose]);
+  }, [view, back, index, photos.length, current, disabled, onToggle, onClose, page, pages.length]);
 
   const nav = 'flex size-11 shrink-0 items-center justify-center border border-line bg-canvas text-ink cursor-pointer disabled:opacity-30';
   const headerButton = 'btn-tactile inline-flex min-h-11 items-center gap-1.5 border border-line px-3 text-xs font-black uppercase tracking-wider text-white cursor-pointer';
@@ -160,7 +166,8 @@ export function ChooserGroupViewer({ title, photos, path, selected, disabled, su
         <button type="button" disabled={disabled} onClick={() => onToggle(photo.id)} aria-pressed={chosen}
           aria-label={`${chosen ? 'Chosen' : 'Choose'} ${untagged(photo.name)}`}
           className={`relative cursor-pointer disabled:cursor-default ${fill ? 'min-h-0 flex-1' : ''}`}>
-          <ViewerImage path={path} photo={photo} fill={fill} onShape={setAspect} />
+          <ViewerImage path={path} photo={photo} fill={fill} preview
+            onShape={(aspect) => setMeasured((known) => (known[photo.id] === aspect ? known : { ...known, [photo.id]: aspect }))} />
           {chosen && <span className="absolute left-2 top-2 bg-gold p-1 text-black"><Check size={18} /></span>}
         </button>
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-1.5">
@@ -183,9 +190,17 @@ export function ChooserGroupViewer({ title, photos, path, selected, disabled, su
     );
   };
 
-  // Up to 4 (or the photos being compared) fill one screen side by side; more flow at their own shape.
-  const fitAll = view.kind === 'compare' || photos.length <= COMPARE_MAX;
-  const shown = view.kind === 'compare' ? comparing : photos;
+  // All: one page of portrait shots (one row) or of landscape shots; Compare: the ticked photos.
+  const current_page = pages[page];
+  const shown = view.kind === 'compare' ? comparing : current_page?.photos ?? [];
+  const layout = (() => {
+    const count = Math.max(1, shown.length);
+    if (view.kind === 'all' && current_page?.portrait) return { columns: count, rows: 1 };
+    const aspect = shown.length ? shown.reduce((sum, photo) => sum + aspectOf(photo), 0) / shown.length : 1.5;
+    // Header and footer take about 7rem; the rest is shared by the photos.
+    const columns = bestColumns(count, aspect, screen.width - 24, screen.height - 112);
+    return { columns, rows: Math.ceil(count / columns) };
+  })();
 
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label={`${title}: ${current ? untagged(current.name) : view.kind === 'compare' ? 'compare' : 'all photos'}`}
@@ -194,19 +209,19 @@ export function ChooserGroupViewer({ title, photos, path, selected, disabled, su
         <p className="m-0 min-w-0 text-sm font-black uppercase tracking-wider text-gold">
           {title}{view.kind === 'compare' && ' · compare'}
           <span className="ml-2 font-mono text-[11px] font-normal normal-case text-neutral-300">
-            {current ? `${index + 1} of ${photos.length}` : `${shown.length} photo${shown.length === 1 ? '' : 's'}`} · {summary}
+            {current ? `${index + 1} of ${photos.length}` : `${view.kind === 'compare' ? shown.length : photos.length} photo${(view.kind === 'compare' ? shown.length : photos.length) === 1 ? '' : 's'}`} · {summary}
           </span>
         </p>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {view.kind === 'all' && photos.length > COMPARE_MAX && (
-            <div role="group" aria-label="Photos per row" className="flex items-center gap-1">
-              <span className="mr-1 text-[10px] font-black uppercase tracking-wider text-neutral-400">Per row</span>
-              {PER_ROW_CHOICES.map((value) => (
-                <button key={value} type="button" aria-pressed={perRow === value} onClick={() => changePerRow(value)}
-                  className={`size-11 border text-sm font-black cursor-pointer ${perRow === value ? 'border-gold bg-gold text-on-gold' : 'border-line text-white'}`}>
-                  {value}
-                </button>
-              ))}
+          {view.kind === 'all' && pages.length > 1 && (
+            <div role="group" aria-label="Pages" className="flex items-center gap-1">
+              <button type="button" aria-label="Previous page" disabled={page === 0} onClick={() => setPageAt(page - 1)} className={nav}>
+                <ChevronLeft size={18} />
+              </button>
+              <span className="min-w-20 text-center font-mono text-[11px] text-neutral-300">Page {page + 1} of {pages.length}</span>
+              <button type="button" aria-label="Next page" disabled={page >= pages.length - 1} onClick={() => setPageAt(page + 1)} className={nav}>
+                <ChevronRight size={18} />
+              </button>
             </div>
           )}
           {view.kind === 'all' && compare.length > 0 && (
@@ -250,26 +265,14 @@ export function ChooserGroupViewer({ title, photos, path, selected, disabled, su
         </>
       ) : (
         <>
-          {fitAll ? (
-            <div className="grid min-h-0 flex-1 gap-3" style={(() => {
-              // Header and footer take about 7rem; the rest is shared by the photos.
-              const columns = bestColumns(Math.max(1, shown.length), aspect, screen.width - 24, screen.height - 112);
-              const rows = Math.ceil(Math.max(1, shown.length) / columns);
-              return { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` };
-            })()}>
-              {shown.map((photo) => cell(photo, true))}
-            </div>
-          ) : (
-            <div className="min-h-0 flex-1 overflow-y-auto">
-              <div className="grid items-start gap-3" style={{ gridTemplateColumns: `repeat(${perRow}, minmax(0, 1fr))` }}>
-                {shown.map((photo) => cell(photo, false))}
-              </div>
-            </div>
-          )}
+          <div className="grid min-h-0 flex-1 gap-3"
+            style={{ gridTemplateColumns: `repeat(${layout.columns}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${layout.rows}, minmax(0, 1fr))` }}>
+            {shown.map((photo) => cell(photo, true))}
+          </div>
           <p className="m-0 text-center text-[11px] text-neutral-400">
             {view.kind === 'compare'
               ? 'Tap a photo to choose it · One by one to see it on its own · Esc back to all'
-              : `Tap a photo to choose it · tick Compare on 2–${COMPARE_MAX} to see them side by side · One by one to see it on its own · Esc to close`}
+              : `Tap a photo to choose it · ${pages.length > 1 ? '← → more photos · ' : ''}tick Compare on 2–${COMPARE_MAX} to see them side by side · One by one to see it on its own · Esc to close`}
           </p>
         </>
       )}

@@ -404,6 +404,16 @@ function details(app, id) {
     const notes = new Map((Array.isArray(saved) ? saved : []).map((item) => [String(item.name || String(item.path).split("/").pop()).toLowerCase(), item.note]));
     const override = limitOverridden(tx);
     const types = require(__hooks + "/studio_shot_types.js");
+    // Each photo's shape (portrait shots are shown side by side, landscape ones as big as they fit).
+    const { shapeOf } = require(__hooks + "/studio_photo_shape.js");
+    const sentDir = inventory.some((photo) => photo.group === "sent") ? require(__hooks + "/studio_edits.js").sentFolder(record) : "";
+    let sentRoot = null;
+    try { if (sentDir) sentRoot = $os.openRoot(sentDir); } catch (_) { sentRoot = null; }
+    const shape = (photo) => {
+      if (photo.group !== "sent") return shapeOf(tx, root, photo.path, photo.fingerprint.join(":"));
+      return sentRoot ? shapeOf(tx, sentRoot, photo.name, "sent:" + photo.fingerprint.join(":")) : null;
+    };
+    try {
     return {
       ...types.forClient(tx, record),
       student: workflow.summary(tx, record),
@@ -414,11 +424,17 @@ function details(app, id) {
       // The chosen photos were cut to FOR EDITS: the selection is closed (shown read-only).
       sentToEdits: require(__hooks + "/studio_edits.js").sentAway(record),
       onFloor: onFloor(record),
-      photos: inventory.map(({ id, name, group }) => {
+      photos: inventory.map((photo) => {
+        const { id, name, group } = photo;
         const picked = group === "selected" || group === "sent";
-        return { id, name, group, selected: picked, note: picked ? notes.get(name.toLowerCase()) || "" : "", type: types.tagOf(name) };
+        const size = shape(photo);
+        return {
+          id, name, group, selected: picked, note: picked ? notes.get(name.toLowerCase()) || "" : "", type: types.tagOf(name),
+          ...(size ? { w: size.w, h: size.h } : {}),
+        };
       }),
     };
+    } finally { if (sentRoot) sentRoot.close(); }
   }));
 }
 
