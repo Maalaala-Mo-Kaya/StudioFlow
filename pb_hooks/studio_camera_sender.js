@@ -128,9 +128,19 @@ function upload(e) {
     }
     // Filed straight to the client the camera was linked to when the shot was taken (or, sent on
     // purpose, to the camera's client now), never through the camera folder.
-    const result = require(__hooks + "/studio_camera_import.js").fileUpload(e.app, station.id, $filepath.join(watch, partial), name, taken, {
-      forClient, uploader: e.auth?.id || "",
-    });
+    let result;
+    try {
+      result = require(__hooks + "/studio_camera_import.js").fileUpload(e.app, station.id, $filepath.join(watch, partial), name, taken, {
+        forClient, uploader: e.auth?.id || "",
+      });
+    } catch (error) {
+      // Sent on purpose to a client the camera is no longer linked to: Auto-send then sends it by the
+      // time it was taken instead (it never retries the same refusal forever).
+      if (forClient && error?.status === 409 && /client changed/i.test(String(error?.message))) {
+        return e.json(409, { status: "client-changed", message: String(error.message) });
+      }
+      throw error;
+    }
     // No client was linked when it was taken: it stays on the laptop ("held" until sent on purpose).
     if (result.status === "unassigned") {
       return e.json(409, { status: "unassigned", message: "No client was linked to this camera when this shot was taken. It waits on the laptop." });

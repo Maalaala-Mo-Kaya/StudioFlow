@@ -38,6 +38,8 @@ export interface LocalReview {
   /** The client the camera had then ('' none / not known), and a client's name. */
   clientAt: (time: number) => string;
   clientName: (id: string) => string;
+  /** The client this device's camera is linked to now ('' = none): a shot of another client may be sent to them. */
+  linkedClient: string;
 }
 
 /** A shot on the laptop, as the viewer shows it: its upload id, the type Keep would give it. */
@@ -299,6 +301,17 @@ export const ShootGallery: React.FC<{
   const missing = packageTypes.filter((code) => !counts[code]);
   const localShot = reviewing && local ? localPending[0] : undefined;
   const reviewShot = reviewing && !localShot ? pending[0] : undefined;
+  // A shot taken of another client (or with none linked) that is really this client's: sent to them
+  // (only while this camera is linked to them, which the server checks).
+  const sendHere = (shot: ReviewShot) => {
+    if (!local || local.linkedClient !== registrationId || local.clientAt(shot.takenAt) === registrationId) return undefined;
+    return (
+      <button type="button" onClick={() => local.decide([shot], { action: 'keep', forClient: registrationId })}
+        className="btn-tactile inline-flex min-h-12 items-center justify-center border border-amber-400 bg-amber-700 px-3 text-xs font-black uppercase text-white cursor-pointer">
+        It's this client's: send here
+      </button>
+    );
+  };
   const localNote = (shot: ReviewShot) => {
     if (!local) return '';
     const client = local.clientAt(shot.takenAt);
@@ -413,7 +426,7 @@ export const ShootGallery: React.FC<{
 
       {localShot && local ? (
         <LocalShotViewer key="local-review" read={local.read} path={localShot.path} shots={[asShot(localShot, local)]} index={0} canEdit
-          review={toReview} note={localNote(localShot)} menu={menu} types={listing?.types} nextType={shotType} packageTypes={packageTypes}
+          review={toReview} note={localNote(localShot)} extra={sendHere(localShot)} menu={menu} types={listing?.types} nextType={shotType} packageTypes={packageTypes}
           strip={statusStrip} onMove={() => {}} onClose={() => setReviewing(false)}
           onKeep={() => local.decide([localShot], { action: 'keep' })}
           onRetag={(_, code) => local.decide([localShot], { action: 'type', code })}
@@ -528,6 +541,8 @@ interface ViewerProps {
   shots: Shot[]; index: number; canEdit: boolean; review?: number; locked?: string; strip?: React.ReactNode;
   /** A line under the title (e.g. which client a shot on this laptop was taken of). */
   note?: string;
+  /** One more choice on the menu, under Delete (e.g. send a shot of another client to this one). */
+  extra?: React.ReactNode;
   onKeep?: (shot: Shot) => void;
   menu: ShotType[]; types: ShotType[] | undefined; nextType: string; packageTypes: string[];
   onMove: (index: number) => void; onDelete: (shot: Shot) => void; onRetag: (shot: Shot, code: string) => void; onClose: () => void;
@@ -577,7 +592,7 @@ function useLocalImage(read: (path: string) => Promise<File>, path: string): Vie
   return { src: current?.src ?? '', progress: undefined, error: current?.error ?? '', retry };
 }
 
-function ShotViewer({ shots, index, canEdit, review, locked = '', note, menu, types, nextType, packageTypes, strip, onMove, onDelete, onRetag, onKeep, onClose, frame, image, full, onToggleFull }: ViewerProps & {
+function ShotViewer({ shots, index, canEdit, review, locked = '', note, extra, menu, types, nextType, packageTypes, strip, onMove, onDelete, onRetag, onKeep, onClose, frame, image, full, onToggleFull }: ViewerProps & {
   frame: React.RefObject<HTMLDivElement | null>; image: ViewerImage; full: boolean; onToggleFull?: () => void;
 }) {
   const shot = shots[index];
@@ -649,6 +664,7 @@ function ShotViewer({ shots, index, canEdit, review, locked = '', note, menu, ty
               className="btn-tactile inline-flex min-h-14 items-center justify-center gap-2 border border-red-500 bg-red-700 px-3 text-sm font-black uppercase text-white cursor-pointer disabled:opacity-40">
               <Trash2 size={18} /> Delete
             </button>
+            {extra}
             {onKeep && (
               <button type="button" onClick={() => onKeep(shot)}
                 className="btn-tactile inline-flex min-h-12 items-center justify-center gap-2 border border-emerald-500 bg-emerald-700 px-3 text-xs font-black uppercase text-white cursor-pointer">

@@ -18,8 +18,9 @@ function fakeFolder(clock) {
   const files = new Map();
   return {
     files,
-    put(path, size, { age = 10_000, writing = false, locked = false } = {}) {
-      files.set(path, { size, lastModified: clock.now - age, writing, locked });
+    /** `incomplete`: a JPEG still being copied (its end marker not written yet). */
+    put(path, size, { age = 10_000, writing = false, locked = false, incomplete = false } = {}) {
+      files.set(path, { size, lastModified: clock.now - age, writing, locked, incomplete });
     },
     async list() {
       return [...files].map(([path, file]) => ({ path, name: path.split('/').pop(), size: file.size, lastModified: file.lastModified }));
@@ -28,20 +29,30 @@ function fakeFolder(clock) {
       const file = files.get(path);
       if (!file) throw new Error('gone');
       if (file.writing) throw new Error('The file is being used by another process.');
-      return new Blob([new Uint8Array(file.size)]);
+      const bytes = new Uint8Array(file.size);
+      // A finished JPEG ends with its end marker (FF D9).
+      if (/\.jpe?g$/i.test(path) && !file.incomplete && file.size >= 2) bytes.set([0xff, 0xd9], file.size - 2);
+      return new Blob([bytes]);
     },
     async remove(path) {
       const file = files.get(path);
       if (file?.locked) throw new Error('The file is being used by another process.');
       files.delete(path);
     },
-    /** Shots moved to _DELETED on the laptop (never erased). */
+    /** Shots moved to _DELETED on the laptop (never erased), with the file as it was (to move it back). */
     discarded: [],
+    trash: new Map(),
     async discard(path) {
       const file = files.get(path);
       if (file?.locked || file?.writing) throw new Error('The file is being used by another process.');
       files.delete(path);
+      this.trash.set(path, file);
       this.discarded.push(path);
+    },
+    /** The photographer moves a deleted shot back from _DELETED into the folder (same file). */
+    restore(path) {
+      files.set(path, this.trash.get(path));
+      this.trash.delete(path);
     },
   };
 }
@@ -73,7 +84,7 @@ function fakeServer(UploadError) {
         throw new UploadError('RAW import is off for this camera.', 409, 'raw-off');
       }
       const now = server.links.at(-1).client;
-      if (shot?.forClient && shot.forClient !== now) throw new UploadError("This camera's client changed.", 409);
+      if (shot?.forClient && shot.forClient !== now) throw new UploadError("This camera's client changed.", 409, 'client-changed');
       call.client = shot?.forClient || server.clientAt(shot?.takenAt ?? 0);
       if (!call.client) throw new UploadError('No client was linked when this shot was taken.', 409, 'unassigned');
       if (received.has(id)) return { status: 'already', name: received.get(id) };
@@ -86,7 +97,7 @@ function fakeServer(UploadError) {
 }
 
 async function setup(overrides = {}) {
-  const { createEngine, UploadError, REJECT_RETRY_MS, FILE_TIME_TRUST_MS, twinKey, TWIN_WITHIN_MS } = await loadEngine();
+  const { createEngine, UploadError, REJECT_RETRY_MS, FILE_TIME_TRUST_MS, twinKey, TWIN_WITHIN_MS, INCOMPLETE_WAIT_MS } = await loadEngine();
   const clock = { now: 1_000_000 };
   const folder = fakeFolder(clock);
   const server = fakeServer(UploadError);
@@ -101,6 +112,7 @@ async function setup(overrides = {}) {
       review: {
         on: () => overrides.review.on,
         decision: (id) => overrides.review.byId.get(id),
+        discarded: (id) => overrides.review.byId.delete(id),
         twinDecision: (key, rawTime) => {
           const twin = overrides.review.byKey.get(key);
           return twin && Math.abs(twin.at - rawTime) <= TWIN_WITHIN_MS ? twin.decision : undefined;
@@ -110,7 +122,7 @@ async function setup(overrides = {}) {
     ...overrides.engine,
   });
   return {
-    engine, folder, server, clock, UploadError, REJECT_RETRY_MS, FILE_TIME_TRUST_MS,
+    engine, folder, server, clock, UploadError, REJECT_RETRY_MS, FILE_TIME_TRUST_MS, INCOMPLETE_WAIT_MS,
     /** The camera's client changes now (on the server and as the page sees it). */
     link: (id) => {
       client = id || '';
@@ -674,4 +686,108 @@ test('check before sending off: shots go as before', async () => {
   const state = await engine.round();
   assert.deepEqual(server.calls.map((call) => call.name), ['IMG_0006 [TOGA CAP].JPG']);
   assert.equal(state.review.length, 0);
+});
+
+// --- Copies, same names, undo ---------------------------------------------------------------------
+
+test('a deleted shot moved back from _DELETED shows for review again, and its RAW waits for it', async () => {
+  const { engine, folder, server, tick, choose } = await setup({ review: reviewing() });
+  folder.put('IMG_0010.JPG', 5000);
+  folder.put('IMG_0010.CR3', 9000);
+  await engine.round();
+  tick();
+  let state = await engine.round();
+  choose(state.review[0], { action: 'delete' });
+  tick();
+  await engine.round();
+  assert.deepEqual(folder.discarded.sort(), ['IMG_0010.CR3', 'IMG_0010.JPG']);
+  // The photographer changed their mind: both files go back into the EOS folder, unchanged.
+  folder.restore('IMG_0010.JPG');
+  folder.restore('IMG_0010.CR3');
+  for (let n = 0; n < 3; n++) { tick(); state = await engine.round(); }
+  assert.deepEqual(state.review.map((shot) => shot.name), ['IMG_0010.JPG'], 'Asked again, not deleted again.');
+  assert.ok(folder.files.has('IMG_0010.CR3'), 'Its RAW waits for the new choice.');
+  choose(state.review[0], { action: 'keep' });
+  tick();
+  await engine.round();
+  assert.deepEqual(server.calls.map((call) => call.name).sort(), ['IMG_0010 [TOGA CAP].JPG', 'IMG_0010.CR3']);
+});
+
+test('a JPEG still being copied in (its end not written yet) is not sent half done', async () => {
+  const { engine, folder, server, tick } = await setup();
+  // A copied file keeps its old time and full size while it is still being written.
+  folder.put('COPY.JPG', 8000, { age: 3_600_000, incomplete: true });
+  for (let n = 0; n < 3; n++) { tick(); await engine.round(); }
+  assert.equal(server.calls.length, 0);
+  folder.files.get('COPY.JPG').incomplete = false;
+  tick();
+  await engine.round();
+  assert.deepEqual(server.calls.map((call) => call.name), ['COPY [TOGA CAP].JPG']);
+});
+
+test('a JPEG without its end marker that stops changing is still sent (some cameras add data after it)', async () => {
+  const { engine, folder, server, tick, INCOMPLETE_WAIT_MS } = await setup();
+  folder.put('ODD.JPG', 8000, { incomplete: true });
+  await engine.round();
+  tick();
+  await engine.round();
+  assert.equal(server.calls.length, 0);
+  tick(INCOMPLETE_WAIT_MS);
+  await engine.round();
+  assert.deepEqual(server.calls.map((call) => call.name), ['ODD [TOGA CAP].JPG']);
+});
+
+test('files StudioFlow cannot use (HEIF, video) are reported, not silently left behind', async () => {
+  const { engine, folder, server, tick } = await setup();
+  folder.put('IMG_0020.HIF', 5000);
+  folder.put('MVI_0021.MP4', 5000);
+  folder.put('IMG_0022.JPG', 5000);
+  await engine.round();
+  tick();
+  const state = await engine.round();
+  assert.deepEqual(server.calls.map((call) => call.name), ['IMG_0022 [TOGA CAP].JPG']);
+  assert.deepEqual(state.unsupported, ['IMG_0020.HIF', 'MVI_0021.MP4']);
+});
+
+test('a checked shot taken of another client (or with none linked) can be sent to the client linked now', async () => {
+  const { engine, folder, server, tick, link, choose } = await setup({ review: reviewing() });
+  folder.put('OLD.JPG', 5000, { age: 3000 });
+  await engine.round();
+  link('CLIENT-2');
+  tick();
+  const state = await engine.round();
+  choose(state.review[0], { action: 'keep', forClient: 'CLIENT-2' });
+  tick();
+  await engine.round();
+  assert.deepEqual(server.calls.map((call) => [call.name, call.client]), [['OLD [TOGA CAP].JPG', 'CLIENT-2']]);
+});
+
+test('the same picture copied in again under the same name, after it was sent, is not sent twice', async () => {
+  const { engine, folder, server, tick } = await setup();
+  folder.put('IMG_0030.JPG', 5000, { age: 60_000 });
+  await engine.round();
+  tick();
+  await engine.round();
+  assert.equal(folder.files.size, 0);
+  // Copied in again from the card: the same file (name, size and time).
+  folder.put('IMG_0030.JPG', 5000, { age: 60_000 + 3000 });
+  folder.files.get('IMG_0030.JPG').lastModified = server.calls[0].shot.takenAt;
+  for (let n = 0; n < 3; n++) { tick(); await engine.round(); }
+  assert.equal(server.received.size, 1, 'Kept once on the server.');
+  assert.equal(folder.files.size, 0, 'And gone from the laptop.');
+});
+
+test('a shot sent on purpose to a client the camera has left goes by the time it was taken instead (no endless retry)', async () => {
+  const { engine, folder, server, tick, link, choose } = await setup({ review: reviewing() });
+  folder.put('MINE.JPG', 5000, { age: 3000 });
+  await engine.round();
+  link('CLIENT-2');
+  tick();
+  const state = await engine.round();
+  choose(state.review[0], { action: 'keep', forClient: 'CLIENT-2' });
+  link('CLIENT-3');
+  for (let n = 0; n < 3; n++) { tick(); await engine.round(); }
+  const filed = server.calls.filter((call) => call.client);
+  assert.deepEqual(filed.map((call) => [call.name, call.client]), [['MINE [TOGA CAP].JPG', 'CLIENT-1']], 'Filed by when it was taken.');
+  assert.equal(folder.files.size, 0);
 });
