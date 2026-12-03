@@ -20,6 +20,7 @@ import { AdminClientTypesTab } from './components/AdminClientTypesTab';
 import { MuaTeamSettings } from './components/MuaTeamSettings';
 const AdminQrCodesTab = lazy(() => import('./qrCodes/AdminQrCodesTab').then((module) => ({ default: module.AdminQrCodesTab })));
 import { AdminDevConTab } from './components/AdminDevConTab';
+import { AdminStorageTab } from './components/AdminStorageTab';
 import { AdminOwnerTab } from './components/AdminOwnerTab';
 import { AdminExpensesTab } from '../expenses/ExpensesPanel';
 import { levelKindsOf } from '../../utils/levelKinds';
@@ -206,6 +207,7 @@ export const AdminPage: React.FC = () => {
           )}
           {admin.activeTab === 'expenses' && <AdminExpensesTab />}
           {admin.activeTab === 'owner' && <AdminOwnerTab />}
+          {admin.activeTab === 'storage' && <AdminStorageTab />}
           {admin.activeTab === 'devcon' && <AdminDevConTab />}
 
           {admin.activeTab === 'staff' && (
