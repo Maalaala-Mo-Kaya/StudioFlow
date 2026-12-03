@@ -83,8 +83,6 @@ onRecordCreateRequest((e) => {
   e.record.set("watch_folder", camera.validateWatchFolder(e.app, e.record.getString("watch_folder"), ""));
   for (const field of camera.sessionFields) e.record.set(field, null);
   e.record.set("session_skip", []);
-  // The Photo Sender key is made only by /api/studioflow/camera-sender/:id/key.
-  if (e.record.collection().fields.getByName("sender_key")) e.record.set("sender_key", "");
   return e.next();
 }, "camera_stations");
 
@@ -100,7 +98,6 @@ onRecordUpdateRequest((e) => {
     const folder = camera.validateWatchFolder(tx, e.record.getString("watch_folder"), e.record.id);
     e.record.set("watch_folder", folder);
     for (const field of camera.sessionFields) e.record.set(field, before.get(field));
-    if (e.record.collection().fields.getByName("sender_key")) e.record.set("sender_key", before.getString("sender_key"));
     const changedFolder = folder.toLowerCase() !== before.getString("watch_folder").toLowerCase();
     if (changedFolder || !e.record.getBool("enabled") || e.record.getBool("import_raw") !== before.getBool("import_raw")
       || e.record.getBool("include_subfolders") !== before.getBool("include_subfolders")) {

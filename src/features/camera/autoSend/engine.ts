@@ -4,7 +4,7 @@
  * into the linked client's folder. This file holds the rules, with no browser APIs, so they can be
  * tested on their own (scripts/test-auto-send.mjs).
  *
- * Safety rules (the same as the Photo Sender, scripts/photo-sender/photo-sender.ps1):
+ * Safety rules:
  * - A shot is sent only once it has stopped changing (same size and time on two looks, and older
  *   than `settleMs`), so a file EOS is still writing is never sent half done. It is read in full
  *   before the upload starts, so a file that can't be read just waits.

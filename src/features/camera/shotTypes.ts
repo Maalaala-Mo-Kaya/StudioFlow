@@ -45,7 +45,7 @@ export function saveShotMenu(ids: string[]) {
 // --- The current type on this device ------------------------------------------------------------
 //
 // The type the next shots get. On a camera it is also saved on the server (the camera's
-// shot_type), so shots that arrive through the Photo Sender get it too. Each change is kept with
+// shot_type), so every device's shots of that camera get it too. Each change is kept with
 // its time, so a shot auto-sent from this laptop gets the type that was on when it was taken
 // (its file time), even if the photographer changed it before the file was sent.
 

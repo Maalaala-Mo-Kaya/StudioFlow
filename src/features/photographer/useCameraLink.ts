@@ -109,7 +109,7 @@ export function useCameraLink() {
     }
   }, [selectedId, refresh, toast]);
 
-  // The shot type: the camera's (saved on the server, so the Photo Sender's shots get it too).
+  // The shot type: the camera's (saved on the server, so every device sees it).
   // A change made here is shown at once; the server's value is taken again once it has it.
   const localChange = useRef(0);
   const serverType = camera?.enabled ? camera.shotType ?? '' : null;

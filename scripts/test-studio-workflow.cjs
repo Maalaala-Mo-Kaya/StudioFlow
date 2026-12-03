@@ -1509,8 +1509,8 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     }).then(async (response) => ({ status: response.status, payload: await response.json() }));
     assert.equal((await browserUpload('IMG_2 [FAM].jpg', jpeg)).status, 401, 'No login and no camera key.');
     assert.equal((await browserUpload('IMG_2 [FAM].jpg', jpeg, { Authorization: cashier })).status, 403);
-    assert.equal((await browserUpload('IMG_2 [FAM].jpg', jpeg, { Authorization: photographer })).payload.status, 'saved');
-    assert.equal((await browserUpload('IMG_2 [FAM].jpg', jpeg, { Authorization: photographer })).payload.status, 'already');
+    assert.equal((await browserUpload('IMG_2 [FAM].jpg', jpeg, { Authorization: photographer, 'X-Shot-Time': String(Date.now()), 'X-Sender-Now': String(Date.now()) })).payload.status, 'saved');
+    assert.equal((await browserUpload('IMG_2 [FAM].jpg', jpeg, { Authorization: photographer, 'X-Shot-Time': String(Date.now()), 'X-Sender-Now': String(Date.now()) })).payload.status, 'already');
     // An upload is filed into the client's folder at once (no wait for the next scan).
     assert.ok(!(await readdir(typedDir)).includes('IMG_2 [FAM].jpg'), 'Already moved out of the camera folder.');
     await typedApi('scan');
@@ -1773,38 +1773,24 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   await writeFile(senderStatus, '{ broken');
   assert.deepEqual((await cameraApi('scan')).sender.waiting, null, 'A half-written status file is read as unknown.');
   await rm(senderStatus);
-  // Photo Sender over HTTP: the camera key (staff read, admin reset, hidden from the collection
-  // API) lets the laptop upload shots into the watch folder; retries are not saved twice.
+  // Uploads (Auto-send on the Photo Floor page) need a photographer's or admin's login and say when the
+  // shot was taken; the installed Photo Sender and its camera keys are gone.
   const senderApi = `${api}/camera-sender/${camera.id}`;
-  await send(senderApi + '/key', { token: cashier, status: 403 });
-  const senderKey = (await send(senderApi + '/key', { token: photographer })).payload.key;
-  assert.match(senderKey, /^[A-Za-z0-9]{40}$/);
-  await send(records('camera_stations', camera.id), { token: admin, method: 'PATCH', body: { sender_key: 'x'.repeat(40) } });
-  assert.equal((await send(senderApi + '/key', { token: admin })).payload.key, senderKey, 'The key is never set through the collection API.');
-  assert.equal((await send(records('camera_stations', camera.id), { token: admin })).payload.sender_key, undefined);
-  await send(senderApi + '/key/reset', { token: photographer, method: 'POST', body: {}, status: 403 });
-  const upload = (name, key, uploadId = 'upload-0001') => fetch(`${host}${senderApi}/upload?name=${encodeURIComponent(name)}`, {
-    method: 'POST', body: png, headers: { 'X-Camera-Key': key, 'X-Upload-Id': uploadId, 'Content-Type': 'application/octet-stream' },
+  for (const path of ['/key', '/key/reset']) await send(senderApi + path, { token: admin, status: 404 });
+  const upload = (name, headers = {}, token = photographer) => fetch(`${host}${senderApi}/upload?name=${encodeURIComponent(name)}`, {
+    method: 'POST', body: png, headers: { ...(token ? { Authorization: token } : {}), 'X-Upload-Id': 'upload-' + randomUUID(), 'Content-Type': 'application/octet-stream', ...headers },
   }).then(async (response) => ({ status: response.status, payload: await response.json() }));
-  assert.equal((await upload('sent.png', 'wrong-key')).status, 401);
-  assert.equal((await upload('..\\sent.png', senderKey)).status, 400);
-  assert.deepEqual((await upload('sent.png', senderKey)).payload, { status: 'saved', name: 'sent.png', size: png.length });
-  assert.deepEqual((await upload('sent.png', senderKey)).payload.status, 'already', 'A retried upload is not saved twice.');
-  assert.equal((await upload('sent.png', senderKey, 'upload-0002')).payload.name, 'sent_2.png', 'An upload never overwrites.');
-  assert.ok((await readdir(cameraDir)).every((name) => !name.startsWith('.sf-upload-')));
-  const beat = await fetch(`${host}${senderApi}/status`, {
-    method: 'POST', headers: { 'X-Camera-Key': senderKey, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ host: 'LAPTOP1', source: 'C:\\EOS_Out', waiting: 0, lastSentName: 'sent.png', lastSentSecondsAgo: 1, error: '' }),
-  });
+  const now = { 'X-Shot-Time': String(Date.now()), 'X-Sender-Now': String(Date.now()) };
+  assert.equal((await upload('sent.png', { ...now, 'X-Camera-Key': 'x'.repeat(40) }, '')).status, 401, 'A camera key no longer opens the upload.');
+  assert.equal((await upload('sent.png', now, cashier)).status, 403);
+  assert.equal((await upload('sent.png')).status, 400, 'An upload without the shot time is refused.');
+  assert.equal((await upload('..\\sent.png', now)).status, 400);
+  assert.equal((await send(records('camera_stations', camera.id), { token: admin })).payload.sender_key, undefined);
+  const beat = await send(senderApi + '/status', { method: 'POST', token: photographer, body: { host: 'LAPTOP1', source: 'C:\\EOS_Out', waiting: 0, via: 'upload' } });
   assert.equal(beat.status, 200);
   camState = await cameraApi('scan');
-  assert.deepEqual([camState.waiting, camState.sender.host, camState.sender.via], [4, 'LAPTOP1', 'upload'],
-    'Uploaded shots wait in the folder like copied ones.');
-  const newKey = (await send(senderApi + '/key/reset', { token: admin, method: 'POST', body: {} })).payload.key;
-  assert.notEqual(newKey, senderKey);
-  assert.equal((await upload('late.png', senderKey, 'upload-0003')).status, 401, 'A reset key stops the old download.');
-  for (const name of ['sent.png', 'sent_2.png', '.studioflow-sender.json']) await rm(join(cameraDir, name));
-  await rm(join(cameraDir, '.studioflow-received'), { recursive: true });
+  assert.deepEqual([camState.sender.host, camState.sender.via], ['LAPTOP1', 'browser'], 'Every sender is the Photo Floor page now.');
+  await rm(join(cameraDir, '.studioflow-sender.json'));
   assert.equal((await cameraApi('scan')).waiting, 2);
   assert.deepEqual((await send(api + '/camera/browse?path=' + encodeURIComponent(home), { token: photographer })).payload.folders
     .map((folder) => folder.name).includes('camera'), true);
@@ -3694,17 +3680,15 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.equal(fresh.payload.name, 'NOW [FAM].JPG');
     assert.deepEqual(await files(await photoFolder(next)), ['NOW [FAM].JPG']);
 
-    // Taken while no client was linked: Auto-send keeps it on the laptop; the Photo Sender leaves it
-    // waiting on the camera; sent on purpose it goes to the client linked now, and only to them.
+    // Taken while no client was linked: it stays on the laptop; sent on purpose it goes to the client
+    // linked now, and only to them.
     await camA.act('end', { registration: next.id }, photographer2.token);
     const unlinked = Date.now();
-    const kept = await camA.upload('NOBODY.JPG', shotBytes(), { ...takenAt(unlinked), 'X-When-Unassigned': 'keep' });
+    const kept = await camA.upload('NOBODY.JPG', shotBytes(), takenAt(unlinked));
     assert.deepEqual([kept.status, kept.payload.status], [409, 'unassigned']);
-    const waiting = await camA.upload('NOBODY_PS.JPG', shotBytes(), takenAt(unlinked));
-    assert.equal(waiting.payload.waiting, true);
     const third = await floorClient();
     await camA.act('start', { registration: third.id });
-    assert.equal((await camA.act('scan')).waiting, 1, 'Not filed into the new client on its own.');
+    assert.equal((await camA.act('scan')).waiting, 0, 'Nothing was left on the camera for the new client.');
     assert.deepEqual(await files(await photoFolder(third)), []);
     const chosen = await camA.upload('NOBODY.JPG', shotBytes(), { ...takenAt(unlinked), 'X-Shot-For': third.id });
     assert.equal(chosen.payload.status, 'saved');
@@ -3768,8 +3752,6 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.deepEqual(await files(join(await photoFolder(rawClient), 'RAW')), []);
     // The photo of the same shot still goes.
     assert.equal((await camA.upload('IMG_0900.JPG', shotBytes(), takenAt(Date.now()))).payload.status, 'saved');
-    // An older Photo Sender (no shot time) can't keep it on the laptop: accepted as before, not imported.
-    assert.equal((await camA.upload('IMG_0901.CR3', Buffer.from('old sender raw'))).status, 200);
     await send(records('camera_stations', camA.id), { token: admin, method: 'PATCH', body: { import_raw: true } });
     assert.equal((await camA.upload('IMG_0900.CR3', Buffer.from('raw while off'), takenAt(Date.now()))).payload.status, 'saved', 'Sent again once it is on.');
     assert.deepEqual(await files(join(await photoFolder(rawClient), 'RAW')), ['IMG_0900.CR3']);

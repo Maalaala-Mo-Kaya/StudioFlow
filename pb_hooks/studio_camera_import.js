@@ -413,7 +413,7 @@ function photoCount(app, registration) {
   }
 }
 
-// The Photo Sender (scripts/photo-sender) on a tethering laptop writes this file into
+// Auto-send (the Photo Floor page on the tethering laptop) has this file written into
 // the watch folder every few seconds. Its age comes from the file's modification time
 // on this PC, so the laptop's clock doesn't matter. Dot names are never imported.
 const senderFile = ".studioflow-sender.json";
@@ -1061,27 +1061,9 @@ function resolveParked(app, stationId, registrationId, name, action) {
   return result;
 }
 
-// Publishes an uploaded shot no client was linked for as a waiting file of the camera (shown with
-// "Send them to …"), never filed on its own into the client linked now.
-function addWaiting(app, id, work) {
-  return withScanLock(app, id, () => {
-    const saved = work();
-    const station = findStation(app, id);
-    if (station.getString("active_registration")) {
-      const file = candidates(station).find((entry) => entry.path.toLowerCase() === saved.toLowerCase());
-      if (file) {
-        const skip = workflow.json(station, "session_skip") || [];
-        skip.push(file.key);
-        app.db().newQuery("UPDATE camera_stations SET session_skip = {:skip}, waiting_count = waiting_count + 1 WHERE id = {:id}")
-          .bind({ id, skip: JSON.stringify(skip) }).execute();
-      }
-    }
-    return saved;
-  });
-}
 
 module.exports = {
   photographerName, sender,
-  setShotType, addWaiting, browse, claimWaiting, clientAt, createFolder, endSession, fileUpload, findStation, listParked, logLink, parkedCount,
+  setShotType, browse, claimWaiting, clientAt, createFolder, endSession, fileUpload, findStation, listParked, logLink, parkedCount,
   rawFormats, recordVisit, resolveParked, scan, scanAll, sessionFields, startSession, status, typeAt, validateWatchFolder, linkTask,
 };
