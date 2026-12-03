@@ -492,6 +492,30 @@ function PhotoGallery({ initial, close }: { initial: Gallery; close: () => void 
             : limit ? 'One photo of each type: picking another photo of a type swaps it.' : 'Every type in the package has a pick.'}
         </p>
       )}
+      {/* What the client has chosen (saved before, or ticked now), first: a returning client sees it at once. */}
+      {(() => {
+        const chosen = shown.photos.filter((photo) => selected.has(photo.id));
+        if (!chosen.length) return null;
+        const sent = chosen.filter(isSent).length;
+        const openIn = (photo: Photo) => {
+          const group = groups.find((entry) => entry.photos.some((item) => item.id === photo.id));
+          if (group) setViewer({ code: group.code, index: group.photos.findIndex((item) => item.id === photo.id) });
+        };
+        return (
+          <section aria-label="Chosen so far" className="space-y-2 border-2 border-gold bg-gold-wash p-3">
+            <h3 className="m-0 flex flex-wrap items-center gap-2 text-xs font-black uppercase tracking-wider text-ink">
+              <Check className="size-4 text-gold" aria-hidden="true" /> Chosen so far · {chosen.length}{limit ? ` of ${limit}` : ''}
+              {sent > 0 && <span className="font-mono text-[10px] font-bold normal-case text-emerald-700">{sent} already with the editor</span>}
+            </h3>
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {chosen.map((photo) => (
+                <ChosenThumb key={shown.version + photo.id} photo={photo} path={path} onOpen={() => openIn(photo)} />
+              ))}
+            </div>
+            <p className="m-0 text-[11px] text-neutral-600">Tap one to see it full screen. Untick a photo below to take it out of the selection.</p>
+          </section>
+        );
+      })()}
       {notesChanged && !busy && (
         <p role="status" className="font-bold text-amber-700">Notes changed. Press Confirm selection to save them.</p>
       )}
@@ -544,6 +568,23 @@ function PhotoGallery({ initial, close }: { initial: Gallery; close: () => void 
         );
       })()}
     </div>
+  );
+}
+
+/** A chosen photo, small, in the "Chosen so far" row (its small copy). */
+function ChosenThumb({ photo, path, onOpen }: { photo: Photo; path: string; onOpen: () => void }) {
+  const box = useRef<HTMLButtonElement>(null);
+  const image = useAuthedImage(
+    `${workflowApi}${path}/image/${photo.id}?${new URLSearchParams({ group: photo.group, name: photo.name, preview: '1' })}`, box,
+  );
+  return (
+    <button ref={box} type="button" onClick={onOpen} title={untagged(photo.name)} aria-label={`See ${untagged(photo.name)}`}
+      className="relative block h-28 w-24 shrink-0 cursor-pointer border-2 border-gold bg-neutral-100">
+      {image.src
+        ? <img src={image.src} alt="" className="size-full object-cover" />
+        : <span className="flex size-full items-center justify-center text-[10px] text-neutral-500">{image.failed ? <ImageOff size={16} /> : '…'}</span>}
+      {isSent(photo) && <span className="absolute inset-x-0 bottom-0 bg-emerald-700 px-1 text-[9px] font-black uppercase text-white">In edits</span>}
+    </button>
   );
 }
 
