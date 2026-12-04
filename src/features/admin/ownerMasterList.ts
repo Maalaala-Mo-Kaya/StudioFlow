@@ -26,6 +26,23 @@ const stamp = new Intl.DateTimeFormat('en-PH', {
   timeZone: 'Asia/Manila', year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
 });
 const fileDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' });
+const manilaParts = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+const DAY_FORMAT = 'dd-mmm-yy';
+const TIME_FORMAT = 'dd-mmm-yy h:mm AM/PM';
+/**
+ * The row's date: the pictorial (or event) date, or, when none is set yet, when the client registered,
+ * with the time (Manila). Excel shows it as written, so it is built in UTC from the Manila parts.
+ */
+function dateOf(row: StudentExcelRow): { value: Date | null; numFmt: string } {
+  const pictorial = pictorialDate(row.date);
+  if (pictorial) return { value: pictorial, numFmt: DAY_FORMAT };
+  const created = row.created ? new Date(row.created.replace(' ', 'T')) : null;
+  if (!created || !Number.isFinite(created.getTime())) return { value: null, numFmt: DAY_FORMAT };
+  const parts = Object.fromEntries(manilaParts.formatToParts(created).map(({ type, value }) => [type, Number(value)]));
+  return { value: new Date(Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute)), numFmt: TIME_FORMAT };
+}
 const catalogWidth = (name: string) => Math.min(44, Math.max(24, Math.ceil(name.length / 2) + 4));
 const isMua = (column?: CatalogColumn) => column?.category === 'mua';
 const sum = (values: Record<string, number>) => Object.values(values).reduce((total, value) => total + value, 0);
@@ -202,7 +219,7 @@ export function buildOwnerMasterWorkbook(
 
   // ---- STUDIO pages ------------------------------------------------------------------------
   const detailColumns = [
-    { key: 'date', header: 'DATE OF PICTORIAL', width: 16, style: { numFmt: 'dd-mmm-yy' } },
+    { key: 'date', header: 'DATE OF PICTORIAL\n(or registered, with time)', width: 20, style: { numFmt: DAY_FORMAT } },
     { key: 'jobOrder', header: 'STUDIO #', width: 12, style: { numFmt: '@' } },
     { key: 'course', header: 'COURSE', width: 14 },
     { key: 'name', header: 'NAME', width: 32 },
@@ -254,10 +271,11 @@ export function buildOwnerMasterWorkbook(
           grand.set(column, (grand.get(column) ?? 0) + cents);
         }
         const row = sheet.addRow({
-          date: pictorialDate(student.date), jobOrder: student.jobOrder, course: student.course,
+          date: dateOf(student).value, jobOrder: student.jobOrder, course: student.course,
           name: student.name, packageCode: student.packageCode,
           ...Object.fromEntries(Object.entries(inRow).map(([column, cents]) => [column, cents / 100])),
         });
+        row.getCell('date').numFmt = dateOf(student).numFmt;
         if (student.discount && student.discountNote) row.getCell('credit').note = student.discountNote;
         const at = (column: string) => row.getCell(column).address;
         if (studioAddOns.length) row.getCell('additional').value = { formula: `ROUND(${range(studioAddOns, row.number)},2)`, result: f.additional / 100 };
@@ -350,7 +368,7 @@ export function buildOwnerMasterWorkbook(
   });
   const muaCatalog = [...muaPackages, ...muaAddOns];
   mua.columns = [
-    { key: 'date', header: 'DATE OF PICTORIAL / EVENT', width: 16, style: { numFmt: 'dd-mmm-yy' } },
+    { key: 'date', header: 'DATE OF PICTORIAL / EVENT\n(or registered, with time)', width: 20, style: { numFmt: DAY_FORMAT } },
     { key: 'jobOrder', header: 'STUDIO #', width: 12, style: { numFmt: '@' } },
     { key: 'school', header: 'SCHOOL / CLIENT TYPE', width: 16 },
     { key: 'course', header: 'COURSE / SESSION', width: 14 },
@@ -384,9 +402,10 @@ export function buildOwnerMasterWorkbook(
         muaGrand.set(column, (muaGrand.get(column) ?? 0) + cents);
       }
       const row = mua.addRow({
-        date: pictorialDate(client.date), jobOrder: client.jobOrder, school: code, course: client.course, name: client.name,
+        date: dateOf(client).value, jobOrder: client.jobOrder, school: code, course: client.course, name: client.name,
         ...Object.fromEntries(Object.entries(inRow).map(([column, cents]) => [column, cents / 100])),
       });
+      row.getCell('date').numFmt = dateOf(client).numFmt;
       const at = (column: string) => row.getCell(column).address;
       if (muaCatalog.length) {
         row.getCell('muaBilled').value = {
@@ -455,12 +474,16 @@ export function buildOwnerMasterWorkbook(
   }
   const byLast = mua.rowCount;
   const byTotal = mua.addRow(['', '', '', '', 'TOTAL BY ADD-ON']);
-  byTotal.font = { bold: true };
   for (const at of [6, 7, 8, 9]) {
     const column = byTotal.getCell(at).address.replace(/\d+/g, '');
     const result = [...sold.values()].reduce((total, item) => total + (at === 6 ? item.count * 100 : at === 7 ? item.billed : at === 8 ? item.share : item.billed - item.share), 0) / 100;
     byTotal.getCell(at).value = byLast >= byFirst ? { formula: `ROUND(SUM(${column}${byFirst}:${column}${byLast}),2)`, result } : 0;
     byTotal.getCell(at).numFmt = at === 6 ? '0' : PESO;
+  }
+  // Set apart like the TOTAL MUA row: gold, bold, ruled above and below.
+  styleTotals(byTotal, 9);
+  for (let column = 1; column <= 9; column++) {
+    byTotal.getCell(column).border = { top: { style: 'medium' }, bottom: { style: 'double' } };
   }
   const byCheck = mua.addRow(['', '', '', '', 'Check: STUDIO SHARE by add-on − TOTAL MUA studio share (must be ₱0.00)']);
   byCheck.font = { bold: true };
