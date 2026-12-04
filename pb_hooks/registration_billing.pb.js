@@ -71,6 +71,17 @@ onRecordCreate((e) => {
   e.record.set("revenue_review", null);
   e.record.set("revenue_discount", null);
   e.record.set("balance", Math.max(0, total - pricing.cents(e.record.getFloat("paid_amount"))) / 100);
+  // The downpayment the client said they will pay (whole pesos, less than the total). A hint for the
+  // cashier, never a charge: anything else becomes a full payment (whole total) or "not said" (0).
+  const planned = Math.floor(Number(e.record.get("planned_downpayment")) || 0);
+  if (e.record.getString("payment_type") !== "downpayment" || planned <= 0) {
+    e.record.set("planned_downpayment", 0);
+  } else if (planned * 100 >= total) {
+    e.record.set("payment_type", "full");
+    e.record.set("planned_downpayment", 0);
+  } else {
+    e.record.set("planned_downpayment", planned);
+  }
   return e.next();
 }, "registrations");
 

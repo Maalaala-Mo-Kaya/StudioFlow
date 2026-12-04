@@ -267,7 +267,8 @@ export function useCashierState() {
       confirmationAttempt.current = null;
       setSelectedReg(hydrated);
       setPaymentType(mode);
-      setAmountPaid('');
+      // Downpayment: start from what the client said at the kiosk; the cashier types what is handed over.
+      setAmountPaid(mode === 'initial' && (latest.planned_downpayment ?? 0) > 0 ? String(latest.planned_downpayment) : '');
       setRemarks('');
       setCashReceived('');
     } catch (err) {

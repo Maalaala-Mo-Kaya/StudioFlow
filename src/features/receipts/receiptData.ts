@@ -332,7 +332,7 @@ export function methodLabel(method: string): string {
 }
 
 export function paymentTypeLabel(payment: PaymentRecord): string {
-  if (payment.payment_type === 'initial') return 'Downpayment (50%)';
+  if (payment.payment_type === 'initial') return 'Downpayment';
   if (payment.payment_type === 'full') return 'Full Payment';
   return payment.balance_after === 0 && (payment.balance_before ?? 0) > 0 ? 'Final Settlement' : 'Additional Payment';
 }

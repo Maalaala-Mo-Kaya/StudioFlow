@@ -63,7 +63,7 @@ export const RegisterPage: React.FC = () => {
     options: ['gender', 'package_options'] as Field[],
     about: ['family_name', 'given_name', 'email', 'mobile_number', ...(hasOptions ? [] : ['gender', 'package_options'])] as Field[],
     school: ['organization', 'level', 'course', 'section', 'session_type', 'event_date', 'event_venue'] as Field[],
-    extras: ['makeup_look', 'makeup_look_note'] as Field[],
+    extras: ['makeup_look', 'makeup_look_note', 'downpayment'] as Field[],
     sign: ['signature'] as Field[],
   })[id];
 
@@ -128,8 +128,10 @@ export const RegisterPage: React.FC = () => {
   }
 
   const selectedPackage = form.packages.find((pkg) => pkg.id === form.selectedPackageId);
+  // Downpayment: what the client typed (any amount less than the total); 0 until they type one.
+  const typedDownpayment = Number(form.downpayment.trim()) || 0;
   const amountDueNow = selectedPackage && form.paymentType === 'downpayment'
-    ? Math.min(form.totalAmount, Math.round(Math.round(form.totalAmount * 100) / 200))
+    ? Math.min(form.totalAmount, typedDownpayment)
     : form.totalAmount;
   const optionLines = chosenOptionLines(form.packageOptionGroups.map((group) => ({
     group_id: group.id, group: group.name, replaces: group.replaces,
@@ -409,6 +411,8 @@ export const RegisterPage: React.FC = () => {
                 <h2 className="pb-2.5 border-b-2 border-line text-xs sm:text-sm font-black uppercase tracking-[0.15em] text-ink">Add-ons &amp; payment</h2>
                 <PackageSelectionSection
                   part="extras"
+                  downpayment={form.downpayment}
+                  onDownpaymentChange={form.setDownpayment}
                   packages={form.packages}
                   selectedPackageId={form.selectedPackageId}
                   onSelectPackage={form.setSelectedPackageId}
@@ -445,7 +449,9 @@ export const RegisterPage: React.FC = () => {
                         : [school?.name, level?.name, course?.code || course?.name, form.section, form.studentId && `ID ${form.studentId}`].filter(Boolean).join(' · ') || '—'],
                       ['extras', 'Add-ons · Studio', addOnLine(studioAddOns) || 'None'],
                       ['extras', 'Add-ons · MUA (on top of the package price)', addOnLine(muaAddOns) || 'None'],
-                      ['extras', 'Payment', form.paymentType === 'downpayment' ? '50% downpayment' : 'Full payment'],
+                      ['extras', 'Payment', form.paymentType === 'downpayment'
+                        ? `Downpayment ${formatCurrency(typedDownpayment, { exact: true })} now · ${formatCurrency(Math.max(0, form.totalAmount - typedDownpayment), { exact: true })} later`
+                        : 'Full payment'],
                     ] as [StepId, string, string][]).map(([id, title, value]) => (
                       <div key={title} className="flex items-start justify-between gap-3 p-3">
                         <div className="min-w-0">

@@ -31,7 +31,7 @@ export const REGISTRATION_TERMS_CLAUSES: ReadonlyArray<string> = [
 
 export const RECEIPT_TERMS_CLAUSES: ReadonlyArray<string> = [
   "The client agrees once they had seen and chosen their pictures and indicated the file names in the proofing form and he/she decided to do a retake, she/he will pay the full amount of the package again.",
-  'The client agrees to pay initial payment of half or full amount of the package chosen upon pictorial and pay the remaining balance first once the pictures are ready for printing. Pictures will only be printed after receipt of final/full payment within the aforementioned time period.',
+  'The client agrees to pay a downpayment of any amount, or the full amount, of the package chosen upon pictorial and pay the remaining balance first once the pictures are ready for printing. Pictures will only be printed after receipt of final/full payment within the aforementioned time period.',
   "Hi-Light studio takes ownership of the pictures and image files and may request the right to use for the production of the company's advertising materials such as tarpaulins and studio displays.",
   'The pictures will be available for pick up GENERALLY within 75 WORKING DAYS from the date of the pictorial but no later than 120 working days.',
   'Hi-Light studio has the right to dispose unclaimed jobs after 365 days from the date of its completion. ALL SOFTCOPIES WILL BE DISPOSED A YEAR AFTER FROM THE DATE OF THE PICTORIAL and NO REFUND for UNCLAIMED PICTURES.',
