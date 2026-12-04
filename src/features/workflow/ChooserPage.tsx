@@ -507,7 +507,7 @@ function PhotoGallery({ initial, close }: { initial: Gallery; close: () => void 
             </h3>
             <div className="flex gap-2 overflow-x-auto pb-1">
               {chosen.map((photo) => (
-                <ChosenThumb key={shown.version + photo.id} photo={photo} path={path} onOpen={() => openIn(photo)} />
+                <ChosenThumb key={photo.id} photo={photo} path={path} onOpen={() => openIn(photo)} />
               ))}
             </div>
             <p className="m-0 text-[11px] text-neutral-600">Tap one to see it full screen. Untick a photo below to take it out of the selection.</p>
@@ -519,7 +519,7 @@ function PhotoGallery({ initial, close }: { initial: Gallery; close: () => void 
       )}
       {stale && <p role="alert" className="font-bold text-red-700">The gallery changed. Reload it to see the latest photos and saved selection.</p>}
       {error && <p role="alert" className="font-bold text-red-700">{error}</p>}
-      <DataFeedback refreshing={live.loading || live.refreshing} error={live.error} onRetry={live.refresh} />
+      {live.error && <DataFeedback error={live.error} onRetry={live.refresh} />}
       {status && <p role="status" className="font-bold text-emerald-800">{status}</p>}
       {groups.map((group) => {
         const picked = group.photos.filter((photo) => selected.has(photo.id)).length;
@@ -547,7 +547,7 @@ function PhotoGallery({ initial, close }: { initial: Gallery; close: () => void 
             </h3>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
               {group.photos.map((photo, position) => (
-                <PhotoTile key={gallery.version + photo.id} photo={photo} path={path} checked={selected.has(photo.id)}
+                <PhotoTile key={photo.id} photo={photo} path={path} checked={selected.has(photo.id)}
                   onToggle={() => toggle(photo.id)} disabled={busy || stale} onPreview={() => setViewer({ code: group.code, index: position })}
                   note={notes[photo.id] ?? ''} onNote={(text) => editNote(photo.id, text)} />
               ))}

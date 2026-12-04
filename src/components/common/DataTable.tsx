@@ -276,7 +276,8 @@ export function DataTable<Row, Id extends string = string>({
             : paged.map((row) => <Fragment key={getRowId(row)}>{renderCompactRow(row)}</Fragment>)}
         </div>
       )}
-      {!blocked && (refreshing || error) && <DataFeedback {...feedback} className="border-t border-line px-3 py-2 text-center" />}
+      {/* A background refresh shows nothing (a line coming and going made the table jump); a failed one says so. */}
+      {!blocked && error && <DataFeedback {...feedback} refreshing={false} className="border-t border-line px-3 py-2 text-center" />}
       {pagination !== false && (
         <TablePagination label={`${label} pagination`} pageLabel={`${range.page} / ${range.totalPages}`}
           summary={loading || (error && !paged.length) ? undefined : `Showing ${range.start}–${range.end} of ${total}`}
