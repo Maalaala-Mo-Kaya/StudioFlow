@@ -5,7 +5,7 @@ import { REQUEST_KINDS, type OwnerFileGroup, type OwnerFileInfo, type OwnerReque
 
 const GROUPS: { id: OwnerFileGroup; title: string; about: string }[] = [
   { id: 'audit', title: 'Audit Export', about: 'Summary with checks, every job order, payment, refund and discount, by school and package.' },
-  { id: 'overall', title: 'Overall Excel', about: 'Every job order by school (or by level), with the Studio / MUA split and the MUA payout sheets.' },
+  { id: 'overall', title: 'Overall Excel', about: 'Every job order by school (or by level), with the Studio / MUA split and the MUA payout sheets; and the owner master list, with Studio and MUA money apart and who gets each MUA charge.' },
   { id: 'mua', title: 'MUA performance & payouts', about: 'Each artist\'s completed services, earnings, what was paid and what is owed.' },
   { id: 'dayclose', title: 'Cashier day close', about: 'Each cashier\'s count beside the system, with every recount.' },
   { id: 'ledger', title: 'Settlement & ledger', about: 'Every client\'s billing, payments, balance and refunds (CSV, opens in Excel).' },

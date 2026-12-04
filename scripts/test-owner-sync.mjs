@@ -227,7 +227,12 @@ test('the sync sends the figures, every file and the day close, and only what ch
   // Every standard file, put back together from its pieces.
   const files = (await getDocs(collection(s.owner, 'ownerFiles'))).docs.map((file) => file.id).filter((key) => !key.startsWith('request-')).sort();
   assert.deepEqual(files, ['audit-all', 'audit-month', 'audit-today', 'dayclose-month', 'ledger-all', 'mua-all', 'mua-month', 'mua-today',
-    'overall-levels-all', 'overall-master-all', 'overall-master-month']);
+    'overall-levels-all', 'overall-master-all', 'overall-master-month', 'owner-master-all', 'owner-master-month']);
+  // As on Admin → Analytics: expenses per period (none here) and the ledger check (all match).
+  assert.deepEqual([summary.periods.all.expenses, summary.ledgerMismatches], [0, 0]);
+  const ownerMaster = new ExcelJS.Workbook();
+  await ownerMaster.xlsx.load((await readFile(s.owner, 'owner-master-all')).bytes);
+  assert.ok(ownerMaster.getWorksheet('SUMMARY'), ownerMaster.worksheets.map((sheet) => sheet.name).join());
   const audit = await readFile(s.owner, 'audit-all');
   assert.ok(audit.info.chunks > 1, 'a file in several pieces');
   const book = new ExcelJS.Workbook();

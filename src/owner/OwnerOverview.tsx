@@ -44,6 +44,16 @@ export const OwnerOverview: React.FC<{ summary: OwnerSummary }> = ({ summary }) 
           note="Downpayments on orders with Studio and MUA charges, split when fully paid" />
       </div>
 
+      {/* As on Admin → Analytics: money out, and what the studio keeps after it (MUA money is the team's). */}
+      {data.expenses !== undefined && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Card label="Expenses" value={peso(data.expenses)} tone={data.expenses > 0 ? 'red' : undefined}
+            note={`Money the studio spent ${words}, by the day spent (voided ones not counted)`} />
+          <Card label="Studio net after expenses" value={peso(Math.round((totals.revenue.studio - data.expenses) * 100) / 100)}
+            note="Studio revenue − expenses (MUA money is paid to the MUA team, so it is left out)" />
+        </div>
+      )}
+
       <p role="status" className={`m-0 flex items-start gap-2 border p-3 text-xs ${data.balanced
         ? 'border-emerald-400 bg-emerald-50 text-emerald-900' : 'border-red-300 bg-red-50 text-red-800'}`}>
         {data.balanced ? <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" /> : <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />}
@@ -51,6 +61,19 @@ export const OwnerOverview: React.FC<{ summary: OwnerSummary }> = ({ summary }) 
           ? `Balanced: gross ${peso(totals.gross)} = paid ${peso(totals.paidOnOrders - totals.refundedOnOrders)} + balances ${peso(totals.outstanding)}${totals.overpaid ? ` − overpaid ${peso(totals.overpaid)}` : ''}. Collections ${peso(cash)} include ${peso(totals.collectionsOnEarlierOrders - totals.refundsOnEarlierOrders)} for older job orders.`
           : 'The totals do not add up for this period. Download the Audit Export and check its Summary sheet, or ask the admin.'}
       </p>
+      {/* The ledger check: the figures the cashier and the prints read, against the receipts. */}
+      {summary.ledgerMismatches !== undefined && (summary.ledgerMismatches > 0 ? (
+        <p role="alert" className="m-0 flex items-start gap-2 border border-red-300 bg-red-50 p-3 text-xs text-red-800">
+          <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
+          {summary.ledgerMismatches} job order{summary.ledgerMismatches === 1 ? '\'s' : 's\''} saved paid / balance figures differ from {summary.ledgerMismatches === 1 ? 'its' : 'their'} receipts.
+          The figures above come from the receipts; the admin fixes the saved ones with Recalculate in StudioFlow (Clients Directory or Settlement &amp; Ledger).
+        </p>
+      ) : (
+        <p role="status" className="m-0 flex items-start gap-2 border border-emerald-400 bg-emerald-50 p-3 text-xs text-emerald-900">
+          <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
+          Ledger check: every job order's saved paid and balance figures match its receipts.
+        </p>
+      ))}
       {summary.unallocatedOrders > 0 && (
         <p role="alert" className="m-0 border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
           {summary.unallocatedOrders} job order{summary.unallocatedOrders === 1 ? ' has' : 's have'} charges with no Studio / MUA type, so part of the cash can't be split. The admin fixes this in StudioFlow (Analytics shows the list).

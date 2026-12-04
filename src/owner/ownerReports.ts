@@ -10,6 +10,8 @@ import { buildRegistrationsCsv } from '../utils/csv.ts';
 import { revenueTerms } from '../utils/revenue.ts';
 import type { OwnerFileGroup, OwnerGroup, OwnerPeriod, OwnerPeriodId, OwnerRequestKind, OwnerSummary } from './ownerTypes.ts';
 import { excelBytes } from '../utils/excelBytes.ts';
+import { expensesTotal } from '../features/expenses/expenseTotals.ts';
+import type { Expense } from '../features/expenses/expenses.ts';
 
 // The owner's figures and files, built on the studio PC by the owner sync (scripts/owner-sync, which
 // loads this file through Vite). Everything comes from the same code as Admin → Analytics and the
@@ -29,6 +31,10 @@ export interface OwnerSource {
   organizations: Organization[];
   packages: Package[];
   dayClose: DayCloseReport;
+  /** Every expense (GET /api/studioflow/expenses), for Expenses and Studio net after expenses. */
+  expenses?: readonly Expense[];
+  /** Job orders whose saved figures differ from their receipts (GET /api/studioflow/ledger-check). */
+  ledgerMismatches?: number;
 }
 
 const group = (item: AuditGroup): OwnerGroup => ({
@@ -61,6 +67,8 @@ export function buildSummary(source: OwnerSource, now = Date.now()): OwnerSummar
       id, label: starts[id].label, since: starts[id].since, totals: data.totals,
       balanced: data.ordersBalanced && data.paymentsBalanced,
       bySchool: data.bySchool.filter(active).map(group), byPackage: data.byPackage.filter(active).map(group),
+      // Same rule as the Admin → Analytics cards: counted expenses from the period's first day.
+      ...(source.expenses ? { expenses: expensesTotal(source.expenses, starts[id].from ?? '') } : {}),
     };
     return [id, period];
   })) as Record<OwnerPeriodId, OwnerPeriod>;
@@ -68,6 +76,7 @@ export function buildSummary(source: OwnerSource, now = Date.now()): OwnerSummar
     studio: STUDIO_INFO.name, builtAt: new Date(now).toISOString(), day: manilaDay(now), periods, dayClose: source.dayClose,
     unallocatedOrders: source.registrations.filter((reg) => reg.status !== 'cancelled' && revenueTerms(reg).unallocated > 0).length,
     counts: { registrations: source.registrations.length, payments: source.payments.length, refunds: source.refunds.length },
+    ...(source.ledgerMismatches !== undefined ? { ledgerMismatches: source.ledgerMismatches } : {}),
   };
 }
 
@@ -104,6 +113,19 @@ function overallFile(excel: StudentExcelData, key: string, title: string, scope:
     fileName: `StudioFlow-Overall-${name}-${manilaDay(now)}.xlsx`,
     fingerprint: JSON.stringify(['overall', scope, range, excel]),
     build: () => bytesOf(buildStudentWorkbook(excel, scope, range, new Date(now))),
+  };
+}
+
+/** Admin → Export → Owner master list (Studio and MUA apart), from the same data as the Overall Excel. */
+function ownerMasterFile(excel: StudentExcelData, key: string, range: DateRange, period: string, name: string, now: number): OwnerFileSpec {
+  return {
+    key, group: 'overall', title: 'Owner master list · Studio and MUA apart', period, mime: XLSX,
+    fileName: `StudioFlow-OwnerMasterList-${name}-${manilaDay(now)}.xlsx`,
+    fingerprint: JSON.stringify(['owner-master', range, excel]),
+    build: async () => {
+      const { buildOwnerMasterWorkbook } = await import('../features/admin/ownerMasterList.ts');
+      return bytesOf(buildOwnerMasterWorkbook(excel, range, new Date(now)));
+    },
   };
 }
 
@@ -155,6 +177,8 @@ export function standardFiles(
     auditFile(source, 'audit-all', 'All Time', undefined, 'AllTime', now),
     overallFile(extra.excel, 'overall-master-all', 'Overall Excel · all schools', { kind: 'master' }, {}, 'All time', 'Master', now),
     overallFile(extra.excel, 'overall-levels-all', 'Overall Excel · by level', { kind: 'levels' }, {}, 'All time', 'ByLevel', now),
+    ownerMasterFile(extra.excel, 'owner-master-month', { from: starts.month.from, to: day }, 'This month', 'ThisMonth', now),
+    ownerMasterFile(extra.excel, 'owner-master-all', {}, 'All time', 'AllTime', now),
     muaFile(extra.mua.all, 'mua-all', 'All time', mua.all.from, mua.all.to),
     {
       key: 'ledger-all', group: 'ledger', title: 'Settlement & ledger (CSV)', period: 'All time', mime: 'text/csv;charset=utf-8',

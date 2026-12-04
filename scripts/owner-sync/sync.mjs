@@ -101,15 +101,23 @@ export function createOwnerSync(config, reports, log = console.log) {
   /** The records, with the same queries as Admin → Analytics. */
   async function readSource(now) {
     const day = reports.manilaDay(now);
-    const [registrations, payments, refunds, organizations, packages, dayClose] = await Promise.all([
+    // Expenses and the ledger check, as on Admin → Analytics (left out if the server can't give them).
+    const optional = (promise) => promise.catch((error) => { log('Owner sync: ' + (error?.message || error)); return undefined; });
+    const [registrations, payments, refunds, organizations, packages, dayClose, expenses, ledgerCheck] = await Promise.all([
       studio.collection('registrations').getFullList({ sort: '-created', expand: 'organization,level,course,package,session_type', requestKey: null }),
       studio.collection('payments').getFullList({ sort: 'created', requestKey: null }),
       studio.collection('refunds').getFullList({ sort: 'created', requestKey: null }),
       studio.collection('organizations').getFullList({ requestKey: null }),
       studio.collection('packages').getFullList({ requestKey: null }),
       send('/api/studioflow/day-close/report', { query: { from: addDays(day, -(DAY_CLOSE_DAYS - 1)), to: day } }),
+      optional(send('/api/studioflow/expenses')),
+      optional(send('/api/studioflow/ledger-check')),
     ]);
-    return { registrations, payments, refunds, organizations, packages, dayClose };
+    return {
+      registrations, payments, refunds, organizations, packages, dayClose,
+      expenses: Array.isArray(expenses?.rows) ? expenses.rows : undefined,
+      ledgerMismatches: Array.isArray(ledgerCheck?.mismatches) ? ledgerCheck.mismatches.length : undefined,
+    };
   }
 
   async function putSummary(summary) {

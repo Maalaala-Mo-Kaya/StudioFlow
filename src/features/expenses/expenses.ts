@@ -70,11 +70,7 @@ export const PAID_FROM_LABEL: Record<Expense['paidFrom'], string> = {
 
 export const manilaToday = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
 
-/** Counted expenses (not voided) spent from `from` (inclusive; empty = all time), in pesos. */
-export function expensesTotal(rows: readonly Expense[], from = '', to = '') {
-  return Math.round(rows.reduce((sum, row) => (!row.voided && (!from || row.day >= from) && (!to || row.day <= to)
-    ? sum + Math.round(row.amount * 100) : sum), 0)) / 100;
-}
+export { expensesTotal } from './expenseTotals';
 
 /** Counted expenses per category, biggest first. */
 export function byCategory(rows: readonly Expense[]) {
