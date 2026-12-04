@@ -16,6 +16,23 @@ import {
   LEVEL_ORDER, MUA_FILL, PESO, WALKIN_SCHOOL, expensesInRange, inRange, pictorialDate, rangeLabel, sheetName, writeExpensesSheet,
   type CatalogColumn, type DateRange, type StudentExcelData, type StudentExcelRow,
 } from './studentExcel';
+import type { MuaPayoutLine } from './muaPayouts';
+
+/** Who gets an MUA charge that no artist finished at the MUA station. */
+const MUA_TEAM = 'MUA team (shared)';
+const NOT_DONE = 'Not done yet';
+/** One MUA charge on a job order, and who gets it. */
+interface Credit {
+  who: string;
+  row: StudentExcelRow;
+  /** "addon:<id>" / "package:<id>". */
+  charge: string;
+  name: string;
+  billed: number;
+  share: number;
+  /** The artist's completion of it (MUA station on). */
+  line?: MuaPayoutLine;
+}
 
 const peso = { numFmt: PESO };
 const BLACK = 'FF0A0A0A';
@@ -177,7 +194,7 @@ const round2 = (value: number) => Math.round(value * 100) / 100;
 const ref = (sheet: string, cell: string) => `'${sheet.replace(/'/g, "''")}'!${cell}`;
 
 export function buildOwnerMasterWorkbook(
-  { packages, addOns, rows: allRows, expenses = [] }: StudentExcelData,
+  { packages, addOns, rows: allRows, expenses = [], mua: artistData }: StudentExcelData,
   range: DateRange = {},
   now = new Date(),
 ) {
@@ -360,10 +377,53 @@ export function buildOwnerMasterWorkbook(
     return { code, name, result: writeStudioSheet(sheetName(`${code} STUDIO`, used), bySchool.get(key) ?? [], walkin, !walkin) };
   });
 
+  // ---- Who gets each MUA charge ------------------------------------------------------------
+  // The artist whose completion (MUA station) was for it; else the MUA team when it is shared money
+  // (wardrobe, or makeup while the station was off); else nobody has done it yet.
+  const chargeName = (key: string) => (key.startsWith('package:') ? packageById.get(key.slice(8))?.name : addOnById.get(key.slice(6))?.name) ?? 'MUA charge';
+  const linesByJob = new Map<string, MuaPayoutLine[]>();
+  for (const line of artistData?.lines ?? []) linesByJob.set(line.jobId, [...(linesByJob.get(line.jobId) ?? []), line]);
+  const sharedByJob = new Map<string, Set<string>>();
+  for (const line of artistData?.shared ?? []) {
+    sharedByJob.set(line.jobId, new Set([...(sharedByJob.get(line.jobId) ?? []), line.item.trim().toLowerCase()]));
+  }
+  const credits: Credit[] = [];
+  const creditsOf = new Map<StudentExcelRow, Credit[]>();
+  for (const row of rows) {
+    const f = figuresOf(row);
+    const lines = row.id ? linesByJob.get(row.id) ?? [] : [];
+    const claimed = new Map<string, MuaPayoutLine>();
+    // First by what each completion says it was for, then by the service's name.
+    for (const line of lines) {
+      for (const source of line.sources ?? []) {
+        const key = source.startsWith('package:') ? source : `addon:${source.replace(/^add_on:/, '')}`;
+        if (key in f.mua && !claimed.has(key)) claimed.set(key, line);
+      }
+    }
+    const used = new Set(claimed.values());
+    for (const line of lines.filter((item) => !used.has(item))) {
+      const key = Object.keys(f.mua).find((charge) => !claimed.has(charge) && chargeName(charge).trim().toLowerCase() === line.service.trim().toLowerCase());
+      if (key) claimed.set(key, line);
+    }
+    const shared = row.id ? sharedByJob.get(row.id) : undefined;
+    const mine: Credit[] = Object.entries(f.mua).map(([charge, billed]) => {
+      const line = claimed.get(charge);
+      const name = chargeName(charge);
+      const who = line ? line.artistName || 'Artist' : shared?.has(name.trim().toLowerCase()) ? MUA_TEAM : NOT_DONE;
+      return { who, row, charge, name, billed, share: f.shares[charge] ?? 0, line };
+    });
+    creditsOf.set(row, mine);
+    credits.push(...mine);
+  }
+  credits.sort((a, b) => a.who.localeCompare(b.who) || (a.line?.completedAt ?? '').localeCompare(b.line?.completedAt ?? '')
+    || a.row.name.localeCompare(b.row.name));
+  /** The ARTIST cell of a client: everyone who gets part of their MUA money. */
+  const artistsOf = (row: StudentExcelRow) => [...new Set((creditsOf.get(row) ?? []).map((credit) => credit.who))].join(' · ');
+
   // ---- MUA & SHARES page -------------------------------------------------------------------
   const muaTitle = sheetName('MUA & SHARES', used);
   const mua = workbook.addWorksheet(muaTitle, {
-    views: [{ state: 'frozen', xSplit: 5, ySplit: 1 }],
+    views: [{ state: 'frozen', xSplit: 6, ySplit: 1 }],
     properties: { tabColor: { argb: MUA_FILL } },
   });
   const muaCatalog = [...muaPackages, ...muaAddOns];
@@ -373,11 +433,12 @@ export function buildOwnerMasterWorkbook(
     { key: 'school', header: 'SCHOOL / CLIENT TYPE', width: 16 },
     { key: 'course', header: 'COURSE / SESSION', width: 14 },
     { key: 'name', header: 'NAME', width: 32 },
+    { key: 'artist', header: 'ARTIST\n(who did the makeup)', width: 24 },
     ...muaCatalog,
     ...MUA_MONEY.map((column) => ({ ...column, width: 18, style: peso })),
   ];
   const muaKeys = new Set([...muaCatalog.map(({ key }) => key), ...MUA_MONEY.map(({ key }) => key)]);
-  styleHeader(mua, 5, muaKeys, 90);
+  styleHeader(mua, 6, muaKeys, 90);
   mua.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '1:1' };
   mua.headerFooter.oddFooter = `&L${STUDIO_INFO.name} · MUA & shares · ${period}&RPage &P of &N`;
   const muaLetter = (key: string) => mua.getColumn(key).letter;
@@ -403,6 +464,7 @@ export function buildOwnerMasterWorkbook(
       }
       const row = mua.addRow({
         date: dateOf(client).value, jobOrder: client.jobOrder, school: code, course: client.course, name: client.name,
+        artist: artistsOf(client),
         ...Object.fromEntries(Object.entries(inRow).map(([column, cents]) => [column, cents / 100])),
       });
       row.getCell('date').numFmt = dateOf(client).numFmt;
@@ -445,14 +507,115 @@ export function buildOwnerMasterWorkbook(
   styleTotals(muaTotal, mua.columnCount);
   styleTotals(muaCount, mua.columnCount);
 
-  // Studio share by MUA add-on: each add-on sold, its share, and the split.
+  // MUA COLLECTED / shares explained under the clients.
   mua.addRow([]);
-  const byTitle = mua.addRow({ name: 'STUDIO SHARE BY MUA ADD-ON' });
-  byTitle.font = { bold: true, size: 12 };
-  const byHead = mua.addRow(['ADD-ON', '', 'PRICE NOW', 'SHARE NOW', 'NAME', 'SOLD', 'BILLED', 'STUDIO SHARE', 'MUA TEAM SHARE']);
-  byHead.font = { bold: true };
-  byHead.eachCell((cell) => { cell.border = { bottom: { style: 'medium' } }; });
-  const byFirst = mua.rowCount + 1;
+  mua.addRow({ name: 'ARTIST: who did the makeup (MUA station), "MUA team (shared)" for wardrobe or makeup while the MUA station was off, "Not done yet" when no artist has finished it. MUA COLLECTED: each payment covers the MUA charges first, then Studio. STUDIO SHARE: the share set on each MUA add-on when it was sold (orders sold before shares were set use the share now). MUA TEAM SHARE = MUA BILLED − STUDIO SHARE. MUA services are never discounted. Who gets the money: MUA BY ARTIST sheet; shares per add-on: SHARES BY ADD-ON sheet.' })
+    .font = { italic: true };
+
+  // ---- MUA BY ARTIST: who did whose makeup, and who gets the money -------------------------
+  const artistTitle = sheetName('MUA BY ARTIST', used);
+  const artistSheet = workbook.addWorksheet(artistTitle, { properties: { tabColor: { argb: MUA_FILL } } });
+  artistSheet.columns = [
+    { key: 'who', width: 28 }, { key: 'done', width: 20 }, { key: 'jobOrder', width: 12, style: { numFmt: '@' } },
+    { key: 'client', width: 32 }, { key: 'school', width: 16 }, { key: 'service', width: 30 },
+    { key: 'billed', width: 16, style: peso }, { key: 'share', width: 16, style: peso }, { key: 'theirs', width: 18, style: peso },
+    { key: 'paid', width: 22 }, { key: 'payout', width: 14 },
+  ];
+  const purple = (row: Row) => row.eachCell((cell) => {
+    cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: MUA_FILL } };
+    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+  });
+  artistSheet.getCell('A1').value = 'WHO GETS THE MUA MONEY';
+  artistSheet.getCell('A1').font = { bold: true, size: 14 };
+  artistSheet.getCell('A2').value = `Job orders dated ${period}. Each MUA charge goes to the artist who did it at the MUA station; the studio keeps its share.`;
+  const whoHead = artistSheet.getRow(4);
+  whoHead.values = ['WHO GETS IT', 'SERVICES', 'CLIENTS', '', '', '', 'BILLED', 'STUDIO SHARE', 'THEIR SHARE', 'SERVICES PAID OUT (MUA Payouts)'];
+  whoHead.height = 34;
+  purple(whoHead);
+  const people = [...new Set(credits.map((credit) => credit.who))].sort((a, b) => {
+    const rank = (who: string) => (who === MUA_TEAM ? 1 : who === NOT_DONE ? 2 : 0);
+    return rank(a) - rank(b) || a.localeCompare(b);
+  });
+  const detailFirst = 5 + people.length + 4;
+  const whoFirst = 5;
+  // The summary lines add up the detail lines below (SUMIF on WHO), so both always agree.
+  const detailLast = detailFirst + credits.length - 1;
+  const sumIf = (letter: string, at: number) => credits.length
+    ? `ROUND(SUMIF($A$${detailFirst}:$A$${detailLast},$A$${at},${letter}$${detailFirst}:${letter}$${detailLast}),2)` : '0';
+  for (const who of people) {
+    const mine = credits.filter((credit) => credit.who === who);
+    const line = artistSheet.addRow({ who });
+    const at = line.number;
+    line.getCell('done').value = { formula: credits.length ? `COUNTIF($A$${detailFirst}:$A$${detailLast},$A$${at})` : '0', result: mine.length };
+    line.getCell('jobOrder').value = new Set(mine.map((credit) => credit.row)).size;
+    line.getCell('jobOrder').numFmt = '0';
+    line.getCell('done').numFmt = '0';
+    const billed = mine.reduce((total, credit) => total + credit.billed, 0);
+    const share = mine.reduce((total, credit) => total + credit.share, 0);
+    line.getCell('billed').value = { formula: sumIf('G', at), result: billed / 100 };
+    line.getCell('share').value = { formula: sumIf('H', at), result: share / 100 };
+    line.getCell('theirs').value = { formula: sumIf('I', at), result: (billed - share) / 100 };
+    line.getCell('paid').value = mine.filter((credit) => credit.line?.payoutNo).length;
+    line.getCell('paid').numFmt = '0';
+    if (who === MUA_TEAM || who === NOT_DONE) line.getCell('who').font = { italic: true };
+  }
+  const whoLast = artistSheet.rowCount;
+  const whoTotal = artistSheet.addRow({ who: 'TOTAL MUA' });
+  const creditSum = (pick: (credit: Credit) => number) => credits.reduce((total, credit) => total + pick(credit), 0) / 100;
+  for (const [key, result] of [['billed', creditSum((c) => c.billed)], ['share', creditSum((c) => c.share)], ['theirs', creditSum((c) => c.billed - c.share)]] as const) {
+    const letter = artistSheet.getColumn(key).letter;
+    whoTotal.getCell(key).value = people.length ? { formula: `ROUND(SUM(${letter}${whoFirst}:${letter}${whoLast}),2)`, result } : 0;
+  }
+  styleTotals(whoTotal, 10);
+  for (let column = 1; column <= 10; column++) whoTotal.getCell(column).border = { top: { style: 'medium' }, bottom: { style: 'double' } };
+  const whoCheck = artistSheet.addRow({ who: 'Check: BILLED − MUA & SHARES total (must be ₱0.00)' });
+  whoCheck.font = { bold: true };
+  whoCheck.getCell('billed').value = { formula: `ROUND(G${whoTotal.number}-${ref(muaTitle, `${muaColumns.muaBilled.letter}${muaTotal.number}`)},2)`, result: 0 };
+  artistSheet.addRow([]);
+  // Each charge: who did it, for whom, and what they get.
+  const detailHead = artistSheet.addRow(['WHO GETS IT', 'DONE ON', 'STUDIO #', 'CLIENT', 'SCHOOL / CLIENT TYPE', 'SERVICE', 'BILLED', 'STUDIO SHARE', 'THEIR SHARE', 'CLIENT PAID THE MUA PART?', 'PAYOUT #']);
+  detailHead.height = 34;
+  purple(detailHead);
+  if (detailHead.number + 1 !== detailFirst) throw new Error('MUA BY ARTIST layout');
+  for (const credit of credits) {
+    const f = figuresOf(credit.row);
+    const done = credit.line?.completedAt ? new Date(credit.line.completedAt.replace(' ', 'T')) : null;
+    const line = artistSheet.addRow({
+      who: credit.who, jobOrder: credit.row.jobOrder, client: credit.row.name,
+      school: credit.row.level === 'walkin' ? 'WALK-IN' : credit.row.schoolCode || credit.row.schoolName || '',
+      service: credit.name, billed: credit.billed / 100, share: credit.share / 100,
+      paid: f.muaToCollect ? `No: ${formatCurrency(f.muaToCollect / 100, { exact: true })} to collect` : 'Yes',
+      payout: credit.line?.payoutNo || '',
+    });
+    if (done && Number.isFinite(done.getTime())) {
+      const parts = Object.fromEntries(manilaParts.formatToParts(done).map(({ type, value }) => [type, Number(value)]));
+      line.getCell('done').value = new Date(Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute));
+      line.getCell('done').numFmt = TIME_FORMAT;
+    }
+    line.getCell('theirs').value = { formula: `ROUND(G${line.number}-H${line.number},2)`, result: (credit.billed - credit.share) / 100 };
+  }
+  if (credits.length) artistSheet.autoFilter = { from: { row: detailHead.number, column: 1 }, to: { row: artistSheet.rowCount, column: 11 } };
+  artistSheet.views = [{ state: 'frozen', ySplit: 4 }];
+  artistSheet.addRow([]);
+  artistSheet.addRow({ who: 'BILLED: the price on the job order. MUA Payouts pay artists from their own records (with any adjustments made in MUA Performance). MUA team (shared): wardrobe, or makeup while the MUA station was off, split by the team. Not done yet: no artist has finished it at the MUA station.' })
+    .font = { italic: true };
+  artistSheet.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+  artistSheet.headerFooter.oddFooter = `&L${STUDIO_INFO.name} · MUA by artist · ${period}&RPage &P of &N`;
+
+  // ---- SHARES BY ADD-ON: each MUA add-on sold, its studio share, and the split -------------
+  const sharesTitle = sheetName('SHARES BY ADD-ON', used);
+  const sharesSheet = workbook.addWorksheet(sharesTitle, {
+    views: [{ state: 'frozen', ySplit: 1 }], properties: { tabColor: { argb: MUA_FILL } },
+  });
+  sharesSheet.columns = [
+    { key: 'code', header: 'CODE', width: 14 }, { key: 'name', header: 'MUA ADD-ON', width: 34 },
+    { key: 'price', header: 'PRICE NOW', width: 14, style: peso }, { key: 'shareNow', header: 'STUDIO SHARE NOW', width: 16, style: peso },
+    { key: 'sold', header: 'SOLD', width: 10, style: { numFmt: '0' } }, { key: 'billed', header: 'BILLED', width: 16, style: peso },
+    { key: 'share', header: 'STUDIO SHARE', width: 16, style: peso }, { key: 'team', header: 'MUA TEAM SHARE', width: 18, style: peso },
+  ];
+  sharesSheet.getRow(1).height = 34;
+  purple(sharesSheet.getRow(1));
   const sold = new Map<string, { count: number; billed: number; share: number }>();
   for (const row of rows) {
     const f = figuresOf(row);
@@ -467,31 +630,31 @@ export function buildOwnerMasterWorkbook(
   }
   for (const [column, { count, billed, share }] of [...sold].sort((a, b) => b[1].billed - a[1].billed)) {
     const item = addOnById.get(column.slice(6));
-    const line = mua.addRow([item?.code || '', '', (item?.amount ?? 0), (item?.share ?? 0), item?.name ?? 'Add-on', count, billed / 100, share / 100]);
-    for (const at of [3, 4, 7, 8, 9]) line.getCell(at).numFmt = PESO;
-    line.getCell(6).numFmt = '0';
-    line.getCell(9).value = { formula: `ROUND(G${line.number}-H${line.number},2)`, result: (billed - share) / 100 };
+    const line = sharesSheet.addRow({
+      code: item?.code || '', name: item?.name ?? 'Add-on', price: item?.amount ?? 0, shareNow: item?.share ?? 0,
+      sold: count, billed: billed / 100, share: share / 100,
+    });
+    line.getCell('team').value = { formula: `ROUND(F${line.number}-G${line.number},2)`, result: (billed - share) / 100 };
   }
-  const byLast = mua.rowCount;
-  const byTotal = mua.addRow(['', '', '', '', 'TOTAL BY ADD-ON']);
-  for (const at of [6, 7, 8, 9]) {
-    const column = byTotal.getCell(at).address.replace(/\d+/g, '');
-    const result = [...sold.values()].reduce((total, item) => total + (at === 6 ? item.count * 100 : at === 7 ? item.billed : at === 8 ? item.share : item.billed - item.share), 0) / 100;
-    byTotal.getCell(at).value = byLast >= byFirst ? { formula: `ROUND(SUM(${column}${byFirst}:${column}${byLast}),2)`, result } : 0;
-    byTotal.getCell(at).numFmt = at === 6 ? '0' : PESO;
+  const soldLast = sharesSheet.rowCount;
+  const soldTotal = sharesSheet.addRow({ name: 'TOTAL BY ADD-ON' });
+  const soldSum = (pick: (item: { count: number; billed: number; share: number }) => number) => [...sold.values()].reduce((total, item) => total + pick(item), 0);
+  for (const [key, result] of [['sold', soldSum((i) => i.count)], ['billed', soldSum((i) => i.billed) / 100], ['share', soldSum((i) => i.share) / 100],
+    ['team', soldSum((i) => i.billed - i.share) / 100]] as const) {
+    const letter = sharesSheet.getColumn(key).letter;
+    soldTotal.getCell(key).value = soldLast >= 2 ? { formula: `ROUND(SUM(${letter}2:${letter}${soldLast}),2)`, result } : 0;
   }
-  // Set apart like the TOTAL MUA row: gold, bold, ruled above and below.
-  styleTotals(byTotal, 9);
-  for (let column = 1; column <= 9; column++) {
-    byTotal.getCell(column).border = { top: { style: 'medium' }, bottom: { style: 'double' } };
-  }
-  const byCheck = mua.addRow(['', '', '', '', 'Check: STUDIO SHARE by add-on − TOTAL MUA studio share (must be ₱0.00)']);
-  byCheck.font = { bold: true };
-  byCheck.getCell(8).value = { formula: `ROUND(H${byTotal.number}-${muaColumns.share.letter}${muaTotal.number},2)`, result: 0 };
-  byCheck.getCell(8).numFmt = PESO;
-  mua.addRow([]);
-  mua.addRow({ name: 'MUA COLLECTED: each payment covers the MUA charges first, then Studio. STUDIO SHARE: the share set on each MUA add-on when it was sold (orders sold before shares were set use the share now). MUA TEAM SHARE = MUA BILLED − STUDIO SHARE. MUA services are never discounted.' })
+  // Set apart like the other totals: gold, bold, ruled above and below.
+  styleTotals(soldTotal, 8);
+  for (let column = 1; column <= 8; column++) soldTotal.getCell(column).border = { top: { style: 'medium' }, bottom: { style: 'double' } };
+  const soldCheck = sharesSheet.addRow({ name: 'Check: STUDIO SHARE − MUA & SHARES total studio share (must be ₱0.00)' });
+  soldCheck.font = { bold: true };
+  soldCheck.getCell('share').value = { formula: `ROUND(G${soldTotal.number}-${ref(muaTitle, `${muaColumns.share.letter}${muaTotal.number}`)},2)`, result: 0 };
+  sharesSheet.addRow([]);
+  sharesSheet.addRow({ name: 'STUDIO SHARE: as set on each add-on when it was sold (orders sold before shares were set use the share now). MUA packages have no share.' })
     .font = { italic: true };
+  sharesSheet.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+  sharesSheet.headerFooter.oddFooter = `&L${STUDIO_INFO.name} · Studio shares by MUA add-on · ${period}&RPage &P of &N`;
 
   // ---- EXPENSES ----------------------------------------------------------------------------
   const expenseTotals = writeExpensesSheet(workbook, sheetName('EXPENSES', used), expensesInRange(expenses, range), period);
@@ -569,6 +732,8 @@ export function buildOwnerMasterWorkbook(
     ['team', 'MUA team share (billed − studio share)'],
   ] as const) line('MUA', name, muaRef(key), muaColumns[key].result, true);
 
+  summary.addRow({ name: 'Who did whose makeup and what each artist gets: MUA BY ARTIST sheet. Studio share of each MUA add-on: SHARES BY ADD-ON sheet.' })
+    .font = { italic: true, color: { argb: MUA_FILL } };
   if (cancelled.length) {
     const kept = cancelled.reduce((total, row) => total + row.payments.full + row.payments.additional + row.payments.down - (row.payments.refunded ?? 0), 0) / 100;
     summary.addRow([]);

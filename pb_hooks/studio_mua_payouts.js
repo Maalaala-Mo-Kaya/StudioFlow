@@ -98,7 +98,12 @@ function artistLine(log, lookups, payouts) {
   const { amount, review } = earned(log);
   const payout = payouts.get(log.getString("payout_id"));
   const live = payout && !payout.getString("voided_at");
+  // The charges this service was for ("add_on:<id>" / "package:<id>"): the Owner master list ties each
+  // MUA charge, and its studio share, to the artist who did it.
+  const sources = workflow.json(log, "sources");
   return {
+    sources: (Array.isArray(sources) ? sources : []).filter((source) => source?.id && ["add_on", "package"].includes(source.source))
+      .map((source) => source.source + ":" + source.id),
     completionId: log.id,
     artistId: log.getString("artist_id"), artistName: log.getString("artist_name"),
     date: log.getString("local_date"), completedAt: log.getString("completed_at"),
