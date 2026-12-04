@@ -1,8 +1,10 @@
 // Owner master list: the Master Overall export as the owner asked for it.
 // - STUDIO pages (one per school, walk-ins last): Studio charges only, and the Studio's part of each
 //   payment (each payment goes to the order's MUA charges first, then Studio, as everywhere else).
-//   Money columns in this order: FULL PAYMENT, DOWNPAYMENT / INITIAL PAYMENT (+ later payments),
-//   REFUND, ADDITIONAL PAYMENT (= the Studio add-ons the client bought), DISCOUNT CREDIT, BALANCE.
+//   Money columns in this order: FULL PAYMENT, DOWNPAYMENT / INITIAL PAYMENT, 2ND PAYMENT ONWARD (every
+//   payment after the first),
+//   REFUND, ADDITIONAL PAYMENT (= the Studio add-ons the client bought), DISCOUNT CREDIT,
+//   TOTAL PAYMENT RECEIVED (payments less refunds), BALANCE.
 //   No TOTAL DUE, STUDIO REVENUE or UNALLOCATED CASH. Charges with no revenue type count as Studio.
 // - MUA & SHARES page: every MUA charge, what was collected for it, and the studio's share of each MUA
 //   add-on (add_ons.studio_share, as sold) against the MUA team's share.
@@ -67,10 +69,12 @@ const sum = (values: Record<string, number>) => Object.values(values).reduce((to
 /** The Studio page's money columns, in the owner's order. */
 const STUDIO_MONEY = [
   { key: 'full', header: 'FULL PAYMENT' },
-  { key: 'down', header: 'DOWNPAYMENT / INITIAL PAYMENT\n(+ later payments)' },
+  { key: 'down', header: 'DOWNPAYMENT / INITIAL PAYMENT' },
+  { key: 'later', header: '2ND PAYMENT ONWARD\n(payments after the first)' },
   { key: 'refund', header: 'REFUND' },
   { key: 'additional', header: 'ADDITIONAL PAYMENT\n(add-ons bought)' },
   { key: 'credit', header: 'DISCOUNT CREDIT' },
+  { key: 'received', header: 'TOTAL PAYMENT RECEIVED\n(less refunds)' },
   { key: 'balance', header: 'BALANCE' },
 ] as const;
 type StudioMoneyKey = typeof STUDIO_MONEY[number]['key'];
@@ -92,8 +96,12 @@ export interface OwnerFigures {
   /** Studio share of each MUA add-on, by column key. */
   shares: Record<string, number>;
   full: number;
-  /** Downpayment / initial payment plus every later payment (Studio part). */
+  /** Downpayment / initial payment (Studio part). */
   down: number;
+  /** Every payment after the first (Studio part). */
+  later: number;
+  /** full + down + later − refund. */
+  received: number;
   refund: number;
   /** The Studio add-ons bought. */
   additional: number;
@@ -150,10 +158,11 @@ export function ownerFigures(
 
   const additional = Object.entries(studio).filter(([key]) => key.startsWith('addon:')).reduce((total, [, value]) => total + value, 0);
   const credit = row.discount ?? 0;
-  const owed = sum(studio) - credit - full - (down + later) + refund;
+  const received = full + down + later - refund;
+  const owed = sum(studio) - credit - received;
   const share = sum(shares);
   return {
-    studio, mua, shares, full, down: down + later, refund, additional, credit,
+    studio, mua, shares, full, down, later, refund, additional, credit, received,
     balance: Math.max(0, owed), overpaid: Math.max(0, -owed),
     muaBilled, muaCollected, muaToCollect: Math.max(0, muaBilled - muaCollected), share, team: muaBilled - share,
   };
@@ -296,10 +305,14 @@ export function buildOwnerMasterWorkbook(
         if (student.discount && student.discountNote) row.getCell('credit').note = student.discountNote;
         const at = (column: string) => row.getCell(column).address;
         if (studioAddOns.length) row.getCell('additional').value = { formula: `ROUND(${range(studioAddOns, row.number)},2)`, result: f.additional / 100 };
-        // BALANCE = package + other fees + ADDITIONAL − DISCOUNT CREDIT − payments + REFUND.
+        // TOTAL PAYMENT RECEIVED = full + downpayment + 2nd payment onward − refund.
+        row.getCell('received').value = {
+          formula: `ROUND(${at('full')}+${at('down')}+${at('later')}-${at('refund')},2)`, result: f.received / 100,
+        };
+        // BALANCE = package + other fees + ADDITIONAL − DISCOUNT CREDIT − TOTAL PAYMENT RECEIVED.
         const charges = [range(studioPackages, row.number), otherFeesColumns.length ? at(OTHER_FEES) : '', at('additional')].filter(Boolean).join('+');
         row.getCell('balance').value = {
-          formula: `MAX(0,ROUND(${charges}-${at('credit')}-${at('full')}-${at('down')}+${at('refund')},2))`,
+          formula: `MAX(0,ROUND(${charges}-${at('credit')}-${at('received')},2))`,
           result: f.balance / 100,
         };
       }
@@ -348,7 +361,7 @@ export function buildOwnerMasterWorkbook(
     styleTotals(totalRow, sheet.columnCount);
     styleTotals(countRow, sheet.columnCount);
     sheet.addRow([]);
-    sheet.addRow({ name: 'Studio part only: MUA charges and the money that paid them are on the MUA & SHARES page. Later payments are counted with the downpayment / initial payment. ADDITIONAL PAYMENT = the Studio add-ons bought.' })
+    sheet.addRow({ name: 'Studio part only: MUA charges and the money that paid them are on the MUA & SHARES page. 2ND PAYMENT ONWARD: every payment after the first. ADDITIONAL PAYMENT = the Studio add-ons bought. TOTAL PAYMENT RECEIVED = payments less refunds.' })
       .font = { italic: true };
     return { sheet: title, row: totalRow.number, countCell: `${letter('jobOrder')}${countRow.number}`, count: students.length, columns };
   };
@@ -707,8 +720,7 @@ export function buildOwnerMasterWorkbook(
   };
   summary.addRow([]);
   summary.addRow({ code: 'STUDIO', name: 'Studio money (GRAND TOTAL above)' }).font = { bold: true, size: 12 };
-  const cash = line('STUDIO', 'Studio cash collected (full + downpayment / initial − refund)',
-    `ROUND(${atGrand('full')}+${atGrand('down')}-${atGrand('refund')},2)`, grandOf('full') + grandOf('down') - grandOf('refund'));
+  const cash = line('STUDIO', 'Studio cash collected (TOTAL PAYMENT RECEIVED)', atGrand('received'), grandOf('received'));
   const overpaid = rows.reduce((total, row) => total + figuresOf(row).overpaid, 0) / 100;
   line('STUDIO', 'Refund due: paid more than the Studio charges, still to give back', null, overpaid);
 
@@ -740,7 +752,7 @@ export function buildOwnerMasterWorkbook(
     line('CANCELLED', `Cancelled job orders (${cancelled.length}): not listed, they owe nothing. Money they still hold after refunds:`, null, kept);
   }
   summary.addRow([]);
-  summary.addRow({ name: 'Studio pages show only the Studio part: each payment covers the MUA charges first, then Studio. Charges with no revenue type count as Studio. Later payments are counted with the downpayment / initial payment; ADDITIONAL PAYMENT is the Studio add-ons bought.' })
+  summary.addRow({ name: 'Studio pages show only the Studio part: each payment covers the MUA charges first, then Studio. Charges with no revenue type count as Studio. 2ND PAYMENT ONWARD is every payment after the first; ADDITIONAL PAYMENT is the Studio add-ons bought; TOTAL PAYMENT RECEIVED is payments less refunds.' })
     .font = { italic: true };
   summary.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
   summary.headerFooter.oddFooter = `&L${STUDIO_INFO.name} · Owner Master List · ${period}&RPage &P of &N`;
