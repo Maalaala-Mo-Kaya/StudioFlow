@@ -99,6 +99,11 @@ if not defined GATEWAY (
     echo.
 )
 
+:: Copies left running by an earlier start (its window closed with X, or run.bat started again):
+:: close them first, so there is one gateway and one owner sync, running this version's code.
+taskkill /fi "WINDOWTITLE eq StudioFlow Client Port 8090*" /t /f >nul 2>&1
+taskkill /fi "WINDOWTITLE eq StudioFlow Owner Sync*" /t /f >nul 2>&1
+
 if defined GATEWAY (
     echo Launching the client gateway on 0.0.0.0:8090 ^(separate window^)...
     start "StudioFlow Client Port 8090" /min %GATEWAY% --http=0.0.0.0:8090 --upstream=http://127.0.0.1:8091 --publicDir="%~dp0pb_public_kiosk"
