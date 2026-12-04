@@ -1,5 +1,6 @@
 import React from 'react';
-import { CreditCard, Banknote, Printer, PackageCheck, MessageSquare, Plus } from 'lucide-react';
+import { CreditCard, Banknote, Printer, PackageCheck, MessageSquare, Plus, Undo2 } from 'lucide-react';
+import { refundableOf } from '../refund';
 import { PickupNoticeInfo } from './PickupNoticeInfo';
 import type { Registration } from '../../../types';
 import { RegistrationStatusBadge } from '../../../components/RegistrationStatusBadge';
@@ -18,6 +19,7 @@ interface CashierMobileCardProps {
   onOpenPrint: (reg: Registration) => void;
   onOpenRelease: (reg: Registration) => void;
   onOpenAddOn?: (reg: Registration) => void;
+  onOpenRefund?: (reg: Registration) => void;
   /** Ready for Pickup tab: show the pickup notice and a Notify button. */
   onOpenNotify?: (reg: Registration) => void;
 }
@@ -31,6 +33,7 @@ export const CashierMobileCard: React.FC<CashierMobileCardProps> = ({
   onOpenPrint,
   onOpenRelease,
   onOpenAddOn,
+  onOpenRefund,
   onOpenNotify,
 }) => {
   return (
@@ -134,6 +137,16 @@ export const CashierMobileCard: React.FC<CashierMobileCardProps> = ({
         ) : null}
         {onOpenDelete &&
           <RecordActionButton variant="delete" recordName={`unpaid registration for ${formatClientName(reg)}`} onClick={() => onOpenDelete(reg)} />}
+        {onOpenRefund && refundableOf(reg) > 0 && (
+          <button
+            type="button"
+            onClick={() => onOpenRefund(reg)}
+            title="Give back what the client paid above the total (or what a cancelled order holds)"
+            className="btn-tactile min-h-[44px] px-3 text-[11px] border border-red-600 text-red-700 bg-canvas font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Undo2 className="w-3.5 h-3.5" /> Refund {formatCurrency(refundableOf(reg), { exact: true })}
+          </button>
+        )}
         {onOpenAddOn && !['released', 'cancelled'].includes(reg.status) && (
           <button
             type="button"

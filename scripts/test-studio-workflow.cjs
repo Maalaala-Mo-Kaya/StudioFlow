@@ -183,6 +183,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   }).then(({ payload }) => payload);
   const admin = (await login('admin', 'password123')).token;
   const cashier = (await login('cashier', 'password123')).token;
+  const cashierAccountId = (await login('cashier', 'password123')).record.id;
   const photographer = (await login('photographer', 'password123')).token;
 
   await t.test('managed QR links, access passwords, and encrypted Wi-Fi credentials', async () => {
@@ -1145,23 +1146,25 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.ok(ledger.some((item) => item.registration === dropped.id && item.amount === 500));
   // Refunds: money given back is a separate record dated today; the payment stays as it was.
   const refundRoute = (body, token = admin, status = 200) => send(api + '/refunds', { method: 'POST', token, body, status }).then((r) => r.payload);
-  await refundRoute({ registrationId: dropped.id, amount: 200, method: 'cash', reason: 'goodwill' }, cashier, 403);
+  // The cashier or the admin gives money back (a cashier's refund comes off their drawer in the day close).
+  await refundRoute({ registrationId: dropped.id, amount: 200, method: 'cash', reason: 'goodwill' }, photographer, 403);
   await refundRoute({ registrationId: dropped.id, amount: 600, method: 'cash', reason: 'too much' }, admin, 409);
-  const refund = await refundRoute({ registrationId: dropped.id, amount: 200, method: 'gcash', reason: 'goodwill', clientKey: 'refund-test-1' });
+  const refund = await refundRoute({ registrationId: dropped.id, amount: 200, method: 'gcash', reason: 'goodwill', clientKey: 'refund-test-1' }, cashier);
+  assert.equal(refund.refunded_by_id, cashierAccountId, 'Recorded as the cashier refund.');
   assert.match(refund.refund_no, /^RF-\d{6}$/);
   assert.equal((await refundRoute({ registrationId: dropped.id, amount: 200, method: 'gcash', reason: 'goodwill', clientKey: 'refund-test-1' })).id, refund.id);
   let droppedNow = (await registrations(dropped)).payload;
   assert.deepEqual([droppedNow.paid_amount, droppedNow.refunded_amount], [300, 200]);
   assert.ok(ledger.find((item) => item.registration === dropped.id).status === 'completed', 'the refunded payment is not changed');
-  // The client signs the refund slip on screen: admin only, saved once, a protected file.
+  // The client signs the refund slip on screen (cashier or admin), saved once, a protected file.
   const signRefund = (token, status, withFile = true) => {
     const form = new FormData();
     if (withFile) form.set('signature', new Blob([png], { type: 'image/png' }), 'refund-signature.png');
     return send(`${api}/refunds/${refund.id}/signature`, { method: 'POST', token, body: form, status }).then((r) => r.payload);
   };
-  await signRefund(cashier, 403);
-  await signRefund(admin, 400, false);
-  const signedRefund = await signRefund(admin, 200);
+  await signRefund(photographer, 403);
+  await signRefund(cashier, 400, false);
+  const signedRefund = await signRefund(cashier, 200);
   assert.ok(signedRefund.signature && signedRefund.signed_at && signedRefund.signed_witness, 'the signature, time and witness are saved');
   assert.match((await signRefund(admin, 409)).message, /already signed/);
   const signatureFile = `/api/files/refunds/${refund.id}/${signedRefund.signature}`;
