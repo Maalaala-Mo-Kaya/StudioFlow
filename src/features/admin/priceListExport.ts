@@ -5,7 +5,8 @@
 // Admin → Import from File restores into an emptied system.
 // Load this module with import() so exceljs and fflate stay out of the main bundle.
 import ExcelJS from 'exceljs';
-import { strToU8, zipSync } from 'fflate';
+import { strToU8 } from 'fflate';
+import { docxBlob, para, run, table, xml } from '../../utils/docx';
 import type { AddOn, CatalogItem, InclusionSection, ItemPackage, Package, PackageInclusion } from '../../types';
 import { BACKUP_DOCX_PART, BACKUP_MARKER, BACKUP_SHEET, encodeBackup, makeBackup } from './catalogBackup';
 import { STUDIO_INFO } from '../../constants/studio';
@@ -174,28 +175,7 @@ function toCsv(list: PriceList, backup: string[]): Blob {
 
 // ---------- Word (.docx: WordprocessingML zipped with fflate) ----------
 
-const xml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const run = (text: string, o: { bold?: boolean; size?: number; color?: string; italic?: boolean } = {}) =>
-  `<w:r><w:rPr>${o.bold ? '<w:b/>' : ''}${o.italic ? '<w:i/>' : ''}${o.color ? `<w:color w:val="${o.color}"/>` : ''}<w:sz w:val="${o.size ?? 20}"/></w:rPr><w:t xml:space="preserve">${xml(text)}</w:t></w:r>`;
-const para = (runs: string, o: { after?: number; before?: number; indent?: number; keepNext?: boolean } = {}) =>
-  `<w:p><w:pPr>${o.keepNext ? '<w:keepNext/>' : ''}<w:spacing w:before="${o.before ?? 0}" w:after="${o.after ?? 60}"/>${o.indent ? `<w:ind w:left="${o.indent}"/>` : ''}</w:pPr>${runs}</w:p>`;
 const heading = (text: string) => para(run(text, { bold: true, size: 28, color: '7A5C12' }), { before: 280, after: 120, keepNext: true });
-
-/** A bordered table; the first row is the header. `widths` in twentieths of a point. */
-function table(header: string[], rows: string[][], widths: number[], right: number[] = []) {
-  const cell = (text: string, i: number, head: boolean) =>
-    `<w:tc><w:tcPr><w:tcW w:w="${widths[i]}" w:type="dxa"/>${head ? '<w:shd w:val="clear" w:color="auto" w:fill="F3E7C4"/>' : ''}</w:tcPr>`
-    + text.split('\n').map((line) => `<w:p><w:pPr><w:spacing w:after="0"/>${right.includes(i) ? '<w:jc w:val="right"/>' : ''}</w:pPr>${run(line, { bold: head, size: 18 })}</w:p>`).join('')
-    + '</w:tc>';
-  const border = (side: string) => `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="B8A06A"/>`;
-  return `<w:tbl><w:tblPr><w:tblW w:w="${widths.reduce((a, b) => a + b, 0)}" w:type="dxa"/><w:tblLayout w:type="fixed"/>`
-    + `<w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(border).join('')}</w:tblBorders>`
-    + '<w:tblCellMar><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr>'
-    + `<w:tblGrid>${widths.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>`
-    + `<w:tr><w:trPr><w:tblHeader/></w:trPr>${header.map((h, i) => cell(h, i, true)).join('')}</w:tr>`
-    + rows.map((r) => `<w:tr><w:trPr><w:cantSplit/></w:trPr>${r.map((c, i) => cell(c, i, false)).join('')}</w:tr>`).join('')
-    + '</w:tbl>';
-}
 
 function toDocx(list: PriceList, backup: string[]): Blob {
   const parts: string[] = [];
@@ -243,32 +223,17 @@ function toDocx(list: PriceList, backup: string[]): Blob {
       list.addOnRows.map((r) => [r.code ? `${r.name} (${r.code})` : r.name, r.offered, r.status, peso(r.price)]), [4700, 2000, 1200, 1460], [3]));
   }
 
-  const document = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-    + '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
-    + parts.join('')
-    + '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1080" w:right="1080" w:bottom="1080" w:left="1080" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>'
-    + '</w:body></w:document>';
-  const files = {
-    '[Content_Types].xml': strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-      + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-      + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-      + '<Default Extension="xml" ContentType="application/xml"/>'
-      + '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
-      + '</Types>'),
-    '_rels/.rels': strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-      + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-      + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
-      + '</Relationships>'),
-    'word/document.xml': strToU8(document),
-    // The restorable copy, as a custom XML data part of the document (Import from File reads it).
-    'word/_rels/document.xml.rels': strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+  // The restorable copy, as a custom XML data part of the document (Import from File reads it).
+  return docxBlob(parts.join(''), {
+    documentRels: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
       + `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml" Target="../${BACKUP_DOCX_PART}"/>`
-      + '</Relationships>'),
-    [BACKUP_DOCX_PART]: strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-      + `<studioflow-catalog note="${xml(BACKUP_MARKER)}">${backup.map((c) => `<chunk>${xml(c)}</chunk>`).join('')}</studioflow-catalog>`),
-  };
-  return new Blob([zipSync(files)], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+      + '</Relationships>',
+    files: {
+      [BACKUP_DOCX_PART]: strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        + `<studioflow-catalog note="${xml(BACKUP_MARKER)}">${backup.map((c) => `<chunk>${xml(c)}</chunk>`).join('')}</studioflow-catalog>`),
+    },
+  });
 }
 
 /** The price list file in one format, with the restorable catalog copy inside. */

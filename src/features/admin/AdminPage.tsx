@@ -36,7 +36,7 @@ export const AdminPage: React.FC = () => {
   return (
     <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-12 py-6 sm:py-8">
       {/* Executive Header */}
-      <AdminHeader onExportCsv={admin.exportCsv} onExportExcel={admin.exportExcel} exportingExcel={admin.exportingExcel}
+      <AdminHeader onExportCsv={admin.exportCsv} onExportExcel={admin.exportExcel} onExportBalances={admin.exportBalances} exportingExcel={admin.exportingExcel}
         organizations={admin.organizations} registrations={admin.registrations} recordsReady={admin.hasLoaded} request={admin.request} />
 
       {/* Main Admin Two-Column Layout with Sidebar Navigation */}

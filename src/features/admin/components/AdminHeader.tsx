@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Activity, ChevronDown, Download, FileSpreadsheet, X } from 'lucide-react';
 import type { Organization, Registration } from '../../../types';
 import type { DateRange, OverallScope } from '../studentExcel';
+import type { BalanceOptions } from '../balanceSheet';
 import { SearchableSelect } from '../../../components/common/SearchableSelect';
 import { isWalkIn } from '../../../utils/clientInfo';
 import { clampDay, useStudioCalendar } from '../../../hooks/useStudioCalendar';
@@ -11,6 +12,8 @@ import { DataFeedback, type DataRequestState } from '../../../components/common/
 interface AdminHeaderProps {
   onExportCsv: () => void;
   onExportExcel: (scope?: OverallScope, range?: DateRange, label?: string) => Promise<void>;
+  /** The school balance sheet (Word or PDF). */
+  onExportBalances: (options: BalanceOptions, label: string) => Promise<void>;
   exportingExcel: boolean;
   organizations: Organization[];
   registrations: Registration[];
@@ -18,7 +21,7 @@ interface AdminHeaderProps {
   request: DataRequestState;
 }
 
-type ExportKind = 'master' | 'school' | 'walkin' | 'levels' | 'csv' | 'mua';
+type ExportKind = 'master' | 'school' | 'walkin' | 'levels' | 'csv' | 'mua' | 'balances';
 
 const KINDS: Array<{ id: ExportKind; label: string; hint: string }> = [
   { id: 'master', label: 'Master Overall: all schools', hint: 'One file: Summary + one sheet per school + Walk-ins' },
@@ -29,16 +32,20 @@ const KINDS: Array<{ id: ExportKind; label: string; hint: string }> = [
 ];
 
 const OTHER_EXPORTS: typeof KINDS = [
+  { id: 'balances', label: 'School balance sheet (Word / PDF)', hint: 'Each student by level and section, with paid and balance. Ready to print or give to the school.' },
   { id: 'mua', label: 'MUA report', hint: 'Performance, earnings, and payouts in one Excel workbook' },
 ];
 
 /**
  * Admin export picker for client lists and the combined MUA workbook.
  */
-export const AdminHeader: React.FC<AdminHeaderProps> = ({ onExportCsv, onExportExcel, exportingExcel, organizations, registrations, recordsReady, request }) => {
+export const AdminHeader: React.FC<AdminHeaderProps> = ({ onExportCsv, onExportExcel, onExportBalances, exportingExcel, organizations, registrations, recordsReady, request }) => {
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState<ExportKind>('master');
   const [schoolId, setSchoolId] = useState('');
+  // Balance sheet: Word or PDF, and only the students who still owe something.
+  const [sheetFormat, setSheetFormat] = useState<BalanceOptions['format']>('pdf');
+  const [onlyBalance, setOnlyBalance] = useState(false);
   const [clientRange, setClientRange] = useState({ from: '', to: '' });
   const [muaRange, setMuaRange] = useState<{ from: string; to: string }>();
   const calendar = useStudioCalendar();
@@ -105,6 +112,8 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ onExportCsv, onExportE
       else if (kind === 'mua') {
         const { downloadMuaExport } = await import('../muaPerformanceExport');
         await downloadMuaExport(from, to);
+      } else if (kind === 'balances') {
+        await onExportBalances({ schoolId: school?.id ?? '', range, onlyBalance, format: sheetFormat }, school ? school.code || school.name : 'AllSchools');
       } else if (kind === 'school' && school) await onExportExcel({ kind: 'school', schoolId: school.id }, range, school.code || school.name);
       else if (kind !== 'school') await onExportExcel({ kind }, range);
       setOpen(false);
@@ -181,9 +190,28 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ onExportCsv, onExportE
               ))}
             </fieldset>
 
-            {kind === 'school' && (
+            {kind === 'balances' && (
+              <div className="space-y-2">
+                <div className="flex gap-1.5" role="group" aria-label="File type">
+                  {([['pdf', 'PDF (print)'], ['docx', 'Word (edit)']] as const).map(([value, text]) => (
+                    <button key={value} type="button" aria-pressed={sheetFormat === value} onClick={() => setSheetFormat(value)}
+                      className={`flex-1 px-2 py-1.5 border uppercase text-[10px] font-black cursor-pointer ${sheetFormat === value ? 'border-gold bg-gold text-on-gold' : 'border-neutral-600'}`}>
+                      {text}
+                    </button>
+                  ))}
+                </div>
+                <label className="flex items-center gap-2 text-[11px]">
+                  <input type="checkbox" checked={onlyBalance} onChange={(event) => setOnlyBalance(event.target.checked)} className="accent-gold" />
+                  Only students with a balance
+                </label>
+              </div>
+            )}
+
+            {(kind === 'school' || kind === 'balances') && (
               <div className="text-ink">
-                <label htmlFor="export-school" className="mb-1 block font-bold uppercase text-neutral-400 text-[10px]">School</label>
+                <label htmlFor="export-school" className="mb-1 block font-bold uppercase text-neutral-400 text-[10px]">
+                  School{kind === 'balances' && ' (empty: every school, each on its own pages)'}
+                </label>
                 <SearchableSelect
                   id="export-school"
                   value={schoolId}
@@ -237,7 +265,8 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ onExportCsv, onExportE
               className="btn-tactile w-full min-h-[42px] flex items-center justify-center gap-2 bg-gold text-on-gold font-black uppercase tracking-wider cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Download className="w-4 h-4" />
-              {kind === 'school' && !school ? 'Choose a school first' : kind === 'csv' ? 'Download CSV' : 'Download Excel'}
+              {kind === 'school' && !school ? 'Choose a school first' : kind === 'csv' ? 'Download CSV'
+                : kind === 'balances' ? `Download ${sheetFormat === 'pdf' ? 'PDF' : 'Word'}` : 'Download Excel'}
             </button>
           </div>
         )}

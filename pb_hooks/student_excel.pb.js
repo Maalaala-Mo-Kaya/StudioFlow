@@ -71,6 +71,7 @@ routerAdd("GET", "/api/studioflow/student-excel", (e) => {
         jobOrder: record.getString("job_order_no"),
         date: record.getString("pictorial_date") || (walkin ? record.getString("event_date") : ""),
         course: walkin ? sessions.get(record.getString("session_type")) || "" : courses.get(record.getString("course")) || "",
+        section: walkin ? "" : record.getString("section"),
         name: [record.getString("family_name") + ",", record.getString("given_name"), record.getString("middle_name")]
           .filter(Boolean).join(" "),
         packageId: record.getString("package"),
@@ -165,6 +166,7 @@ routerAdd("GET", "/api/studioflow/student-excel", (e) => {
       jobOrder: record.jobOrder,
       date: record.date,
       course: record.course,
+      section: record.section,
       name: record.name,
       packageId,
       packageCode: pkg?.code || (hasSnapshot ? snapshot.code : ""),

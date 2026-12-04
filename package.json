@@ -18,6 +18,7 @@
     "test:gateway": "node --test scripts/test-client-gateway.cjs",
     "test:workflow": "node --test scripts/test-studio-workflow.cjs",
     "test:catalog": "node --test scripts/test-catalog-import.cjs",
+    "test:balances": "node --test scripts/test-balance-sheet.mjs",
     "test:autosend": "node --test scripts/test-auto-send.cjs",
     "test:owner": "node --test scripts/test-owner-sync.mjs",
     "check:excel": "node scripts/check-excel-math.mjs",

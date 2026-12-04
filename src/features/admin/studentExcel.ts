@@ -7,6 +7,9 @@ import { allocateRevenue, revenueKeys } from '../../utils/revenue';
 import { addMuaPayoutSheets } from './muaPayoutSheets';
 import type { MuaPayoutLine, MuaSharedLine } from './muaPayouts';
 import { excelBytes } from '../../utils/excelBytes';
+import { inRange, orderDay, rangeLabel, type DateRange } from './exportRange';
+
+export { inRange, orderDay, rangeLabel, type DateRange };
 
 interface CatalogColumn {
   id: string;
@@ -17,7 +20,7 @@ interface CatalogColumn {
   category?: string;
 }
 
-interface StudentExcelRow {
+export interface StudentExcelRow {
   /** Registration id (links the MUA pages to the orders in this export). */
   id?: string;
   /** 'college', 'shs', 'walkin', or another level's name in capitals (e.g. 'ELEMENTARY'). */
@@ -37,6 +40,8 @@ interface StudentExcelRow {
   date: string;
   jobOrder: string;
   course: string;
+  /** The school section (capitals), '' for walk-ins or when not given. */
+  section?: string;
   name: string;
   packageId: string;
   packageCode: string;
@@ -92,9 +97,6 @@ export type OverallScope =
   | { kind: 'school'; schoolId: string }
   | { kind: 'walkin' };
 
-/** Inclusive Philippine dates, YYYY-MM-DD. Either end may be left open. */
-export interface DateRange { from?: string; to?: string }
-
 export const WALKIN_SCHOOL = '__walkin';
 
 const studentColumns = [
@@ -129,7 +131,6 @@ const peso = { numFmt: PESO };
 const studioDate = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit',
 });
-const longDate = new Intl.DateTimeFormat('en-PH', { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' });
 const stamp = new Intl.DateTimeFormat('en-PH', {
   timeZone: 'Asia/Manila', year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
 });
@@ -152,26 +153,6 @@ function pictorialDate(value: string) {
   return new Date(Date.UTC(parts.year, parts.month - 1, parts.day));
 }
 
-/** The day an order belongs to: its pictorial / event date, or the day it was registered. */
-export function orderDay(row: Pick<StudentExcelRow, 'date' | 'created'>): string {
-  const value = row.date || row.created || '';
-  const date = new Date(value.replace(' ', 'T'));
-  return Number.isFinite(date.getTime()) ? studioDate.format(date) : '';
-}
-
-export function inRange(row: Pick<StudentExcelRow, 'date' | 'created'>, range: DateRange = {}): boolean {
-  if (!range.from && !range.to) return true;
-  const day = orderDay(row);
-  return Boolean(day) && (!range.from || day >= range.from) && (!range.to || day <= range.to);
-}
-
-export function rangeLabel(range: DateRange = {}): string {
-  const show = (day: string) => longDate.format(new Date(`${day}T00:00:00Z`));
-  if (range.from && range.to) return range.from === range.to ? show(range.from) : `${show(range.from)} to ${show(range.to)}`;
-  if (range.from) return `from ${show(range.from)}`;
-  if (range.to) return `up to ${show(range.to)}`;
-  return 'All dates';
-}
 
 /** Excel sheet names: max 31 characters, none of : \ / ? * [ ], unique (case-insensitive). */
 function sheetName(wanted: string, used: Set<string>) {

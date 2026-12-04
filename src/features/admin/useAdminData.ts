@@ -14,6 +14,7 @@ import { ADMIN_TABS } from './adminMenu';
 import { overviewMetrics } from './overviewMetrics';
 import { refreshClientDocuments } from '../receipts/clientDocuments';
 import type { DateRange, OverallScope, StudentExcelData } from './studentExcel';
+import type { BalanceOptions } from './balanceSheet';
 import type { RegistrationEdits } from './components/EditStudentModal';
 import type { DraftAddOn, DraftPackage } from './catalogImport/catalogParser';
 import type { PhotoDraft } from '../../utils/packagePhotos';
@@ -751,7 +752,30 @@ export function useAdminData() {
     }
   };
 
+  /** The school balance sheet (Word or PDF), from the same rows as the Overall Excel. */
+  const exportBalances = async (options: BalanceOptions, label: string) => {
+    if (exportingExcel) return;
+    setExportingExcel(true);
+    try {
+      const [data, { downloadBalanceSheet }] = await Promise.all([
+        pb.send<Partial<StudentExcelData> | null>('/api/studioflow/student-excel', { method: 'GET', cache: 'no-store' }),
+        import('./balanceSheet'),
+      ]);
+      if (!Array.isArray(data?.rows)) {
+        toast.error(excelUnavailable);
+        return;
+      }
+      await downloadBalanceSheet({ rows: data.rows }, options, label);
+    } catch (err) {
+      console.error('Failed to export the balance sheet:', err);
+      toast.error('Could not make the balance sheet. Please try again.');
+    } finally {
+      setExportingExcel(false);
+    }
+  };
+
   return {
+    exportBalances,
     request: {
       loading: request.pending && !request.ready, refreshing: request.pending && request.ready,
       error: request.error, onRetry: loadAllData,
