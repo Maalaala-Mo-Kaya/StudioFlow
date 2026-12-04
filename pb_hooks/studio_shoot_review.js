@@ -411,16 +411,58 @@ function reshoot(app, id, auth, rawReason, taskId) {
   return result;
 }
 
-// Paid retake (admin only): after the Chooser has picked (or production started), the client
-// pays for a retake and goes back to the photographers. Every photography session reopens,
-// the saved Chooser selection is cleared (the photo files stay where they are, so the Chooser
-// sees the earlier picks again next to the new shots) and production goes back to the start.
-// Money isn't touched here: the admin charges the retake on the order (Students → Edit) and the
-// cashier collects it, like any other change to a job order.
-function retake(app, id, auth, rawReason) {
+/** The highest retake fee accepted (whole pesos): a typo guard. */
+const maxRetakeFee = 100000;
+
+/**
+ * A paid retake's fee, added to the order's other fees in the same save, priced exactly like the
+ * admin's Edit (registration_billing.pb.js): the discount follows (studio_revenue.js), balance and
+ * payment status come from the receipts (studio_ledger.js), and order_changes records it
+ * (kind "retake_fee"), so the cashier sees the balance to collect and the next receipt says
+ * "Retake fee". Release needs a zero balance, so the fee is paid before the photos leave.
+ */
+function chargeRetake(tx, record, auth, account, fee, reason) {
+  const { cents } = require(__hooks + "/studio_pricing.js");
+  const ledger = require(__hooks + "/studio_ledger.js");
+  const original = record.original();
+  const before = cents(original.getFloat("other_fees"));
+  record.set("other_fees", (before + fee * 100) / 100);
+  const discount = workflow.json(original, "revenue_discount");
+  const subtotal = cents(original.getFloat("total_amount")) + (discount?.studio || 0) + (discount?.mua || 0) + fee * 100;
+  // The same rules as an admin's Edit of other fees (no request body: no discount or review change).
+  const event = { record, auth, app: tx, hasSuperuserAuth: () => false, requestInfo: () => ({ body: {} }) };
+  const total = require(__hooks + "/studio_revenue.js").changes(event, original, subtotal, true);
+  record.set("total_amount", total / 100);
+  ledger.applyTotals(record, ledger.ledger(tx, record));
+  const creditOf = (value) => ((value?.studio || 0) + (value?.mua || 0)) / 100;
+  const creditBefore = creditOf(discount);
+  const creditAfter = creditOf(workflow.json(record, "revenue_discount"));
+  const history = workflow.json(original, "order_changes");
+  record.set("order_changes", [...(Array.isArray(history) ? history : []), {
+    at: new Date().toISOString(), by: ledger.actorName(account), kind: "retake_fee", reason,
+    added: [], removed: [], fees: { from: before / 100, to: before / 100 + fee },
+    ...(creditBefore !== creditAfter ? { discount: { from: creditBefore, to: creditAfter } } : {}),
+    total_before: original.getFloat("total_amount"), total_after: record.getFloat("total_amount"),
+  }]);
+}
+
+// Retake (admin only): after the Chooser has picked (or production started), the client goes back
+// to the photographers. Every photography session reopens, the saved Chooser selection is cleared
+// and production goes back to the start. The photos the client chose stay where they are (their
+// selected folder, or FOR EDITS when they were sent: `for_edits` is kept with `retake`), so the
+// Chooser shows them as picked next to the new shots and the client may keep or change them; the
+// next send to edits goes to a new dated folder and brings the kept ones along (studio_edits.js).
+// `paid`: the client pays `fee` (whole pesos), added to the order (chargeRetake); a free retake
+// (the studio's fault) charges nothing.
+function retake(app, id, auth, rawReason, rawPaid, rawFee) {
   const reason = String(rawReason || "").trim();
-  if (!reason) throw new BadRequestError("Write why the client is having a paid retake.");
+  if (!reason) throw new BadRequestError("Write why the client is having a retake.");
   if (reason.length > 300) throw new BadRequestError("Keep the reason under 300 characters.");
+  const paid = rawPaid !== false;
+  const fee = paid ? Number(rawFee) : 0;
+  if (paid && (!Number.isInteger(fee) || fee < 1 || fee > maxRetakeFee)) {
+    throw new BadRequestError("Enter the retake fee in whole pesos (₱1 to ₱" + maxRetakeFee.toLocaleString("en-US") + "), or choose a free retake.");
+  }
   const photography = require(__hooks + "/studio_photography.js");
   const result = workflow.withRegistration(app, id, (tx, record) => {
     const account = workflow.staff(tx, auth, ["admin"]);
@@ -431,6 +473,9 @@ function retake(app, id, auth, rawReason) {
         : "Only a client whose photography is finished can have a paid retake.");
     }
     if (workflow.json(record, "photo_pending")) throw new ApiError(409, "The Chooser's selection is still being saved. Try again in a moment.");
+    if (workflow.json(record, "for_edits")?.pending) {
+      throw new ApiError(409, "A send to edits for this client did not finish. Open For Edits and send again first.");
+    }
     if (record.getFloat("photo_edit_until") > Date.now()) {
       throw new ApiError(409, "The Chooser has this client open right now. Try again when they're done.");
     }
@@ -468,13 +513,18 @@ function retake(app, id, auth, rawReason) {
       status_before: status,
       production_before: record.getString("framing_status"),
       had_selection: hadSelection,
+      paid,
+      fee,
       ...(sessions.length ? { tasks: sessions.map((task) => task.name) } : {}),
     }]);
+    if (paid) chargeRetake(tx, record, auth, account, fee, reason);
     record.set("photo_selection", null);
     record.set("photo_edit_until", 0);
-    // The earlier picks stay where they are (in FOR EDITS when they were sent); the new ones are
-    // sent to a new dated folder.
-    record.set("for_edits", null);
+    // The earlier picks stay where they are and stay picked in the Chooser. Ones cut to FOR EDITS are
+    // listed from its folder (`for_edits` kept); `retake` sends the next selection to a new dated
+    // folder, with the kept picks moved along. A folder of copies (older sends) is left behind.
+    const sent = workflow.json(record, "for_edits");
+    record.set("for_edits", sent?.moved ? { ...sent, retake: new Date().toISOString() } : null);
     record.set("framing_status", "");
     record.set("photo_status", "pending_shoot");
     if (!sessions.length) {
@@ -483,7 +533,10 @@ function retake(app, id, auth, rawReason) {
     }
     // With sessions, applyStatus (onRecordUpdate) moves the finished order back to shooting.
     tx.save(record);
-    return { status: record.getString("status"), photos, sessions: sessions.length };
+    return {
+      status: record.getString("status"), photos, sessions: sessions.length, paid, fee,
+      total: record.getFloat("total_amount"), balance: record.getFloat("balance"),
+    };
   });
   require(__hooks + "/studio_station_events.js").notify(app);
   return result;

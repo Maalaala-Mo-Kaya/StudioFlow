@@ -388,6 +388,9 @@ export interface OrderChange {
   discount?: { from: number; to: number };
   total_before: number;
   total_after: number;
+  /** "retake_fee": the admin's paid retake added its fee (in `fees`); "mua_billing_fix": the MUA fix. */
+  kind?: 'retake_fee' | 'mua_billing_fix';
+  reason?: string;
 }
 
 /** One correction of a client's priority number (registrations.priority_changes, server-owned). */

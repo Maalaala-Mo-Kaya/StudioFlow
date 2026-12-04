@@ -372,11 +372,11 @@ export const PhotographerPage: React.FC = () => {
 
         {retaking && (
           <ReshootModal registration={retaking}
-            onClose={() => setRetaking(undefined)} onDone={(reg) => {
+            onClose={() => setRetaking(undefined)} onDone={(reg, summary) => {
               setRetaking(undefined);
               setActiveTab('queue');
               void fetchLiveQueue();
-              toast.success(`Paid retake started: ${formatClientName(reg)} is back with the photographers. Add the retake fee in Admin → Students → Edit.`);
+              toast.success(`Retake started: ${formatClientName(reg)} is back with the photographers. ${summary}`);
             }} />
         )}
       </StationTabs>

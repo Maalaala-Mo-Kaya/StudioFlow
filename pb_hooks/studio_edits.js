@@ -121,6 +121,8 @@ function sendBlock(record) {
   const selection = selectionOf(record);
   if (!selection.length) return "The client hasn't chosen any photos yet.";
   const sent = workflow.json(record, "for_edits");
+  // After a retake the selection is sent again, to a new dated folder, even when it did not change.
+  if (sent?.retake) return "";
   if (sent?.moved && !sent.pending && sameKey(sent, selection)) return "These photos were already sent to edits.";
   if (!selection.some(([path]) => !String(path).startsWith("sent/")) && sent?.moved && !sent.pending) {
     return "Every chosen photo is already in FOR EDITS.";
@@ -165,12 +167,25 @@ function send(app, id, auth) {
     const selection = selectionOf(record);
     const folder = record.getString("photo_folder");
     const before = workflow.json(record, "for_edits");
-    const target = before?.folder ? String(before.folder) : folderFor(tx, record, folder.split("/").pop().toUpperCase());
-    record.set("for_edits", { ...(before || {}), folder: target, pending: true });
+    const fresh = () => folderFor(tx, record, folder.split("/").pop().toUpperCase());
+    let target;
+    let previous = "";
+    if (before?.pending) {
+      // An interrupted send: finished into the same folder (from the same earlier folder).
+      target = String(before.folder);
+      previous = String(before.previous || "");
+    } else if (before?.retake && before.moved && before.folder) {
+      // The first send after a retake: a new dated folder, the picks kept from before moved into it.
+      target = fresh();
+      if (target !== String(before.folder)) previous = String(before.folder);
+    } else {
+      target = before?.folder ? String(before.folder) : fresh();
+    }
+    record.set("for_edits", { ...(before || {}), folder: target, pending: true, ...(previous ? { previous } : {}) });
     tx.save(record);
-    return { selection, folder, target, before };
+    return { selection, folder, target, before, previous };
   });
-  const { selection, folder, target, before } = plan;
+  const { selection, folder, target, before, previous } = plan;
   const client = storage.openStudent(folder);
   if (!client) throw new ApiError(503, "The client's photo folder is not available.");
   let base = null;
@@ -185,8 +200,22 @@ function send(app, id, auth) {
     for (const [path] of selection) {
       const name = String(path).split("/").pop();
       chosen.add(name.toLowerCase());
-      // Already in FOR EDITS from an earlier send (the client chose again and kept it).
-      if (String(path).startsWith("sent/")) { already++; continue; }
+      // Already in FOR EDITS from an earlier send (the client chose again and kept it). After a retake
+      // it moves from the earlier dated folder into the new one, so the editor finds the whole set.
+      if (String(path).startsWith("sent/")) {
+        if (previous) {
+          const to = $filepath.join(full, name);
+          const from = $filepath.join(displayFolder(previous), name);
+          if (!isFile(to)) {
+            if (!isFile(from)) throw new ApiError(409, "A chosen photo is missing from FOR EDITS (" + name + "). Open the client in the Chooser and check the selection.");
+            $os.rename(from, to);
+            moved++;
+            continue;
+          }
+        }
+        already++;
+        continue;
+      }
       const from = $filepath.join(clientPath, ...String(path).split("/"));
       const to = $filepath.join(full, name);
       const there = isFile(to);
@@ -230,6 +259,13 @@ function send(app, id, auth) {
       if (exists(base, notesFile)) base.remove(notesFile);
       $os.rename(notes, $filepath.join(full, notesFile));
     }
+    if (previous) {
+      // The earlier folder's notes come along when the client's folder had none, and the earlier
+      // folder is removed once empty (a photo the editor left there keeps it).
+      const oldNotes = $filepath.join(displayFolder(previous), notesFile);
+      if (isFile(oldNotes) && !exists(base, notesFile)) $os.rename(oldNotes, $filepath.join(full, notesFile));
+      try { $os.remove(displayFolder(previous)); } catch (_) { /* not empty: left as it is */ }
+    }
   } catch (error) {
     if (error?.status) throw error;
     app.logger().warn("Send to edits failed", "registration", id, "error", String(error));
@@ -264,7 +300,7 @@ function list(app, auth) {
       if (!selection.length) continue;
       const sent = workflow.json(record, "for_edits");
       const done = sent && !sent.pending && sent.at;
-      const state = !done ? "ready" : sameKey(sent, selection) || !selection.some(([path]) => !String(path).startsWith("sent/")) ? "sent" : "changed";
+      const state = !done ? "ready" : sent.retake ? "changed" : sameKey(sent, selection) || !selection.some(([path]) => !String(path).startsWith("sent/")) ? "sent" : "changed";
       const summary = workflow.summary(app, record);
       items.push({
         id: record.id, name: [record.getString("family_name"), [record.getString("given_name"), record.getString("middle_name")].filter(Boolean).join(" ")].filter(Boolean).join(", "),

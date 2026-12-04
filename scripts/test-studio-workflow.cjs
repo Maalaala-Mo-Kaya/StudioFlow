@@ -877,6 +877,53 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.deepEqual(afterDrop.photos.filter((photo) => photo.selected).map((photo) => photo.name), [extra.name]);
   assert.equal((await forEdits()).state, 'sent');
 
+  // RETAKE after a send. The FOR EDITS folder is made a day old first, as if sent another day.
+  const oldDay = '2000-01-01';
+  const olderDir = join(photos, 'FOR EDITS', oldDay, 'WORKFLOW ACADEMY', 'COLLEGE', 'MEDIA', '4A', basename(path).toUpperCase());
+  await mkdir(join(olderDir, '..'), { recursive: true });
+  await rename(editingDir, olderDir);
+  const olderDb = new DatabaseSync(join(data, 'data.db'));
+  try {
+    olderDb.prepare("UPDATE registrations SET for_edits = json_set(for_edits, '$.folder', ?) WHERE id = ?")
+      .run(sentEdits.folder.replace(sendDay, oldDay), galleryStudent.id);
+  } finally { olderDb.close(); }
+  const retakeGallery = (body, status = 200) => send(`${api}/shoot/${galleryStudent.id}/retake`, { method: 'POST', token: admin, status, body })
+    .then((r) => r.payload);
+  const beforeRetake = (await send(records('registrations', galleryStudent.id), { token: admin })).payload;
+  // A paid retake needs its fee in whole pesos; it is added to the job order in the same step.
+  await retakeGallery({ reason: 'Wants another look', paid: true }, 400);
+  await retakeGallery({ reason: 'Wants another look', paid: true, fee: 12.5 }, 400);
+  await retakeGallery({ reason: 'Wants another look', paid: true, fee: 0 }, 400);
+  const charged = await retakeGallery({ reason: 'Wants another look', paid: true, fee: 300 });
+  assert.deepEqual([charged.status, charged.paid, charged.fee, charged.total, charged.balance],
+    ['shooting', true, 300, beforeRetake.total_amount + 300, beforeRetake.balance + 300]);
+  const afterRetake = (await send(records('registrations', galleryStudent.id), { token: admin })).payload;
+  assert.equal(afterRetake.other_fees, (beforeRetake.other_fees || 0) + 300);
+  assert.notEqual(afterRetake.payment_status, 'fully_paid', 'The retake fee is owed: the cashier sees it as a balance.');
+  const feeChange = afterRetake.order_changes.at(-1);
+  assert.deepEqual([feeChange.kind, feeChange.reason, feeChange.fees.to - feeChange.fees.from], ['retake_fee', 'Wants another look', 300]);
+  assert.deepEqual([afterRetake.photo_reshoots.at(-1).paid, afterRetake.photo_reshoots.at(-1).fee], [true, 300]);
+  // The picks stay picked after the retake (the one in FOR EDITS too), and can be changed.
+  await shoot(galleryStudent, 'done_shooting');
+  const retakeOpen = (await send(route + '/open', { token: chooser.token, method: 'POST' })).payload;
+  assert.deepEqual(retakeOpen.photos.filter((photo) => photo.selected).map((photo) => photo.name), [extra.name],
+    'The photo sent to edits before the retake is still picked.');
+  const keptAfterRetake = retakeOpen.photos.find((photo) => photo.name === extra.name);
+  const pickedAgain = retakeOpen.photos.find((photo) => photo.name === pickedName);
+  await send(route + '/confirm', { token: chooser.token, method: 'POST', body: {
+    version: retakeOpen.version, requestId: randomUUID(), selected: [keptAfterRetake.id, pickedAgain.id],
+  } });
+  // The next send goes to today's folder and brings the kept pick along from the older one.
+  const afterRetakeSend = await sendToEdits();
+  assert.deepEqual([afterRetakeSend.moved, afterRetakeSend.folder], [2, sentEdits.folder]);
+  assert.deepEqual((await readdir(editingDir)).filter((name) => name !== 'EDITOR_NOTES.txt').sort(), [extra.name, pickedName].sort());
+  assert.ok(!(await readdir(join(olderDir, '..')).catch(() => [])).includes(basename(olderDir)), 'The emptied older folder is removed.');
+  // A free retake (the studio's fault) charges nothing.
+  await shoot(galleryStudent, 'done_shooting');
+  const free = await retakeGallery({ reason: 'Out of focus', paid: false });
+  assert.deepEqual([free.paid, free.fee, free.total], [false, 0, charged.total]);
+  await shoot(galleryStudent, 'done_shooting');
+
   // Configuration is captured at registration and stays attached to the order.
   await patchCatalog('packages', prepared, { name: 'Renamed portrait' });
   await patchCatalog('add_ons', makeup, { name: 'Renamed studio upgrade' });
@@ -1824,7 +1871,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   // Paid retake (admin only): after the Chooser picked, the client goes back to the photographers,
   // the saved selection is cleared and the files stay where they are.
   const retake = (token, reason, status = 200) =>
-    send(`${shootApi}/retake`, { method: 'POST', token, status, body: { reason } }).then((r) => r.payload);
+    send(`${shootApi}/retake`, { method: 'POST', token, status, body: { reason, paid: false } }).then((r) => r.payload);
   await retake(photographer, 'Paid retake', 403);
   await retake(admin, ' ', 400);
   await send(`${api}/chooser/${onSet.id}/confirm`, {

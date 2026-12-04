@@ -241,7 +241,9 @@ function changeLines(reg: Registration, start: number, end: number, currency: bo
     if (!(at > start && at <= end)) continue;
     for (const item of change.added ?? []) lines.push(`${item.name} ${peso(item.amount, currency)}`);
     if (change.package?.to) lines.push(`Package → ${change.package.to}`);
-    if (change.fees && change.fees.to > change.fees.from) lines.push(`Other fees ${peso(change.fees.to - change.fees.from, currency)}`);
+    if (change.fees && change.fees.to > change.fees.from) {
+      lines.push(`${change.kind === 'retake_fee' ? 'Retake fee' : 'Other fees'} ${peso(change.fees.to - change.fees.from, currency)}`);
+    }
   }
   return lines;
 }

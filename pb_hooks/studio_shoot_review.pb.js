@@ -41,7 +41,7 @@ routerAdd("POST", "/api/studioflow/shoot/{id}/{action}", (e) => {
   const action = e.request.pathValue("action");
   const body = e.requestInfo().body || {};
   if (action === "reshoot") return e.json(200, review.reshoot(e.app, e.request.pathValue("id"), e.auth, body.reason, body.taskId));
-  if (action === "retake") return e.json(200, review.retake(e.app, e.request.pathValue("id"), e.auth, body.reason));
+  if (action === "retake") return e.json(200, review.retake(e.app, e.request.pathValue("id"), e.auth, body.reason, body.paid, body.fee));
   if (action === "retag") return e.json(200, review.retag(e.app, e.request.pathValue("id"), e.auth, body.photo, body.code));
   if (action !== "delete" && action !== "restore") throw new NotFoundError();
   return e.json(200, review.change(e.app, e.request.pathValue("id"), e.auth, body.photos, action === "restore"));
