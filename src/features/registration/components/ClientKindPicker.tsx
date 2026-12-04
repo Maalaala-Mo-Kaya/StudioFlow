@@ -1,91 +1,45 @@
 import React from 'react';
-import { GraduationCap, Camera } from 'lucide-react';
-import type { ClientKind } from '../../../types';
+import { ArrowRight, Camera, GraduationCap, School } from 'lucide-react';
 import { validationProps, type RegistrationErrors } from '../registrationValidation';
 import { RegistrationFieldError } from './RegistrationFieldError';
-import type { LevelKind } from '../../../utils/levelKinds';
+import type { StartChoice } from '../startChoices';
 
-const OPTIONS: Record<ClientKind, { title: string; hint: string; Icon: typeof Camera }> = {
-  school: { title: 'School / Graduation', hint: 'Graduation pictorial through your school or campus.', Icon: GraduationCap },
-  walkin: { title: 'Walk-in / Studio Client', hint: 'Family or personal portraits, and events like weddings or birthdays.', Icon: Camera },
-};
-
-/** Shown only when both client types are switched on. */
-export const ClientKindPicker: React.FC<{
-  kinds: ClientKind[];
-  value: ClientKind | '';
-  onChange: (kind: ClientKind) => void;
+/** Step 1: one tap on who the client is, and the packages for them come next. */
+export const StartPicker: React.FC<{
+  choices: readonly StartChoice[];
+  value: string;
+  onChoose: (choice: StartChoice) => void;
   errors: RegistrationErrors;
-}> = ({ kinds, value, onChange, errors }) => (
-  <section aria-labelledby="sec-client-kind">
-    <div className="flex items-center justify-between pb-2.5 border-b-2 border-line mb-4">
-      <h2 id="sec-client-kind" className="text-xs sm:text-sm font-black uppercase tracking-[0.15em] text-ink m-0">
-        Type of Client
-      </h2>
-      <span className="font-mono text-[10px] text-neutral-500 uppercase">Required *</span>
-    </div>
-    <div {...validationProps('client_kind', errors.client_kind)} role="radiogroup" tabIndex={-1} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-      {kinds.map((kind) => {
-        const { title, hint, Icon } = OPTIONS[kind];
-        const selected = value === kind;
+}> = ({ choices, value, onChoose, errors }) => (
+  <section aria-labelledby="sec-start" className="py-2">
+    <h2 id="sec-start" className="m-0 text-center text-xl sm:text-3xl font-black uppercase tracking-tight text-ink">
+      Who is <span className="text-gold">registering?</span>
+    </h2>
+    <p className="mt-2 mb-6 text-center text-sm text-neutral-600">Tap one to see your packages.</p>
+    <div {...validationProps('client_kind', errors.client_kind)} role="radiogroup" aria-labelledby="sec-start" tabIndex={-1}
+      className={`mx-auto grid max-w-4xl gap-4 outline-none ${choices.length >= 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+      {choices.map((choice) => {
+        const selected = value === choice.id;
+        const Icon = choice.kind === 'walkin' ? Camera : choice.level === 'shs' ? School : GraduationCap;
         return (
-          <button
-            key={kind}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            onClick={() => onChange(kind)}
-            className={`btn-tactile text-left flex items-start gap-3 p-4 border-2 cursor-pointer transition ${
-              selected ? 'border-line bg-gold-wash shadow-lux-gold' : 'border-neutral-300 bg-canvas hover:border-line'
-            }`}
-          >
-            <span className={`w-10 h-10 shrink-0 flex items-center justify-center ${selected ? 'bg-gold text-on-gold' : 'bg-obsidian text-gold'}`}>
-              <Icon className="w-5 h-5" />
+          <button key={choice.id} type="button" role="radio" aria-checked={selected} onClick={() => onChoose(choice)}
+            className={`btn-tactile group flex flex-col items-center gap-3 border-2 px-5 py-7 sm:py-9 text-center cursor-pointer transition ${
+              selected ? 'border-gold bg-gold-wash shadow-lux-gold' : 'border-line bg-canvas hover:border-gold hover:shadow-lux-gold'
+            }`}>
+            <span className={`flex size-16 items-center justify-center transition ${
+              selected ? 'bg-gold text-on-gold' : 'bg-obsidian text-gold group-hover:bg-gold group-hover:text-on-gold'
+            }`}>
+              <Icon className="size-8" aria-hidden="true" />
             </span>
-            <span>
-              <span className="block text-sm font-black uppercase tracking-wide text-ink">{title}</span>
-              <span className="block text-xs text-neutral-600 mt-0.5">{hint}</span>
+            <span className="text-lg sm:text-xl font-black uppercase tracking-wide text-ink">{choice.title}</span>
+            <span className="text-xs sm:text-sm text-neutral-600">{choice.hint}</span>
+            <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-black uppercase tracking-widest text-gold-soft group-hover:text-gold">
+              See packages <ArrowRight className="size-3.5" aria-hidden="true" />
             </span>
           </button>
         );
       })}
     </div>
     <RegistrationFieldError field="client_kind" errors={errors} />
-  </section>
-);
-
-/**
- * Asked before the packages when the school levels have different packages (a package can be for
- * Senior High or College only): the client picks their level and sees only the packages for it.
- */
-export const LevelPicker: React.FC<{
-  kinds: readonly LevelKind[];
-  value: string;
-  onChange: (key: string) => void;
-}> = ({ kinds, value, onChange }) => (
-  <section aria-labelledby="sec-level-kind">
-    <div className="flex items-center justify-between pb-2.5 border-b-2 border-line mb-4">
-      <h2 id="sec-level-kind" className="text-xs sm:text-sm font-black uppercase tracking-[0.15em] text-ink m-0">
-        Your Level
-      </h2>
-      <span className="font-mono text-[10px] text-neutral-500 uppercase">Required *</span>
-    </div>
-    <p className="m-0 mb-3 text-xs text-neutral-600">Packages differ by level. Choose yours to see the packages for you.</p>
-    <div role="radiogroup" aria-labelledby="sec-level-kind" className={`grid gap-3 ${kinds.length === 2 ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3'}`}>
-      {kinds.map((kind) => {
-        const selected = value === kind.key;
-        return (
-          <button key={kind.key} type="button" role="radio" aria-checked={selected} onClick={() => onChange(kind.key)}
-            className={`btn-tactile min-h-16 flex items-center gap-3 p-4 border-2 text-left cursor-pointer transition ${
-              selected ? 'border-line bg-gold-wash shadow-lux-gold' : 'border-neutral-300 bg-canvas hover:border-line'
-            }`}>
-            <span className={`w-9 h-9 shrink-0 flex items-center justify-center ${selected ? 'bg-gold text-on-gold' : 'bg-obsidian text-gold'}`}>
-              <GraduationCap className="w-5 h-5" />
-            </span>
-            <span className="text-sm font-black uppercase tracking-wide text-ink">{kind.label}</span>
-          </button>
-        );
-      })}
-    </div>
   </section>
 );

@@ -10,7 +10,8 @@ import { PackageSelectionSection } from './components/PackageSelectionSection';
 import { SignatureSection, TermsSection } from './components/TermsAndSignatureSection';
 import { RegistrationSummarySidebar } from './components/RegistrationSummarySidebar';
 import { RegistrationStepBar } from './components/RegistrationSteps';
-import { ClientKindPicker, LevelPicker } from './components/ClientKindPicker';
+import { StartPicker } from './components/ClientKindPicker';
+import { startChoices } from './startChoices';
 import { WalkInDetailsSection } from './components/WalkInDetailsSection';
 import { MakeupLookSection } from './components/MakeupLookSection';
 import { PackageOptionsSection } from './components/PackageOptionsSection';
@@ -21,7 +22,6 @@ import { formatCurrency } from '../../utils/formatters';
 import { isMakeupArtistService } from './registrationAddOns';
 import { ConfirmModal } from '../../components/common/ConfirmModal';
 import { KioskIdleGuard } from './components/KioskIdleGuard';
-import { KeyPointsSection } from './components/KeyPointsSection';
 import type { RegistrationStepId as StepId } from './registrationDraft';
 
 type Field = keyof RegistrationErrors;
@@ -42,7 +42,7 @@ function guideTo(...selectors: string[]) {
 }
 
 /**
- * The kiosk, one step at a time: ① start (school / walk-in and what to know before choosing),
+ * The kiosk, one step at a time: ① one tap on a school level (or school) or walk-in (skipped when there is one choice),
  * ② package, ③ package options (with the gender, since some choices are for girls or boys only;
  * skipped when the package has none), ④ about you, ⑤ school or session, ⑥ add-ons and payment,
  * ⑦ review, the full Studio Terms & Conditions with the agree box, and the signature: the client
@@ -55,7 +55,12 @@ export const RegisterPage: React.FC = () => {
   const showSchool = form.clientKind === 'school';
   const gender = form.gender === 'male' || form.gender === 'female' ? form.gender : '';
   const hasOptions = form.packageOptionGroups.length > 0;
-  const stepIds: StepId[] = ['start', 'package', ...(hasOptions ? ['options' as const] : []), 'about', 'school', 'extras', 'sign'];
+  // ① is one tap: a school level (or school) or walk-in. With only one choice there is nothing to ask.
+  const choices = startChoices(form.availableKinds, form.levelKinds, form.levelsOnStart);
+  const hasStart = choices.length > 1;
+  const chosen = form.clientKind === 'walkin' ? 'walkin'
+    : form.clientKind === 'school' ? (form.levelsOnStart ? `school:${form.levelKind}` : 'school') : '';
+  const stepIds: StepId[] = [...(hasStart ? ['start' as const] : []), 'package', ...(hasOptions ? ['options' as const] : []), 'about', 'school', 'extras', 'sign'];
   const labels: Record<StepId, string> = {
     start: 'Start', package: 'Package', options: 'Options', about: 'About you',
     school: form.isWalkIn ? 'Session' : 'School', extras: 'Add-ons', sign: 'Review & sign',
@@ -63,7 +68,7 @@ export const RegisterPage: React.FC = () => {
   // The fields each step asks for (an error on one of them opens that step).
   const fieldsOf = (id: StepId): Field[] => ({
     start: ['client_kind'] as Field[],
-    package: ['package'] as Field[],
+    package: (hasStart ? ['package'] : ['client_kind', 'package']) as Field[],
     options: ['gender', 'package_options'] as Field[],
     about: ['family_name', 'given_name', 'email', 'mobile_number', ...(hasOptions ? [] : ['gender', 'package_options'])] as Field[],
     school: ['organization', 'level', 'course', 'section', 'session_type', 'event_date', 'event_venue'] as Field[],
@@ -201,7 +206,7 @@ export const RegisterPage: React.FC = () => {
           </div>
         </div>
         <p className="text-xs sm:text-sm text-neutral-300 mt-4 max-w-3xl leading-relaxed">
-          Choose your package, tell us about you, then review, agree to the Studio Terms &amp; Conditions and sign. One step at a time.
+          Choose your level and package, tell us about you, then review, agree to the Studio Terms &amp; Conditions and sign. One step at a time.
         </p>
       </div>
       <RegistrationStepBar steps={stepIds.map((id) => ({ id, label: labels[id] }))} current={index} reached={reached} onSelect={goTo} />
@@ -255,28 +260,18 @@ export const RegisterPage: React.FC = () => {
             className="animate-enter-delay-1 bg-panel border-2 border-line shadow-lux"
           >
             <div className="p-5 sm:p-8 space-y-8">
-              {/* ① Start: the type of client (it decides the packages and the terms) and what to know
-                  before choosing. The full terms are agreed to on the last step, above the signature. */}
-              {current === 'start' && (<>
-                {form.availableKinds.length > 1 && (
-                  <ClientKindPicker kinds={form.availableKinds} value={form.clientKind}
-                    onChange={(kind) => { form.setClientKind(kind); guideTo('[data-guide="key-points"]'); }}
-                    errors={form.errors} />
-                )}
-                <div data-guide="key-points" className="scroll-mt-4">
-                  {form.clientKind ? <KeyPointsSection points={form.keyPoints} /> : (
-                    <p className="border border-dashed border-neutral-400 p-4 text-sm text-neutral-600">
-                      Choose the type of client above to begin.
-                    </p>
-                  )}
-                </div>
-              </>)}
+              {/* ① One tap: a school level (College, Senior High…) or walk-in; the packages for it come
+                  next. The terms are agreed to on the last step, above the signature. */}
+              {current === 'start' && (
+                <StartPicker choices={choices} value={chosen} errors={form.errors} onChoose={(choice) => {
+                  if (choice.kind !== form.clientKind) form.setClientKind(choice.kind);
+                  if (choice.level) form.setLevelKind(choice.level);
+                  form.showErrors({});
+                  goTo(index + 1);
+                }} />
+              )}
 
               {current === 'package' && (<>
-                {form.asksLevel && <div data-guide="level" className="scroll-mt-4">
-                  <LevelPicker kinds={form.levelKinds} value={form.levelKind}
-                    onChange={(kind) => { form.setLevelKind(kind); guideTo('[data-guide="packages"]'); }} />
-                </div>}
                 <div data-guide="packages" className="scroll-mt-4">
                 <PackageSelectionSection
                   part="cards"
@@ -295,7 +290,7 @@ export const RegisterPage: React.FC = () => {
                   errors={form.errors}
                   gender={gender}
                   emptyMessage={!form.clientKind ? 'Choose the type of client in step 1 to see the packages.'
-                    : form.asksLevel && !form.levelKind ? 'Choose your level above to see its packages.' : undefined}
+                    : form.asksLevel && !form.levelKind ? 'Choose your level in step 1 to see its packages.' : undefined}
                 />
                 </div>
               </>)}

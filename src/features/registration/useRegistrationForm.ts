@@ -9,7 +9,6 @@ import type {
 } from '../../types';
 import type { ClientKind } from '../../types';
 import { splitFullName } from '../../utils/formatters';
-import { KIOSK_KEY_POINTS } from '../../constants/studio';
 import { useWorkflowData } from '../../hooks/useWorkflowData';
 import { randomId } from '../../utils/randomId';
 import {
@@ -53,10 +52,6 @@ export function useRegistrationForm() {
   const sessionTypes = registrationCatalog?.sessionTypes ?? [];
   const selectedSession = sessionTypes.find((type) => type.id === sessionTypeId);
   const walkinTerms = registrationTerms(registrationCatalog, 'walkin');
-  // What to know before choosing (step 1). The admin's own walk-in terms may not say the rest, so a
-  // walk-in client under them sees only the MUA point, which every client type's terms carry.
-  const ownWalkinTerms = isWalkIn && !!registrationCatalog?.walkinTerms?.length;
-  const keyPoints = ownWalkinTerms ? KIOSK_KEY_POINTS.slice(0, 1) : KIOSK_KEY_POINTS;
   const organizations = registrationCatalog?.organizations ?? [];
   const packages = registrationCatalog?.packages ?? [];
   const addOnsList = registrationCatalog?.addOns ?? [];
@@ -116,7 +111,9 @@ export function useRegistrationForm() {
   // and level choices later are limited to that level.
   const levelKinds = registrationCatalog?.levelKinds ?? [];
   const schoolPackages = packages.filter((pkg) => ['school', 'both'].includes(pkg.client_kind || 'school'));
-  const asksLevel = clientKind === 'school' && levelKinds.length > 1 && schoolPackages.some((pkg) => packageLevels(pkg).length > 0);
+  // The first step offers a card per school level when the levels have their own packages.
+  const levelsOnStart = levelKinds.length > 1 && schoolPackages.some((pkg) => packageLevels(pkg).length > 0);
+  const asksLevel = clientKind === 'school' && levelsOnStart;
   const chosenLevelKind = levelKinds.some((kind) => kind.key === levelKind) ? levelKind : '';
   const clientLevel = clientKind !== 'school' ? '' : asksLevel ? chosenLevelKind : levelKinds.length === 1 ? levelKinds[0].key : '';
   const allLevels = registrationCatalog?.levels ?? [];
@@ -360,6 +357,8 @@ export function useRegistrationForm() {
         if (problem) fieldErrors.section = problem;
       }
     }
+    // The level is picked on the first step, with the type of client.
+    if (asksLevel && !chosenLevelKind) fieldErrors.client_kind = 'Choose your level.';
     if (cleanEmail && !emailPattern.test(cleanEmail)) fieldErrors.email = 'Enter a valid email address.';
     if (!cleanMobile) fieldErrors.mobile_number = 'Mobile number is required.';
     else if (!/^09\d{9}$/.test(cleanMobile) || !mobilePattern.test(cleanMobile)) {
@@ -374,7 +373,7 @@ export function useRegistrationForm() {
       else if (Number(value) >= totalAmount) fieldErrors.downpayment = 'A downpayment is less than the total. To pay it all now, choose Full Payment.';
     }
     if (!termsAccepted) fieldErrors.terms_accepted = 'Agree to the Terms & Conditions to proceed.';
-    if (!selectedPackage) fieldErrors.package = asksLevel && !chosenLevelKind ? 'Choose your level first, then a package.' : packageRequiredMessage;
+    if (!selectedPackage) fieldErrors.package = asksLevel && !chosenLevelKind ? 'Choose your level in step 1 first, then a package.' : packageRequiredMessage;
     if (!signatureBlob) fieldErrors.signature = 'Provide your digital signature on the signature pad.';
     return fieldErrors;
   };
@@ -566,10 +565,11 @@ export function useRegistrationForm() {
     notes,
     setNotes,
     walkinTerms,
-    keyPoints,
+
     // School level asked before the packages
     levelKinds,
     asksLevel,
+    levelsOnStart,
     levelKind: chosenLevelKind,
     setLevelKind: (key: string) => {
       if (key === chosenLevelKind) return;

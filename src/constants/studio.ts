@@ -47,17 +47,6 @@ export const REGISTRATION_TERMS_CLAUSES: ReadonlyArray<string> = [
   ...RECEIPT_TERMS_CLAUSES,
 ];
 
-/**
- * What to know before choosing, shown on the kiosk's first step (a summary of the terms above; the
- * client reads and agrees to the full terms when signing).
- */
-export const KIOSK_KEY_POINTS: ReadonlyArray<string> = [
-  'Make-up Artist (MUA) services are charged on top of the package price.',
-  'Pay in full, or a downpayment of any amount now; the balance is paid before your pictures are printed. Downpayments are non-refundable.',
-  'A retake after you have chosen your pictures costs the full package price again.',
-  'Pictures are ready for pickup generally within 75 working days of the pictorial.',
-];
-
 export const PROTECTED_SYSTEM_USERNAMES: ReadonlyArray<string> = [
   'admin',
   'cashier',
