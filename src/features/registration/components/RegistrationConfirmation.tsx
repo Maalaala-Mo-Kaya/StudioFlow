@@ -1,6 +1,7 @@
 import React from 'react';
 import { Check } from 'lucide-react';
 import type { Registration } from '../../../types';
+import { formatCurrency } from '../../../utils/formatters';
 
 interface RegistrationConfirmationProps {
   record: Registration;
@@ -11,6 +12,17 @@ export const RegistrationConfirmation: React.FC<RegistrationConfirmationProps> =
   record,
   onReset,
 }) => {
+  // What the client checks before going to the cashier (and what the cashier searches by: the name).
+  const name = [record.family_name, [record.given_name, record.middle_name].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  const downpayment = record.payment_type === 'downpayment' && Number(record.planned_downpayment) > 0;
+  const rows: [string, string][] = [
+    ['Name', name || '—'],
+    ['Package', record.expand?.package?.name || '—'],
+    ['Total job order', formatCurrency(record.total_amount, { exact: true })],
+    ['To pay now', downpayment
+      ? `Downpayment ${formatCurrency(record.planned_downpayment, { exact: true })}`
+      : `Full payment ${formatCurrency(record.total_amount, { exact: true })}`],
+  ];
   return (
     <div className="w-full max-w-[1200px] mx-auto px-4 sm:px-6 py-6 sm:py-10 animate-enter">
       <div className="no-print bg-obsidian text-white border-2 border-line p-6 sm:p-8 shadow-lux-gold mb-8">
@@ -30,10 +42,19 @@ export const RegistrationConfirmation: React.FC<RegistrationConfirmationProps> =
 
         <p className="text-xs sm:text-sm text-neutral-300 mt-4 leading-relaxed">
           Proceed to the <strong className="text-gold uppercase">Cashier Counter</strong> and
-          show your registration reference to pay. The cashier issues your official Job Order after payment.
+          tell them your name, or show this screen, to pay. The cashier issues your official Job Order after payment.
         </p>
 
-        <div className="mt-6 border border-gold bg-obsidian-2 p-4">
+        <dl className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-px border border-neutral-800 bg-neutral-800">
+          {rows.map(([label, value]) => (
+            <div key={label} className="bg-obsidian p-3">
+              <dt className="font-mono text-[10px] font-bold uppercase tracking-widest text-neutral-400">{label}</dt>
+              <dd className="mt-0.5 text-sm font-black text-white break-words">{value}</dd>
+            </div>
+          ))}
+        </dl>
+
+        <div className="mt-4 border border-gold bg-obsidian-2 p-4">
           <span className="block font-mono text-[10px] font-bold uppercase tracking-widest text-gold">
             Registration reference
           </span>

@@ -13,7 +13,7 @@ interface TermsSectionProps {
   walkIn?: boolean;
 }
 
-/** The kiosk's first step: the Studio Terms & Conditions, read and agreed to before choosing a package. */
+/** The Studio Terms & Conditions, read and agreed to on the kiosk's Review & sign step, above the signature. */
 export const TermsSection: React.FC<TermsSectionProps> = ({
   termsAccepted,
   onTermsAcceptedChange,
@@ -30,7 +30,7 @@ export const TermsSection: React.FC<TermsSectionProps> = ({
         {clauses.length} Clauses
       </span>
     </div>
-    <p className="mb-3 text-xs text-neutral-600">Please read these before choosing your package.</p>
+    <p className="mb-3 text-xs text-neutral-600">Please read these, then tick the box and sign below.</p>
 
     <div role="region" aria-labelledby="sec-terms" tabIndex={0}
       className="bg-canvas border border-neutral-300 p-4 text-xs sm:text-sm text-neutral-700 space-y-2 max-h-[50vh] overflow-y-auto leading-relaxed focus-visible:outline-2 focus-visible:outline-gold">
@@ -73,6 +73,9 @@ export const SignatureSection: React.FC<{
     </div>
 
     <SignaturePad onChange={onSignatureChange} />
+    <p className="mt-2 text-[11px] text-neutral-500">
+      Going back to change something clears your signature: sign again when you return.
+    </p>
     <RegistrationFieldError field="signature" errors={errors} />
   </section>
 );

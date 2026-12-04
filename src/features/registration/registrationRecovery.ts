@@ -113,7 +113,7 @@ export function reconcileRegistration(draft: RegistrationDraft, config: Registra
   }
   if (draft.termsAccepted && old?.terms !== terms) {
     next.termsAccepted = false;
-    review('The Studio Terms & Conditions changed. Read and accept them again in step 1.', 'terms');
+    review('The Studio Terms & Conditions changed. Read and accept them again on the Review & sign step.', 'sign');
   }
   if (draft.hadSignature) addNotice(recaptureSignature);
   next.quote = quote;

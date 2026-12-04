@@ -20,6 +20,8 @@ import { availableChoices, chosenOptionLines, requiredPicks, type OptionPicks } 
 import { formatCurrency } from '../../utils/formatters';
 import { isMakeupArtistService } from './registrationAddOns';
 import { ConfirmModal } from '../../components/common/ConfirmModal';
+import { KioskIdleGuard } from './components/KioskIdleGuard';
+import { KeyPointsSection } from './components/KeyPointsSection';
 import type { RegistrationStepId as StepId } from './registrationDraft';
 
 type Field = keyof RegistrationErrors;
@@ -40,10 +42,12 @@ function guideTo(...selectors: string[]) {
 }
 
 /**
- * The kiosk, one step at a time: ① package (and school / walk-in), ② package options (with the
- * gender, since some choices are for girls or boys only; skipped when the package has none),
- * ③ about you, ④ school or session, ⑤ add-ons and payment, ⑥ review and sign. Next checks only
- * that step's fields; Submit checks all of them and opens the step with the first problem.
+ * The kiosk, one step at a time: ① start (school / walk-in and what to know before choosing),
+ * ② package, ③ package options (with the gender, since some choices are for girls or boys only;
+ * skipped when the package has none), ④ about you, ⑤ school or session, ⑥ add-ons and payment,
+ * ⑦ review, the full Studio Terms & Conditions with the agree box, and the signature: the client
+ * agrees where they sign, with the total known. Next checks only that step's fields; Submit checks
+ * all of them and opens the step with the first problem.
  */
 export const RegisterPage: React.FC = () => {
   const form = useRegistrationForm();
@@ -51,20 +55,20 @@ export const RegisterPage: React.FC = () => {
   const showSchool = form.clientKind === 'school';
   const gender = form.gender === 'male' || form.gender === 'female' ? form.gender : '';
   const hasOptions = form.packageOptionGroups.length > 0;
-  const stepIds: StepId[] = ['terms', 'package', ...(hasOptions ? ['options' as const] : []), 'about', 'school', 'extras', 'sign'];
+  const stepIds: StepId[] = ['start', 'package', ...(hasOptions ? ['options' as const] : []), 'about', 'school', 'extras', 'sign'];
   const labels: Record<StepId, string> = {
-    terms: 'Terms', package: 'Package', options: 'Options', about: 'About you',
+    start: 'Start', package: 'Package', options: 'Options', about: 'About you',
     school: form.isWalkIn ? 'Session' : 'School', extras: 'Add-ons', sign: 'Review & sign',
   };
   // The fields each step asks for (an error on one of them opens that step).
   const fieldsOf = (id: StepId): Field[] => ({
-    terms: ['client_kind', 'terms_accepted'] as Field[],
+    start: ['client_kind'] as Field[],
     package: ['package'] as Field[],
     options: ['gender', 'package_options'] as Field[],
     about: ['family_name', 'given_name', 'email', 'mobile_number', ...(hasOptions ? [] : ['gender', 'package_options'])] as Field[],
     school: ['organization', 'level', 'course', 'section', 'session_type', 'event_date', 'event_venue'] as Field[],
     extras: ['makeup_look', 'makeup_look_note', 'downpayment'] as Field[],
-    sign: ['signature'] as Field[],
+    sign: ['terms_accepted', 'signature'] as Field[],
   })[id];
 
   const { stepId, setStepId, reachedId, setReachedId } = form;
@@ -104,7 +108,7 @@ export const RegisterPage: React.FC = () => {
 
   // This step is done: the Next button lights up (with a short glow once) so the client knows where to go.
   const allErrors = form.collectErrors();
-  const stepReady = fieldsOf(current).every((field) => !allErrors[field]) && (current !== 'sign' || form.hasSignature);
+  const stepReady = fieldsOf(current).every((field) => !allErrors[field]);
   const [guided, setGuided] = useState(false);
   const [readyStep, setReadyStep] = useState<StepId | null>(null);
   if (stepReady && readyStep !== current) { setReadyStep(current); setGuided(true); }
@@ -197,7 +201,7 @@ export const RegisterPage: React.FC = () => {
           </div>
         </div>
         <p className="text-xs sm:text-sm text-neutral-300 mt-4 max-w-3xl leading-relaxed">
-          Read and agree to the Studio Terms &amp; Conditions, choose your package, tell us about you, then review and sign. One step at a time.
+          Choose your package, tell us about you, then review, agree to the Studio Terms &amp; Conditions and sign. One step at a time.
         </p>
       </div>
       <RegistrationStepBar steps={stepIds.map((id) => ({ id, label: labels[id] }))} current={index} reached={reached} onSelect={goTo} />
@@ -226,6 +230,7 @@ export const RegisterPage: React.FC = () => {
             className="mt-3 min-h-10 border border-line bg-gold px-3 text-xs font-black uppercase text-on-gold">I’ve reviewed the changes</button>}
         </section>
       )}
+      <KioskIdleGuard active={form.hasProgress && !form.isSubmitting} onReset={form.resetForm} />
       <ConfirmModal isOpen={confirmReset} title="Start a new registration?"
         message="This clears the current answers and selections from this tab." confirmText="Start Over"
         cancelText="Keep Editing" onClose={() => setConfirmReset(false)} onConfirm={form.resetForm} />
@@ -250,22 +255,18 @@ export const RegisterPage: React.FC = () => {
             className="animate-enter-delay-1 bg-panel border-2 border-line shadow-lux"
           >
             <div className="p-5 sm:p-8 space-y-8">
-              {/* ① The Studio Terms & Conditions come first, before any package is chosen. Their wording
-                  depends on the type of client, so that is asked here too. */}
-              {current === 'terms' && (<>
+              {/* ① Start: the type of client (it decides the packages and the terms) and what to know
+                  before choosing. The full terms are agreed to on the last step, above the signature. */}
+              {current === 'start' && (<>
                 {form.availableKinds.length > 1 && (
                   <ClientKindPicker kinds={form.availableKinds} value={form.clientKind}
-                    onChange={(kind) => { form.setClientKind(kind); guideTo('[data-guide="terms"]'); }}
+                    onChange={(kind) => { form.setClientKind(kind); guideTo('[data-guide="key-points"]'); }}
                     errors={form.errors} />
                 )}
-                <div data-guide="terms" className="scroll-mt-4">
-                  {form.clientKind ? (
-                    <TermsSection termsAccepted={form.termsAccepted} onTermsAcceptedChange={form.setTermsAccepted}
-                      errors={form.errors} walkIn={form.isWalkIn}
-                      clauses={form.isWalkIn ? form.walkinTerms : undefined} />
-                  ) : (
+                <div data-guide="key-points" className="scroll-mt-4">
+                  {form.clientKind ? <KeyPointsSection points={form.keyPoints} /> : (
                     <p className="border border-dashed border-neutral-400 p-4 text-sm text-neutral-600">
-                      Choose the type of client above to read the Studio Terms &amp; Conditions.
+                      Choose the type of client above to begin.
                     </p>
                   )}
                 </div>
@@ -470,11 +471,9 @@ export const RegisterPage: React.FC = () => {
                     </div>
                   </dl>
                 </section>
-                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 border border-line bg-canvas p-3 text-xs text-neutral-700">
-                  <span>{form.termsAccepted ? 'You agreed to the Studio Terms & Conditions in step 1.' : 'Agree to the Studio Terms & Conditions in step 1 before submitting.'}</span>
-                  <button type="button" onClick={() => goTo(0)}
-                    className="font-black uppercase text-gold-soft underline underline-offset-2 hover:text-gold cursor-pointer">Read them again</button>
-                </p>
+                <TermsSection termsAccepted={form.termsAccepted} onTermsAcceptedChange={form.setTermsAccepted}
+                  errors={form.errors} walkIn={form.isWalkIn}
+                  clauses={form.isWalkIn ? form.walkinTerms : undefined} />
                 <SignatureSection onSignatureChange={form.handleSignatureChange} errors={form.errors} />
               </>)}
             </div>

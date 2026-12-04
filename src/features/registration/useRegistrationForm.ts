@@ -9,6 +9,7 @@ import type {
 } from '../../types';
 import type { ClientKind } from '../../types';
 import { splitFullName } from '../../utils/formatters';
+import { KIOSK_KEY_POINTS } from '../../constants/studio';
 import { useWorkflowData } from '../../hooks/useWorkflowData';
 import { randomId } from '../../utils/randomId';
 import {
@@ -29,8 +30,8 @@ export function useRegistrationForm() {
   const { toast } = useToast();
   const [initial] = useState(readRegistrationDraft);
   const [requestId, setRequestId] = useState(() => initial?.requestId ?? randomId());
-  const [stepId, setStepId] = useState<RegistrationStepId>(initial?.step ?? 'terms');
-  const [reachedId, setReachedId] = useState<RegistrationStepId>(initial?.reached ?? 'terms');
+  const [stepId, setStepId] = useState<RegistrationStepId>(initial?.step ?? 'start');
+  const [reachedId, setReachedId] = useState<RegistrationStepId>(initial?.reached ?? 'start');
   const [notices, setNotices] = useState(initial?.notices ?? []);
   const [reviewNeeded, setReviewNeeded] = useState(initial?.reviewNeeded ?? false);
   const [dismissedVersion, setDismissedVersion] = useState('');
@@ -52,6 +53,10 @@ export function useRegistrationForm() {
   const sessionTypes = registrationCatalog?.sessionTypes ?? [];
   const selectedSession = sessionTypes.find((type) => type.id === sessionTypeId);
   const walkinTerms = registrationTerms(registrationCatalog, 'walkin');
+  // What to know before choosing (step 1). The admin's own walk-in terms may not say the rest, so a
+  // walk-in client under them sees only the MUA point, which every client type's terms carry.
+  const ownWalkinTerms = isWalkIn && !!registrationCatalog?.walkinTerms?.length;
+  const keyPoints = ownWalkinTerms ? KIOSK_KEY_POINTS.slice(0, 1) : KIOSK_KEY_POINTS;
   const organizations = registrationCatalog?.organizations ?? [];
   const packages = registrationCatalog?.packages ?? [];
   const addOnsList = registrationCatalog?.addOns ?? [];
@@ -232,7 +237,7 @@ export function useRegistrationForm() {
     quote: registrationCatalog ? makeRegistrationQuote(selectedPackage, { selected, defaultAddOn }, termsKey(registrationCatalog, clientKind)) : undefined,
   };
   const hasProgress = !!(draft.selectedPackageId || draft.selectedAddOns.length || draft.chosenKind && availableKinds.length > 1
-    || textFields.some((field) => draft[field]) || draft.step !== 'terms' || draft.termsAccepted || draft.notices.length);
+    || textFields.some((field) => draft[field]) || draft.step !== 'start' || draft.termsAccepted || draft.notices.length);
   const serialized = hasProgress ? JSON.stringify(draft) : '';
   const draftReady = !!registrationCatalog && !submittedRecord;
   const expireDraft = useEffectEvent(() => {
@@ -488,8 +493,8 @@ export function useRegistrationForm() {
   function resetForm() {
     clearRegistrationDraft();
     setRequestId(randomId());
-    setStepId('terms');
-    setReachedId('terms');
+    setStepId('start');
+    setReachedId('start');
     setNotices([]);
     setReviewNeeded(false);
     setRefreshRequired(false);
@@ -561,6 +566,7 @@ export function useRegistrationForm() {
     notes,
     setNotes,
     walkinTerms,
+    keyPoints,
     // School level asked before the packages
     levelKinds,
     asksLevel,
@@ -651,7 +657,14 @@ export function useRegistrationForm() {
     collectErrors,
     showErrors,
     resetForm,
-    stepId, setStepId, reachedId, setReachedId, hasProgress,
+    stepId,
+    // Leaving Review & sign clears the signature: the client signs again for the job order as it is
+    // when they submit (a signature kept from before an Edit was invisible on the blank pad, yet sent).
+    setStepId: (id: RegistrationStepId) => {
+      if (stepId === 'sign' && id !== 'sign' && signatureBlob) { setSignatureBlob(null); setSignatureDataUrl(null); }
+      setStepId(id);
+    },
+    reachedId, setReachedId, hasProgress,
     notices, reviewNeeded,
     confirmReview: () => { setReviewNeeded(false); setNotices((current) => current.filter((message) => message === recaptureSignature)); },
     showUpdate: refreshRequired || (pendingUpdate && dismissedVersion !== published?.version),
