@@ -63,10 +63,13 @@ test('filters: one school, a date range, only students with a balance', () => {
 
 test('the Word file lists every student with paid and balance under level and section', async () => {
   const file = await sheet.balanceSheetFile({ rows }, { ...base, schoolId: 'aclc', format: 'docx' });
-  const text = strFromU8(unzipSync(new Uint8Array(await file.arrayBuffer()))['word/document.xml']).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-  for (const part of ['ACLC COLLEGE OF MANDAUE', 'SENIOR HIGH SCHOOL', 'Section AM21', 'ALOB, SHANNYL ERVINE MEJIAS', '₱845.00', 'BALANCE', 'PAID', 'UNPAID', 'SECTION TOTAL']) {
+  const document = strFromU8(unzipSync(new Uint8Array(await file.arrayBuffer()))['word/document.xml']);
+  const text = document.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  for (const part of ['ACLC COLLEGE OF MANDAUE', 'SENIOR HIGH SCHOOL', 'Section AM21', 'ALOB, SHANNYL ERVINE MEJIAS', '₱845.00', 'Balance', 'SECTION TOTAL']) {
     assert.ok(text.includes(part), part);
   }
+  assert.ok(!text.includes('Status') && !text.includes(' owe '), 'No status column.');
+  assert.ok(document.includes('w:fill="000000"') && document.includes('w:val="D4AF37"'), 'Gold on black column headings.');
 });
 
 test('the PDF file is made, with the students in it', async () => {
