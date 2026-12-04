@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Menu, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import type { AdminTab } from '../useAdminData';
 import { ADMIN_GROUPS, groupOf, lastPageOf, pageOf, rememberPage, type AdminGroup } from '../adminMenu';
 
@@ -97,14 +97,51 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
     onSelectTab(tab);
     setMobileMenuOpen(false);
   };
+  // Desktop: the sidebar can be folded to its icons (more room for the page); kept on this device.
+  const [collapsed, setCollapsed] = useState(() => {
+    try { return localStorage.getItem('studioflow-admin-nav-collapsed') === '1'; } catch { return false; }
+  });
+  const toggleCollapsed = () => setCollapsed((value) => {
+    try { localStorage.setItem('studioflow-admin-nav-collapsed', value ? '0' : '1'); } catch { /* this visit only */ }
+    return !value;
+  });
+
   // A group opens the page used last in it (the first page the first time).
   const openGroup = (group: AdminGroup) => select(group.id === activeGroup.id ? activeTab : lastPageOf(group));
 
-  /** The groups, with the open group's pages under it. `compact`: the mobile drawer. */
-  const menu = (compact: boolean) => ADMIN_GROUPS.map((group) => {
+  /** The groups, with the open group's pages under it. `compact`: the mobile drawer. `iconOnly`: the folded sidebar. */
+  const menu = (compact: boolean, iconOnly = false) => ADMIN_GROUPS.map((group) => {
     const open = group.id === activeGroup.id;
     const Icon = group.icon;
     const badge = badgeOf(group);
+    if (iconOnly) {
+      return (
+        <div key={group.id} className="space-y-1">
+          <button type="button" onClick={() => openGroup(group)} aria-expanded={open} aria-label={group.label} title={group.label}
+            className={`btn-tactile relative w-full min-h-[44px] flex items-center justify-center border cursor-pointer ${open
+              ? 'bg-obsidian text-gold border-line shadow-lux-gold'
+              : 'bg-canvas text-neutral-700 border-neutral-300 hover:border-line hover:bg-neutral-100'}`}>
+            <Icon className="w-5 h-5" />
+            {badge !== undefined && badge > 0 && (
+              <span className="absolute right-0.5 top-0.5 bg-gold px-1 text-[8px] font-black leading-tight text-on-gold">{badge}</span>
+            )}
+          </button>
+          {open && group.pages.map((page) => {
+            const PageIcon = page.icon;
+            const selected = page.id === activeTab;
+            return (
+              <button key={page.id} type="button" onClick={() => select(page.id)} aria-current={selected ? 'page' : undefined}
+                aria-label={page.label} title={page.label}
+                className={`btn-tactile w-full min-h-[34px] flex items-center justify-center border cursor-pointer animate-enter ${selected
+                  ? 'bg-gold-wash text-ink border-gold'
+                  : page.danger ? 'bg-canvas text-red-700 border-red-300' : 'bg-canvas text-neutral-600 border-neutral-300 hover:border-line'}`}>
+                <PageIcon className="w-3.5 h-3.5" />
+              </button>
+            );
+          })}
+        </div>
+      );
+    }
     return (
       <div key={group.id} className="space-y-1">
         <button type="button" onClick={() => openGroup(group)} aria-expanded={open}
@@ -218,26 +255,39 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
       {/* Desktop Persistent Vertical Sidebar */}
       <nav
         aria-label="Admin Sections"
-        className="hidden lg:flex flex-col justify-between w-64 shrink-0 bg-panel border-2 border-line shadow-lux p-3 font-mono text-xs space-y-4 self-start sticky top-6"
+        className={`hidden lg:flex flex-col justify-between ${collapsed ? 'w-16 p-2' : 'w-64 p-3'} shrink-0 bg-panel border-2 border-line shadow-lux font-mono text-xs space-y-4 self-start sticky top-6 transition-[width]`}
       >
         <div>
-          <div className="pb-2.5 mb-3 border-b-2 border-line flex items-center justify-between">
-            <span className="text-[10px] font-black uppercase tracking-[0.2em] text-gold-soft">
-              Admin Sections
-            </span>
-            <span className="text-[9px] font-mono text-ink">{ADMIN_GROUPS.length} GROUPS</span>
+          <div className={`pb-2.5 mb-3 border-b-2 border-line flex items-center ${collapsed ? 'justify-center' : 'justify-between gap-2'}`}>
+            {!collapsed && (
+              <span className="text-[10px] font-black uppercase tracking-[0.2em] text-gold-soft">
+                Admin Sections
+              </span>
+            )}
+            <button type="button" onClick={toggleCollapsed} aria-pressed={collapsed}
+              aria-label={collapsed ? 'Show the menu names' : 'Hide the menu names (icons only)'}
+              title={collapsed ? 'Show the menu' : 'Icons only'}
+              className="btn-tactile inline-flex size-8 shrink-0 items-center justify-center border border-line bg-canvas text-gold cursor-pointer hover:border-gold">
+              {collapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+            </button>
           </div>
 
           <div className="space-y-1.5">
-            {menu(false)}
+            {menu(false, collapsed)}
           </div>
         </div>
 
         {/* Studio Branding / System Version */}
-        <div className="pt-3 border-t border-neutral-200 text-[10px] text-neutral-400 flex items-center justify-between">
-          <span className="font-bold uppercase tracking-wider text-neutral-600">StudioFlow v2</span>
-          <span className="font-mono text-emerald-600 font-bold">● LAN Ready</span>
-        </div>
+        {collapsed ? (
+          <div className="pt-3 border-t border-neutral-200 flex justify-center" title="StudioFlow v2 · LAN Ready">
+            <span aria-label="LAN Ready" className="size-2 rounded-full bg-emerald-600" />
+          </div>
+        ) : (
+          <div className="pt-3 border-t border-neutral-200 text-[10px] text-neutral-400 flex items-center justify-between">
+            <span className="font-bold uppercase tracking-wider text-neutral-600">StudioFlow v2</span>
+            <span className="font-mono text-emerald-600 font-bold">● LAN Ready</span>
+          </div>
+        )}
       </nav>
     </>
   );
