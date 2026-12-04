@@ -365,7 +365,7 @@ export function useRegistrationForm() {
     if (optionsMissing) fieldErrors.package_options = optionsMissing;
     if (selectedPackage && paymentType === 'downpayment') {
       const value = downpayment.trim();
-      if (!/^d+$/.test(value) || Number(value) < 1) fieldErrors.downpayment = 'Enter how much you will pay now, in whole pesos.';
+      if (!/^\d+$/.test(value) || Number(value) < 1) fieldErrors.downpayment = 'Enter how much you will pay now, in whole pesos.';
       else if (Number(value) >= totalAmount) fieldErrors.downpayment = 'A downpayment is less than the total. To pay it all now, choose Full Payment.';
     }
     if (!termsAccepted) fieldErrors.terms_accepted = 'Agree to the Terms & Conditions to proceed.';

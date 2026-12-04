@@ -468,7 +468,7 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
                 autoComplete="off"
                 value={downpayment}
                 placeholder="e.g. 500"
-                onChange={(event) => { if (/^d{0,7}$/.test(event.target.value)) onDownpaymentChange(event.target.value); }}
+                onChange={(event) => { if (/^\d{0,7}$/.test(event.target.value)) onDownpaymentChange(event.target.value); }}
                 {...validationProps('downpayment', errors.downpayment)}
                 className="mt-1 block min-h-11 w-full max-w-56 border border-neutral-600 bg-panel px-3 text-right font-mono text-lg font-black text-ink"
               />
