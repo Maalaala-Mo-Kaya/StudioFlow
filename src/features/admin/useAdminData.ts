@@ -12,6 +12,7 @@ import { exportRegistrationsToCsv, type RosterImportResult, type RosterImportRow
 import { PROTECTED_SYSTEM_USERNAMES } from '../../constants/studio';
 import { ADMIN_TABS } from './adminMenu';
 import { overviewMetrics } from './overviewMetrics';
+import { accountFigures, receiptsByOrder, savedMismatch } from './accountFigures';
 import { refreshClientDocuments } from '../receipts/clientDocuments';
 import type { DateRange, OverallScope, StudentExcelData } from './studentExcel';
 import type { BalanceOptions } from './balanceSheet';
@@ -176,6 +177,20 @@ export function useAdminData() {
   // Metrics Calculations
   // All-time figures (the Overview tab can also show today or this month).
   const metrics = useMemo(() => overviewMetrics(registrations, payments, refunds), [registrations, payments, refunds]);
+  // Each client's account from their receipts (the Clients Directory and the ledger show the same
+  // figures), and the job orders whose saved paid / refunded / balance differ from them.
+  const { accounts, savedMismatches } = useMemo(() => {
+    const receipts = receiptsByOrder(payments, refunds);
+    const byId = new Map(registrations.map((reg) => {
+      const own = receipts.get(reg.id);
+      return [reg.id, accountFigures(reg, own?.payments, own?.refunds)] as const;
+    }));
+    const differ = registrations.flatMap((reg) => {
+      const lines = savedMismatch(reg, byId.get(reg.id)!);
+      return lines.length ? [{ id: reg.id, label: `JO ${reg.job_order_no || '(none)'} ${reg.family_name}, ${reg.given_name}`, lines }] : [];
+    });
+    return { accounts: byId, savedMismatches: differ };
+  }, [registrations, payments, refunds]);
 
   // Add Organization. Returns the new school's id so the Schools tab can select it.
   const handleAddOrg = async (e: React.FormEvent): Promise<string | undefined> => {
@@ -795,6 +810,9 @@ export function useAdminData() {
     staffAccounts,
     payments,
     metrics,
+    accounts,
+    savedMismatches,
+    reload: loadAllData,
     // Add Org Form
     newOrgName,
     setNewOrgName,

@@ -1,6 +1,6 @@
 import type { DataRequestState } from '../../../components/common/DataFeedback';
 import React, { useState, useMemo, useEffect } from 'react';
-import { Ban, Camera, Users, FileDown, RotateCcw } from 'lucide-react';
+import { Ban, BookOpenCheck, Camera, Users, FileDown, RotateCcw } from 'lucide-react';
 import { ReshootModal } from '../../photographer/components/ReshootModal';
 import { RecordActionButton } from '../../../components/common/RecordActionButton';
 import type { AddOn, Registration, Organization, Level, Course, Package, SchoolCourse } from '../../../types';
@@ -21,9 +21,15 @@ import { ClientGroupFilter } from '../../../components/common/ClientGroupFilter'
 import { matchesClientGroup } from '../../../utils/clientGroup';
 import type { DataTableColumn } from '../../../components/common/DataTable';
 import { clientDetail, clientGroup, clientSummary, isWalkIn } from '../../../utils/clientInfo';
+import { matchesClientSearch } from '../../../utils/clientSearch';
+import { accountTotals, type AccountFigures } from '../accountFigures';
+import { AccountTotalsLine, LedgerCheckBanner, type SavedMismatch } from './AccountTotals';
 
 const WALKIN_FILTER = '__walkin';
 const REFUNDED_FILTER = '__refunded';
+const REFUND_DUE_FILTER = '__refund_due';
+const HELD_FILTER = '__held';
+const MISMATCH_FILTER = '__mismatch';
 const isRefunded = (reg: Registration) => (reg.refunded_amount ?? 0) > 0;
 
 const filterSections = [
@@ -86,6 +92,13 @@ interface AdminStudentsTabProps {
   onRestoreRegistration: (id: string) => Promise<void>;
   /** A paid retake was started (the popup calls the server itself): refresh. */
   onRetakeStarted: (id: string) => void;
+  /** Each client's account from their receipts: the same figures as the Settlement & Ledger. */
+  accounts: Map<string, AccountFigures>;
+  /** Job orders whose saved paid / refunded / balance differ from their receipts. */
+  savedMismatches: SavedMismatch[];
+  onReload: () => void;
+  /** Opens this client's account in the Settlement & Ledger. */
+  onOpenLedger: (id: string) => void;
 }
 
 const ALL_CLIENTS = 'All clients (list)';
@@ -150,8 +163,14 @@ const StudentList: React.FC<AdminStudentsTabProps> = ({
   onCancelRegistration,
   onRestoreRegistration,
   onRetakeStarted,
+  accounts,
+  savedMismatches,
+  onReload,
+  onOpenLedger,
 }) => {
   const { toast } = useToast();
+  const mismatchIds = useMemo(() => new Map(savedMismatches.map((one) => [one.id, one.lines])), [savedMismatches]);
+  const figuresOf = (reg: Registration) => accounts.get(reg.id);
   const [retaking, setRetaking] = useState<Registration | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   // Quick filter next to the search box: everyone, school clients, walk-ins, or one school.
@@ -189,9 +208,13 @@ const StudentList: React.FC<AdminStudentsTabProps> = ({
         ...statusOptions(registrations.map(({ payment_status }) => payment_status)),
         // Not a payment status: any job order with money given back (cancelled or overpaid).
         ...(registrations.some(isRefunded) ? [{ id: REFUNDED_FILTER, label: 'Refunded (money given back)' }] : []),
+        // From the receipts, as in the ledger.
+        ...(registrations.some((reg) => (accounts.get(reg.id)?.overpaid ?? 0) > 0) ? [{ id: REFUND_DUE_FILTER, label: 'Refund due (overpaid)' }] : []),
+        ...(registrations.some((reg) => (accounts.get(reg.id)?.held ?? 0) > 0) ? [{ id: HELD_FILTER, label: 'Cancelled, money still held' }] : []),
+        ...(savedMismatches.length ? [{ id: MISMATCH_FILTER, label: `Saved figures differ from receipts (${savedMismatches.length})` }] : []),
       ],
     };
-  }, [levels, organizations, registrations]);
+  }, [levels, organizations, registrations, accounts, savedMismatches]);
 
   const toggleFilter = (key: StudentFilterKey, id: string) => {
     setFilters((current) => ({
@@ -261,34 +284,28 @@ const StudentList: React.FC<AdminStudentsTabProps> = ({
   };
 
   const filtered = useMemo(() => {
-    const q = searchQuery.toLowerCase().trim();
     return registrations.filter((r) => {
       if (!matchesClientGroup(r, clientGroupFilter)) return false;
       if (filters.school.length && !filters.school.includes(isWalkIn(r) ? WALKIN_FILTER : r.organization ?? '')) return false;
       if (filters.level.length && !filters.level.includes(levelNames.get(r.level ?? '') ?? '')) return false;
       if (filters.queue.length && !filters.queue.includes(r.status)) return false;
-      if (filters.financial.length && !filters.financial.includes(r.payment_status)
-        && !(filters.financial.includes(REFUNDED_FILTER) && isRefunded(r))) return false;
-
-      if (q) {
-        const fullName = `${r.given_name} ${r.family_name} ${r.middle_name || ''}`.toLowerCase();
-        const jo = (r.job_order_no || '').toLowerCase();
-        const sid = (r.student_id || '').toLowerCase();
-        const sec = (r.section || '').toLowerCase();
-        const school = clientSummary(r, true).toLowerCase();
-        if (
-          !fullName.includes(q) &&
-          !jo.includes(q) &&
-          !sid.includes(q) &&
-          !sec.includes(q) &&
-          !school.includes(q)
-        ) {
-          return false;
-        }
+      if (filters.financial.length) {
+        const own = accounts.get(r.id);
+        const picked = (id: string) => filters.financial.includes(id);
+        if (!picked(r.payment_status)
+          && !(picked(REFUNDED_FILTER) && isRefunded(r))
+          && !(picked(REFUND_DUE_FILTER) && (own?.overpaid ?? 0) > 0)
+          && !(picked(HELD_FILTER) && (own?.held ?? 0) > 0)
+          && !(picked(MISMATCH_FILTER) && mismatchIds.has(r.id))) return false;
       }
-      return true;
+      // The same search as the ledger, the Cashier and the Photo Floor.
+      return matchesClientSearch(r, searchQuery);
     });
-  }, [registrations, searchQuery, filters, levelNames, clientGroupFilter]);
+  }, [registrations, searchQuery, filters, levelNames, clientGroupFilter, accounts, mismatchIds]);
+  const filteredTotals = useMemo(
+    () => accountTotals(filtered.flatMap((reg) => accounts.get(reg.id) ?? [])),
+    [filtered, accounts],
+  );
 
   const cells = {
     job: (reg: Registration) => (reg.job_order_no
@@ -322,6 +339,7 @@ const StudentList: React.FC<AdminStudentsTabProps> = ({
           <div className="text-[10px] text-neutral-600">
             {reg.expand?.package?.name && reg.expand.package.code ? `${reg.expand.package.code} · ` : ''}
             Billed {formatCurrency(reg.total_amount, { exact: true })}
+            {(figuresOf(reg)?.discount ?? 0) > 0 && <> (after {formatCurrency(figuresOf(reg)!.discount / 100, { exact: true })} discount)</>}
           </div>
           {addOns.length > 0 && (
             <RegistrationAddOnsDropdown
@@ -333,18 +351,29 @@ const StudentList: React.FC<AdminStudentsTabProps> = ({
         </div>
       );
     },
-    balance: (reg: Registration) => <>
-      {reg.balance > 0 ? (
-        <span className="text-red-600 font-black">{formatCurrency(reg.balance)}</span>
-      ) : (
-        <span className="text-emerald-700">✓ Settled</span>
+    // From the receipts (accountFigures.ts), so it reads the same as the Settlement & Ledger.
+    balance: (reg: Registration) => {
+      const own = figuresOf(reg);
+      const mismatch = mismatchIds.get(reg.id);
+      return <>
+      {!own ? <span className="text-neutral-500">—</span>
+        : own.balance > 0 ? <span className="text-red-600 font-black">{formatCurrency(own.balance / 100)}</span>
+        : own.overpaid > 0 ? <span className="text-red-600 font-black" title="Paid more than the job order total: refund the difference">Refund due {formatCurrency(own.overpaid / 100, { exact: true })}</span>
+        : own.held > 0 ? <span className="text-neutral-700" title="Cancelled: money still held until it is refunded">Cancelled · {formatCurrency(own.held / 100, { exact: true })} held</span>
+        : own.cancelled ? <span className="text-neutral-500">Cancelled</span>
+        : own.net > 0 || own.credit > 0 ? <span className="text-emerald-700">✓ Settled</span>
+        : <span className="text-neutral-500">₱0.00</span>}
+      {own && own.net > 0 && own.balance > 0 && (
+        <div className="text-[10px] font-normal text-neutral-500">Paid {formatCurrency(own.net / 100, { exact: true })}</div>
       )}
       {isRefunded(reg) && (
         <div className="text-[10px] font-bold text-neutral-600" title="Money given back to the client (see Analytics → ledger)">
           Refunded {formatCurrency(reg.refunded_amount ?? 0, { exact: true })}
         </div>
       )}
-    </>,
+      {mismatch && <div className="text-[10px] font-bold text-red-600" title={mismatch.join(' · ')}>⚠ Saved figures differ</div>}
+    </>;
+    },
     status: (reg: Registration) => <RegistrationStatusBadge status={reg.status} />,
     actions: (reg: Registration) => (
       <div className={tableActions + ' justify-end gap-1.5'}>
@@ -361,6 +390,15 @@ const StudentList: React.FC<AdminStudentsTabProps> = ({
           <FileDown className="w-3 h-3 text-gold" />
           <span>PDF</span>
         </button>}
+        <button
+          type="button"
+          onClick={() => onOpenLedger(reg.id)}
+          title="Open this client's account in the Settlement & Ledger: payments, refunds, receipts"
+          className="btn-tactile inline-flex items-center gap-1 px-2 py-1 bg-canvas text-ink hover:bg-gold hover:text-on-gold border border-neutral-300 text-[10px] font-bold uppercase cursor-pointer"
+        >
+          <BookOpenCheck className="w-3 h-3 text-gold" />
+          <span>Ledger</span>
+        </button>
         <RecordActionButton variant="edit" recordName={formatClientName(reg)} onClick={() => setEditingStudent(reg)} />
         {['done_shooting', 'completed', 'ready_for_pickup'].includes(reg.status) && (
           <button
@@ -403,12 +441,12 @@ const StudentList: React.FC<AdminStudentsTabProps> = ({
     school: (reg: Registration) => clientSummary(reg, true),
     contact: (reg: Registration) => `${reg.section || ''} ${reg.mobile_number || ''}`,
     package: (reg: Registration) => reg.expand?.package?.name || reg.expand?.package?.code,
-    balance: (reg: Registration) => reg.balance,
+    balance: (reg: Registration) => { const own = figuresOf(reg); return own ? (own.balance || -own.overpaid) : reg.balance; },
     status: (reg: Registration) => reg.status,
   };
   const tableColumns: DataTableColumn<Registration, ColumnId>[] = columns.map(({ id, label, heading, cell }) => ({
     id, header: label, headerClassName: heading, cellClassName: cell, cell: cells[id],
-    width: id === 'actions' ? 232 : id === 'job' ? 104 : undefined,
+    width: id === 'actions' ? 300 : id === 'job' ? 104 : undefined,
     minWidth: id === 'student' ? 164 : id === 'school' ? 152 : undefined,
     align: id === 'status' ? 'center' : id === 'actions' || id === 'balance' ? 'right' : 'left',
     sortable: id !== 'actions',
@@ -439,6 +477,8 @@ const StudentList: React.FC<AdminStudentsTabProps> = ({
         onResetColumns={() => setVisibleColumnIds(defaultColumns)}
       />
 
+      <LedgerCheckBanner mismatches={savedMismatches} checked={registrations.length} onFixed={onReload} />
+
       {/* Student Roster Table */}
       <DataTable {...request}
         label="Client Registrations"
@@ -452,7 +492,7 @@ const StudentList: React.FC<AdminStudentsTabProps> = ({
         filtered={clientGroupFilter !== 'all' || Object.values(filters).some((values) => values.length > 0)}
         emptyMessage="No client registrations yet."
         filteredEmptyMessage="No client registrations match the selected filters."
-        toolbar={(
+        toolbar={(<>
           <div className="p-4 border-b-2 border-line flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Users className="w-4 h-4 text-gold" />
@@ -464,7 +504,8 @@ const StudentList: React.FC<AdminStudentsTabProps> = ({
               {request.loading || (request.error && !registrations.length) ? null : <>Showing {filtered.length} of {registrations.length} Clients</>}
             </span>
           </div>
-        )}
+          {!request.loading && <AccountTotalsLine totals={filteredTotals} />}
+        </>)}
       />
 
       {/* Edit Modal */}
