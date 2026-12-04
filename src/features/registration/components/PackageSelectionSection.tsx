@@ -30,6 +30,9 @@ interface PackageSelectionSectionProps {
   onPaymentTypeChange: (type: 'full' | 'downpayment') => void;
   totalAmount: number;
   amountDueNow: number;
+  /** The downpayment typed by the client (whole pesos), with paymentType 'downpayment'. */
+  downpayment?: string;
+  onDownpaymentChange?: (value: string) => void;
   errors: RegistrationErrors;
   /** Shown instead of the package list when it is empty. */
   emptyMessage?: string;
@@ -54,6 +57,8 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
   onPaymentTypeChange,
   totalAmount,
   amountDueNow,
+  downpayment = '',
+  onDownpaymentChange,
   errors,
   emptyMessage,
   gender,
@@ -448,9 +453,29 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
                   : 'bg-transparent text-neutral-300 border-neutral-700 hover:border-neutral-500'
               }`}
             >
-              50% Downpayment
+              Downpayment
             </button>
           </div>
+          {/* Downpayment: the client says how much they will pay now (any amount, less than the total). */}
+          {selectedPackageId && paymentType === 'downpayment' && onDownpaymentChange && (
+            <div className="mt-3">
+              <label htmlFor="registration-downpayment" className="block font-mono text-[10px] font-bold uppercase tracking-widest text-gold">
+                How much will you pay now? (₱)
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                value={downpayment}
+                placeholder="e.g. 500"
+                onChange={(event) => { if (/^\d{0,7}$/.test(event.target.value)) onDownpaymentChange(event.target.value); }}
+                {...validationProps('downpayment', errors.downpayment)}
+                className="mt-1 block min-h-11 w-full max-w-56 border border-neutral-600 bg-panel px-3 text-right font-mono text-lg font-black text-ink"
+              />
+              <p className="mt-1 max-w-64 text-[11px] text-neutral-400">Any amount less than the total. You pay the rest before your photos are printed.</p>
+              <RegistrationFieldError field="downpayment" errors={errors} />
+            </div>
+          )}
         </div>
 
         <dl aria-live="polite" className="w-full min-w-0 space-y-3 border-t border-neutral-800 pt-3 font-mono sm:w-auto sm:border-t-0 sm:pt-0 sm:text-right">
@@ -462,7 +487,7 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
           </div>
           <div>
             <dt className="text-[10px] font-bold uppercase tracking-widest text-neutral-400">
-              {paymentType === 'downpayment' ? 'Required Downpayment (50%)' : 'Amount Due at Cashier'}
+              {paymentType === 'downpayment' ? 'Downpayment to pay now' : 'Amount Due at Cashier'}
             </dt>
             <dd className="text-xl font-black text-gold [overflow-wrap:anywhere] sm:text-2xl">
               {selectedPackageId ? formatCurrency(amountDueNow, { exact: true }) : '₱0.00'}

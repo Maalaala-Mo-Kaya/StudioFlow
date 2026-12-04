@@ -131,7 +131,7 @@ export const RegistrationSummarySidebar: React.FC<RegistrationSummarySidebarProp
                 : 'bg-transparent text-neutral-400 border-neutral-700 hover:border-neutral-500'
             }`}
           >
-            50% Downpayment
+            Downpayment
           </button>
         </div>
       </div>

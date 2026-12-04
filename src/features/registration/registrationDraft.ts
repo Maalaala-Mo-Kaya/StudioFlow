@@ -36,6 +36,8 @@ export const textFields = [
   'preferredLevelId', 'preferredCourseId', 'section', 'department', 'mobileNumber', 'email', 'makeupLookNote',
   // The school level kind picked before the packages (utils/levelKinds.ts), when the levels have different packages.
   'levelKind',
+  // The downpayment the client will pay now (whole pesos, as typed), with paymentType 'downpayment'.
+  'downpayment',
 ] as const;
 type TextFields = Record<typeof textFields[number], string>;
 

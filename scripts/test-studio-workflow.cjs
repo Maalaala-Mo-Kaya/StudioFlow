@@ -899,6 +899,18 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   });
   assert.deepEqual([changed.cash_tendered, changed.change_amount, changed.balance_before, changed.balance_after], [1500, 500, 1000, 0]);
   assert.equal(Number(changed.receipt_no.slice(3)), Number(receipts[1].receipt_no.slice(3)) + 1);
+  // A downpayment is any amount less than the balance (it was exactly 50%); the whole balance is Full.
+  const anyDown = await register(prepared, [], 200, { payment_type: 'downpayment', planned_downpayment: '300' });
+  assert.deepEqual([anyDown.payment_type, anyDown.planned_downpayment], ['downpayment', 300]);
+  await pay(anyDown, anyDown.total_amount, 'initial', 400);
+  await pay(anyDown, 1, 'initial');
+  await pay(anyDown, anyDown.total_amount - 1, 'full', 400);
+  await pay(anyDown, anyDown.total_amount - 1, 'additional');
+  // What the kiosk sends is only a hint: the whole total or more is a full payment, a full payment has none.
+  const tooMuch = await register(prepared, [], 200, { payment_type: 'downpayment', planned_downpayment: '99999' });
+  assert.deepEqual([tooMuch.payment_type, tooMuch.planned_downpayment], ['full', 0]);
+  const fullPlan = await register(prepared, [], 200, { payment_type: 'full', planned_downpayment: '200' });
+  assert.equal(fullPlan.planned_downpayment, 0);
   // Saved payments can't be edited at all through the API (not even remarks); voids use the void route.
   for (const body of [{ receipt_no: 'OR-999999' }, { amount: 900 }, { change_amount: 0 }, { balance_after: 10 }, { remarks: 'Checked' }]) {
     await send(records('payments', changed.id), { token: admin, method: 'PATCH', body, status: 403 });

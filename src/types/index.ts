@@ -452,6 +452,8 @@ export interface Registration {
   paid_amount: number;
   balance: number;
   payment_type?: PaymentType;
+  /** The downpayment the client said at the kiosk they will pay now (whole pesos; 0 = not said / full). */
+  planned_downpayment?: number;
   payment_status: PaymentStatus;
   status: RegistrationStatus;
   signature?: string;

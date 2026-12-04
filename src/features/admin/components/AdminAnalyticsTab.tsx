@@ -49,7 +49,7 @@ const transactionDate = new Intl.DateTimeFormat('en-PH', {
   timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short',
 });
 const collectionModeLabels: Record<PaymentRecord['payment_type'], string> = {
-  initial: '50% Downpayment', full: 'Full Settlement', additional: 'Additional Payment',
+  initial: 'Downpayment', full: 'Full Settlement', additional: 'Additional Payment',
   balance_settlement: 'Full Settlement',
 };
 

@@ -76,6 +76,8 @@ export function useRegistrationForm() {
   const [selectedAddOns, setSelectedAddOns] = useState<string[]>(initial?.selectedAddOns ?? []);
   const [optionPicks, setOptionPicks] = useState<OptionPicks>(initial?.optionPicks ?? {});
   const [makeupLookNote, setMakeupLookNote] = useState(initial?.makeupLookNote ?? '');
+  // Downpayment: any amount the client chooses to pay now (less than the total).
+  const [downpayment, setDownpayment] = useState(initial?.downpayment ?? '');
   const [paymentType, setPaymentType] = useState<'full' | 'downpayment'>(initial?.paymentType ?? 'full');
   const [termsAccepted, setTermsAccepted] = useState(initial?.termsAccepted ?? false);
   const [signatureBlob, setSignatureBlob] = useState<Blob | null>(null);
@@ -225,7 +227,7 @@ export function useRegistrationForm() {
   const draft: RegistrationDraft = {
     requestId, chosenKind: clientKind || chosenKind, selectedPackageId, selectedAddOns, optionPicks, paymentType,
     familyName, givenName, middleName, gender, studentId, selectedOrgId, preferredLevelId, preferredCourseId, levelKind,
-    section, department, mobileNumber, email, sessionTypeId, eventDate, eventVenue, clientOrg, notes, makeupLookNote,
+    section, department, mobileNumber, email, sessionTypeId, eventDate, eventVenue, clientOrg, notes, makeupLookNote, downpayment,
     termsAccepted, hadSignature: !!signatureBlob, step: stepId, reached: reachedId, notices, reviewNeeded,
     quote: registrationCatalog ? makeRegistrationQuote(selectedPackage, { selected, defaultAddOn }, termsKey(registrationCatalog, clientKind)) : undefined,
   };
@@ -361,6 +363,11 @@ export function useRegistrationForm() {
     // Options are checked once the gender is known (some choices are for one gender only).
     const optionsMissing = selectedPackage && clientGender ? missingPicks(packageOptionGroups, clientGender, validPicks) : null;
     if (optionsMissing) fieldErrors.package_options = optionsMissing;
+    if (selectedPackage && paymentType === 'downpayment') {
+      const value = downpayment.trim();
+      if (!/^\d+$/.test(value) || Number(value) < 1) fieldErrors.downpayment = 'Enter how much you will pay now, in whole pesos.';
+      else if (Number(value) >= totalAmount) fieldErrors.downpayment = 'A downpayment is less than the total. To pay it all now, choose Full Payment.';
+    }
     if (!termsAccepted) fieldErrors.terms_accepted = 'Agree to the Terms & Conditions to proceed.';
     if (!selectedPackage) fieldErrors.package = asksLevel && !chosenLevelKind ? 'Choose your level first, then a package.' : packageRequiredMessage;
     if (!signatureBlob) fieldErrors.signature = 'Provide your digital signature on the signature pad.';
@@ -431,6 +438,7 @@ export function useRegistrationForm() {
       }
       formData.append('paid_amount', '0');
       formData.append('payment_type', paymentType);
+      formData.append('planned_downpayment', paymentType === 'downpayment' ? String(Number(downpayment.trim()) || 0) : '0');
       formData.append('payment_status', 'unpaid');
       formData.append('status', 'pending_payment');
       formData.append('terms_accepted', 'true');
@@ -511,6 +519,7 @@ export function useRegistrationForm() {
     setOptionPicks({});
     setMakeupLookNote('');
     setPaymentType('full');
+    setDownpayment('');
     setTermsAccepted(false);
     setSignatureBlob(null);
     setSignatureDataUrl(null);
@@ -617,6 +626,8 @@ export function useRegistrationForm() {
     setMakeupLookNote,
     paymentType,
     setPaymentType,
+    downpayment,
+    setDownpayment,
     termsAccepted,
     setTermsAccepted: changeField('terms_accepted', setTermsAccepted),
     signatureBlob,

@@ -44,7 +44,6 @@ onRecordCreate((e) => {
       if (reg.getString("status") === "cancelled") {
         throw new BadRequestError("This job order is cancelled. Restore it before collecting payment.");
       }
-      const totalCentavos = Math.round(reg.getFloat("total_amount") * 100);
       // Remaining balance counts refunds; the collection-mode rule looks at payments received.
       const current = ledgerRules.ledger(tx, reg);
       const paidCentavos = current.paid;
@@ -66,8 +65,9 @@ onRecordCreate((e) => {
       if (paymentType === "full" && amountCentavos !== remainingCentavos) {
         throw new BadRequestError("Full settlement must equal the current remaining balance.");
       }
-      if (paymentType === "initial" && amountCentavos !== Math.min(remainingCentavos, Math.round(totalCentavos / 200) * 100)) {
-        throw new BadRequestError("Downpayment must equal exactly 50% of the total job amount.");
+      // A downpayment is any amount the client pays first, short of the whole balance (that is a Full payment).
+      if (paymentType === "initial" && amountCentavos >= remainingCentavos) {
+        throw new BadRequestError("A downpayment must be less than the balance. For the whole balance, choose Full payment.");
       }
       if (paymentMethod === "cash") {
         const tenderedCentavos = Math.round(e.record.getFloat("cash_tendered") * 100);

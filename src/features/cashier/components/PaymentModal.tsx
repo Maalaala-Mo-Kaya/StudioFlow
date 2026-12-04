@@ -199,9 +199,9 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
   const modeAllowed = (mode: CollectionMode) => canUseCollectionMode({ ...selectedReg, balance: balanceCentavos / 100 }, mode);
   const modeDisabled = (mode: CollectionMode) => isProcessing || !modeAllowed(mode);
 
-  const paymentValue = paymentType === 'full' ? String(balanceCentavos / 100)
-    : paymentType === 'initial' ? String(Math.min(balanceCentavos, Math.round(totalCentavos / 200) * 100) / 100)
-      : amountPaid;
+  // Full: the whole balance. Downpayment (any amount less than the balance) and Additional: typed.
+  const paymentValue = paymentType === 'full' ? String(balanceCentavos / 100) : amountPaid;
+  const plannedDownpayment = selectedReg.planned_downpayment ?? 0;
   const amount = Number(paymentValue);
   const amountCentavos = toCentavos(amount);
   // Payments are whole pesos (the payments table refuses centavos); discounts are whole pesos too.
@@ -211,7 +211,8 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
     : /^\d+\.\d*$/.test(paymentValue) ? 'Payments are in whole pesos. Enter the amount without centavos.'
     : !/^\d+$/.test(paymentValue) || !Number.isFinite(amount) ? 'Enter a valid payment amount.'
     : amountCentavos <= 0 ? 'Enter a positive payment amount.'
-    : amountCentavos > balanceCentavos ? 'Payment cannot exceed the remaining balance.' : '';
+    : amountCentavos > balanceCentavos ? 'Payment cannot exceed the remaining balance.'
+    : paymentType === 'initial' && amountCentavos >= balanceCentavos ? 'A downpayment is less than the balance. For the whole balance, choose Full Settlement.' : '';
   const projectedBalance = Math.max(0, balanceCentavos - (amountError ? 0 : amountCentavos));
   const isCash = paymentMethod === 'cash';
   const cashCentavos = toCentavos(Number(cashReceived));
@@ -251,6 +252,7 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
   const selectMode = (mode: CollectionMode) => {
     if (modeDisabled(mode) || mode === paymentType) return;
     onPaymentTypeChange(mode);
+    if (mode === 'initial' && !amountPaid && plannedDownpayment > 0) onAmountPaidChange(String(plannedDownpayment));
   };
 
   return (
@@ -387,7 +389,7 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 {([
                   ['full', 'Full Settlement'],
-                  ['initial', '50% Downpayment'],
+                  ['initial', 'Downpayment'],
                   ['additional', 'Additional Payment'],
                 ] as const).map(([mode, label]) => (
                   <button
@@ -421,8 +423,8 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
                 max={(balanceCentavos / 100).toFixed(2)}
                 step={allowDecimal ? '0.01' : '1'}
                 value={paymentValue}
-                placeholder={paymentType === 'additional' ? 'Payment amount is required.' : undefined}
-                readOnly={paymentType !== 'additional' || modeDisabled('additional')}
+                placeholder={paymentType === 'initial' ? 'Amount the client pays now' : paymentType === 'additional' ? 'Payment amount is required.' : undefined}
+                readOnly={paymentType === 'full' || modeDisabled(paymentType)}
                 onKeyDown={(e) => {
                   if (['-', '+', ',', 'e', 'E'].includes(e.key) || (!allowDecimal && e.key === '.')) e.preventDefault();
                 }}
@@ -432,6 +434,9 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
                 className="w-full min-h-[48px] lg:min-h-[42px] font-mono text-xl font-black px-4 py-2 lg:py-1 border-2 border-line bg-gold-wash text-ink read-only:cursor-not-allowed read-only:opacity-80"
               />
               {amountError && <span className="mt-1 block text-[11px] font-bold text-red-600">{amountError}</span>}
+              {paymentType === 'initial' && plannedDownpayment > 0 && (
+                <span className="mt-1 block text-[11px] text-neutral-600">At the kiosk the client said they will pay {formatCurrency(plannedDownpayment, { exact: true })} now. Enter what they really hand over.</span>
+              )}
               <span className="font-mono text-[11px] font-bold text-neutral-600 mt-1 block">
                 Remaining Balance After Payment:{' '}
                 <strong className="text-red-600">
