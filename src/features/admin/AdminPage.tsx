@@ -3,6 +3,7 @@ import React, { lazy, Suspense, useState } from 'react';
 import { useAdminData } from './useAdminData';
 import { AdminHeader } from './components/AdminHeader';
 import { AdminSidebarNav } from './components/AdminSidebarNav';
+import { AdminGroupTabs } from './components/AdminGroupTabs';
 import { AdminAnalyticsTab } from './components/AdminAnalyticsTab';
 import { AdminOrgsTab } from './components/AdminOrgsTab';
 import { AdminPackagesTab } from './components/AdminPackagesTab';
@@ -46,11 +47,11 @@ export const AdminPage: React.FC = () => {
           onSelectTab={admin.setActiveTab}
           studentCount={admin.registrations.length}
           packageCount={admin.packages.length}
-          schoolCount={admin.organizations.length}
         />
 
         {/* Tab Content Panel */}
         <main className="flex-1 min-w-0 w-full">
+          <AdminGroupTabs activeTab={admin.activeTab} onSelectTab={admin.setActiveTab} />
           {standaloneState && (admin.request.loading || admin.request.refreshing || admin.request.error) && (
             <section className="mb-4 space-y-4 border-2 border-line bg-panel p-4" aria-busy={admin.request.loading || admin.request.refreshing}>
               <DataFeedback {...admin.request} loadingMessage={admin.activeTab === 'metrics' ? 'Loading studio overview…' : 'Loading catalog records…'} />

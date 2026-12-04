@@ -10,6 +10,7 @@ import type {
 } from '../../types';
 import { exportRegistrationsToCsv, type RosterImportResult, type RosterImportRow } from '../../utils/csv';
 import { PROTECTED_SYSTEM_USERNAMES } from '../../constants/studio';
+import { ADMIN_TABS } from './adminMenu';
 import { overviewMetrics } from './overviewMetrics';
 import { refreshClientDocuments } from '../receipts/clientDocuments';
 import type { DateRange, OverallScope, StudentExcelData } from './studentExcel';
@@ -54,7 +55,17 @@ const excelUnavailable = 'The connected PocketBase server did not return an Exce
 
 export function useAdminData() {
   const { toast } = useToast();
-  const [activeTab, setActiveTab] = useState<AdminTab>('metrics');
+  // The open page is kept on this device, so a refresh comes back to it.
+  const [activeTab, setActiveTabState] = useState<AdminTab>(() => {
+    try {
+      const saved = localStorage.getItem('studioflow-admin-tab') as AdminTab | null;
+      return saved && ADMIN_TABS.includes(saved) ? saved : 'metrics';
+    } catch { return 'metrics'; }
+  });
+  const setActiveTab = useCallback((tab: AdminTab) => {
+    setActiveTabState(tab);
+    try { localStorage.setItem('studioflow-admin-tab', tab); } catch { /* this visit only */ }
+  }, []);
 
   // Master Data
   const [registrations, setRegistrations] = useState<Registration[]>([]);
