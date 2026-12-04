@@ -78,6 +78,11 @@ onRecordCreate((e) => {
         e.record.set("cash_tendered", tenderedCentavos / 100);
         e.record.set("change_amount", (tenderedCentavos - amountCentavos) / 100);
       } else {
+        // GCash / Maya / card: the reference number is required, so the day close and the e-wallet
+        // statement can be matched receipt by receipt.
+        const reference = e.record.getString("remarks").trim();
+        if (reference.length < 4) throw new BadRequestError("Enter the " + paymentMethod.toUpperCase() + " reference number.");
+        e.record.set("remarks", reference);
         e.record.set("cash_tendered", 0);
         e.record.set("change_amount", 0);
       }

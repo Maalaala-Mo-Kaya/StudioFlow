@@ -46,6 +46,9 @@ export const DayCloseModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
 
   const row = data?.day === day ? data.row : null;
   const last = row?.close ?? null;
+  // A recount starts from the change fund of the last count (forgetting it would read as over).
+  const lastFloat = last?.float ?? 0;
+  useEffect(() => { if (lastFloat > 0) setFloat((current) => (current.trim() === '' ? String(lastFloat) : current)); }, [lastFloat, day]);
   // Expected now, as the server will work it out (cash also holds the change fund).
   const expected: MethodAmounts = {
     cash: (row?.expected.cash ?? 0) + toNumber(float),
@@ -162,6 +165,7 @@ export const DayCloseModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
             <label className="block text-[11px] font-black uppercase tracking-wider text-ink">
               Change fund (cash you started with)
               <span className="mt-1 block">{input(float, setFloat, 'Change fund')}</span>
+              {last && lastFloat > 0 && <span className="mt-0.5 block text-[10px] font-normal normal-case tracking-normal text-neutral-500">From your last count ({peso(lastFloat)}). Change it if it was different.</span>}
             </label>
             <p className="m-0 self-end text-[11px] text-neutral-600">
               {row ? `${row.payments} payment${row.payments === 1 ? '' : 's'}${row.voids ? `, ${row.voids} voided (not counted)` : ''}${row.refunds ? `, ${row.refunds} refund${row.refunds === 1 ? '' : 's'} given back` : ''}${row.expenses ? `, ${row.expenses} expense${row.expenses === 1 ? '' : 's'} paid from the drawer` : ''} recorded by you on this day.`

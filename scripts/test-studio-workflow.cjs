@@ -909,7 +909,9 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   // A retried request with the same client_key is refused; the station then finds the saved payment by that key.
   const retried = await register(standard);
   const key = randomUUID();
-  await pay(retried, 500, 'initial', 200, { payment_method: 'gcash', cash_tendered: 5000, client_key: key });
+  // GCash / Maya / card need the reference number.
+  await pay(retried, 500, 'initial', 400, { payment_method: 'gcash', client_key: 'no-ref-' + key });
+  await pay(retried, 500, 'initial', 200, { payment_method: 'gcash', cash_tendered: 5000, client_key: key, remarks: ' GC 1234567890 ' });
   await pay(retried, 100, 'additional', 200, { client_key: 'other-' + key });
   await pay(retried, 100, 'additional', 400, { client_key: 'other-' + key });
   const found = (await send(records('payments') + '?filter=' + encodeURIComponent(`client_key = '${key}'`), { token: cashier })).payload.items;

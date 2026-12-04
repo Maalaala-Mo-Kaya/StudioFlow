@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Receipt } from 'lucide-react';
 import { Modal } from '../../components/common/Modal';
 import { useWorkflowData } from '../../hooks/useWorkflowData';
 import { peso } from '../cashier/dayClose';
 import { ExpenseForm } from './ExpenseForm';
 import { VoidExpenseModal } from './VoidExpenseModal';
+import { AttachReceiptButton } from './AttachReceiptButton';
+import { loadMyDay } from '../cashier/dayCloseApi';
 import { expensesTotal, manilaToday, type Expense, type ExpenseList } from './expenses';
 
 /**
@@ -17,10 +19,17 @@ export const CashierExpenseModal: React.FC<{ onClose: () => void }> = ({ onClose
   const { data, refresh } = useWorkflowData<ExpenseList>(`/expenses?from=${today}&to=${today}`);
   const [voiding, setVoiding] = useState<Expense | null>(null);
   const rows = data?.rows ?? [];
+  // Cash this cashier took in today (after refunds and expenses), for the "more than your drawer" warning.
+  const [drawerCash, setDrawerCash] = useState<number>();
+  const loadDrawer = useCallback(() => {
+    loadMyDay().then((day) => setDrawerCash(day.row?.expected.cash ?? 0)).catch(() => setDrawerCash(undefined));
+  }, []);
+  useEffect(() => { loadDrawer(); }, [loadDrawer]);
+  const changed = () => { refresh(); loadDrawer(); };
   return (
     <Modal title="Expense from the drawer" icon={Receipt} size="lg" onClose={onClose}
       subtitle="Cash you took from the drawer for the studio today">
-      <ExpenseForm onSaved={() => refresh()} />
+      <ExpenseForm onSaved={changed} recent={rows} drawerCash={drawerCash} />
       <div className="mt-5 border-t-2 border-line pt-3 font-sans">
         <p className="m-0 mb-2 flex flex-wrap items-baseline justify-between gap-2 text-[11px] font-black uppercase tracking-wider">
           <span>My expenses today</span>
@@ -33,6 +42,7 @@ export const CashierExpenseModal: React.FC<{ onClose: () => void }> = ({ onClose
               <span className="font-mono font-bold">{row.no}</span>
               <span className="min-w-0 flex-1"><b>{row.description}</b> <span className="text-neutral-500">· {row.category}{row.payee ? ` · ${row.payee}` : ''}</span></span>
               <span className="font-mono font-bold">{peso(row.amount)}</span>
+              {!row.voided && !row.receipt && <AttachReceiptButton expense={row} onAttached={refresh} />}
               {row.voided
                 ? <span className="w-full text-[11px] no-underline">Voided: {row.voidReason}</span>
                 : <button type="button" onClick={() => setVoiding(row)} className="btn-tactile min-h-8 border border-red-300 px-2 text-[10px] font-black uppercase text-red-700 cursor-pointer">Void</button>}
@@ -40,7 +50,7 @@ export const CashierExpenseModal: React.FC<{ onClose: () => void }> = ({ onClose
           ))}
         </ul>
       </div>
-      {voiding && <VoidExpenseModal expense={voiding} onClose={() => setVoiding(null)} onVoided={() => { setVoiding(null); refresh(); }} />}
+      {voiding && <VoidExpenseModal expense={voiding} onClose={() => setVoiding(null)} onVoided={() => { setVoiding(null); changed(); }} />}
     </Modal>
   );
 };
