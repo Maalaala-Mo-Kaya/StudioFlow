@@ -220,6 +220,9 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
     : !moneyPattern.test(cashReceived) || !Number.isSafeInteger(cashCentavos) ? 'Enter a valid cash amount.'
     : cashCentavos < amountCentavos ? 'Cash received is less than the payment amount.' : '';
   const changeCentavos = isCash && !amountError && !cashError ? cashCentavos - amountCentavos : 0;
+  // GCash / Maya / card: the reference number, so the day close can be matched against the statement.
+  const referenceError = isCash || !needsPayment || amountError ? ''
+    : remarks.trim().length < 4 ? `Enter the ${paymentMethod === 'card' ? 'card approval / slip' : paymentMethod === 'maya' ? 'Maya' : 'GCash'} reference number.` : '';
   // First collection: the cashier types the priority number on the stub handed to the client.
   const needsPriority = !selectedReg.queue_number && !selectedReg.job_order_no;
   const priorityNumber = Number(priority);
@@ -227,7 +230,7 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
     : !priority.trim() ? 'Enter the priority number on the stub you give the client.'
     : !/^\d+$/.test(priority.trim()) || priorityNumber < 1 || priorityNumber > 9999 ? 'The priority number is a whole number from 1 to 9999.' : '';
   const canSubmit = !isProcessing && !discountError && !reasonError && !priorityError && (noPayment
-    || (needsPayment && modeAllowed(paymentType) && !amountError && !cashError && cashierName.trim().length > 0));
+    || (needsPayment && modeAllowed(paymentType) && !amountError && !cashError && !referenceError && cashierName.trim().length > 0));
   // Why Confirm is off, shown beside it (the field's own message may be out of view), with the field to fix.
   const blocker: [string, string] | null = isProcessing || canSubmit ? null
     : priorityError ? [priorityError, 'pos-priority-number']
@@ -237,6 +240,7 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
     : !modeAllowed(paymentType) ? ['Choose a collection mode.', '']
     : amountError ? [amountError, 'pos-payment-amount']
     : cashError ? [cashError, 'pos-cash-received']
+    : referenceError ? [referenceError, 'pos-payment-reference']
     : !cashierName.trim() ? ['Enter who prepared the payment (cashier).', 'pos-cashier-name'] : null;
   const showField = (id: string) => {
     const field = id ? document.getElementById(id) : null;
@@ -513,16 +517,20 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
             )}
 
             <div>
-              <label className="block text-[11px] font-black text-ink uppercase tracking-wider mb-1.5">
-                Reference / Remarks
+              <label htmlFor="pos-payment-reference" className="block text-[11px] font-black text-ink uppercase tracking-wider mb-1.5">
+                {isCash ? 'Remarks' : 'Reference number'}{!isCash && <span className="text-red-600"> *</span>}
               </label>
               <input
+                id="pos-payment-reference"
                 type="text"
-                placeholder="Optional GCash ref # or cashier note"
+                maxLength={120}
+                placeholder={isCash ? 'Optional cashier note' : paymentMethod === 'card' ? 'Approval code on the card slip' : `${paymentMethod === 'maya' ? 'Maya' : 'GCash'} reference number on the client's screen`}
                 value={remarks}
                 onChange={(e) => onRemarksChange(e.target.value)}
-                className="w-full min-h-[44px] text-xs px-3 py-2 border border-neutral-400"
+                aria-invalid={Boolean(referenceError)}
+                className={`w-full min-h-[44px] text-xs px-3 py-2 border ${referenceError ? 'border-red-600' : 'border-neutral-400'}`}
               />
+              {referenceError && <p className="mt-1 text-[11px] font-bold text-red-600">{referenceError}</p>}
             </div>
 
           </fieldset>}

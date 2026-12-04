@@ -8,6 +8,7 @@ import { peso } from '../cashier/dayClose';
 import { ExpenseForm } from './ExpenseForm';
 import { ExpenseCategoriesModal } from './ExpenseCategoriesModal';
 import { VoidExpenseModal } from './VoidExpenseModal';
+import { AttachReceiptButton } from './AttachReceiptButton';
 import { PAID_FROM_LABEL, byCategory, expensesTotal, manilaToday, openReceipt, type Expense, type ExpenseList } from './expenses';
 
 interface ExpensesPanelProps {
@@ -62,12 +63,16 @@ export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ rows, loading, ref
     { id: 'by', header: 'Recorded by', minWidth: 120, accessor: (row) => row.by },
     { id: 'amount', header: 'Amount', align: 'right', minWidth: 110, accessor: (row) => (row.voided ? 0 : row.amount),
       cell: (row) => <span className={row.voided ? 'text-neutral-400 line-through' : 'font-black'}>{peso(row.amount)}</span> },
-    { id: 'receipt', header: 'Receipt', width: 100, sortable: false, cell: (row) => (row.receipt ? (
-      <button type="button" onClick={(event) => { event.stopPropagation(); showReceipt(row); }}
-        className="btn-tactile inline-flex min-h-8 items-center gap-1 border border-line px-2 text-[10px] font-black uppercase cursor-pointer">
-        <ImageIcon className="size-3.5" aria-hidden="true" /> View
-      </button>
-    ) : <span className="text-neutral-400">—</span>) },
+    // A receipt that came later (or failed to upload) can be added here; a wrong photo replaced.
+    { id: 'receipt', header: 'Receipt', width: 130, sortable: false, cell: (row) => (row.receipt ? (
+      <span className="inline-flex flex-wrap gap-1">
+        <button type="button" onClick={(event) => { event.stopPropagation(); showReceipt(row); }}
+          className="btn-tactile inline-flex min-h-8 items-center gap-1 border border-line px-2 text-[10px] font-black uppercase cursor-pointer">
+          <ImageIcon className="size-3.5" aria-hidden="true" /> View
+        </button>
+        <AttachReceiptButton expense={row} onAttached={refresh} label="Replace" />
+      </span>
+    ) : <AttachReceiptButton expense={row} onAttached={refresh} />) },
     { id: 'actions', header: '', width: 80, sortable: false, cell: (row) => (row.voided ? null : (
       <button type="button" onClick={(event) => { event.stopPropagation(); setVoiding(row); }}
         className="btn-tactile min-h-8 border border-red-300 px-2 text-[10px] font-black uppercase text-red-700 cursor-pointer">Void</button>
@@ -133,7 +138,7 @@ export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ rows, loading, ref
 
       {adding && (
         <Modal title="Record an expense" icon={Receipt} size="lg" onClose={() => setAdding(false)}>
-          <ExpenseForm admin onSaved={() => refresh()} />
+          <ExpenseForm admin onSaved={() => refresh()} recent={rows} />
         </Modal>
       )}
       {editingCategories && <ExpenseCategoriesModal onClose={() => setEditingCategories(false)} />}

@@ -35,8 +35,13 @@ const PAID_FROM = {
  * (OCR, offline) into the form, marked "from the receipt", and saving waits until a person ticks that
  * they checked them against the photo. The photo is kept with the expense as proof.
  * `admin`: the date and where the money came from can be chosen; a cashier's is today, from the drawer.
+ * `recent`: expenses already recorded, to warn about saving the same one twice.
+ * `drawerCash`: cash the cashier took in today (after refunds and expenses, without the change fund),
+ * to warn when an expense is more than that.
  */
-export const ExpenseForm: React.FC<{ admin?: boolean; onSaved?: (expense: Expense) => void }> = ({ admin = false, onSaved }) => {
+export const ExpenseForm: React.FC<{
+  admin?: boolean; onSaved?: (expense: Expense) => void; recent?: readonly Expense[]; drawerCash?: number;
+}> = ({ admin = false, onSaved, recent = [], drawerCash }) => {
   const [categories, setCategories] = useState<ExpenseCategory[]>([]);
   const [suggestions, setSuggestions] = useState<ExpenseSuggestion[]>([]);
   const [loadError, setLoadError] = useState('');
@@ -170,6 +175,14 @@ export const ExpenseForm: React.FC<{ admin?: boolean; onSaved?: (expense: Expens
 
   const value = Number(amount);
   const needsCheck = receipt !== null;
+  // The same thing for the same amount on the same day, already saved: likely a double entry.
+  const spentOn = admin ? day : manilaToday();
+  const twin = amount && value > 0 && description.trim()
+    ? recent.find((row) => !row.voided && row.day === spentOn && Math.round(row.amount * 100) === Math.round(value * 100)
+      && row.description.trim().toLowerCase() === description.trim().toLowerCase())
+    : undefined;
+  const fromDrawer = admin ? paidFrom === 'drawer' : true;
+  const overDrawer = fromDrawer && !admin && drawerCash !== undefined && value > 0 && value > drawerCash;
   // What still has to be filled in before Save (shown beside the button).
   const missing = [
     description.trim().length < 2 && 'what it was for',
@@ -369,6 +382,18 @@ export const ExpenseForm: React.FC<{ admin?: boolean; onSaved?: (expense: Expens
       {amount && value >= 10000 && (
         <p role="alert" className="m-0 border border-amber-500 bg-amber-50 p-2.5 text-xs text-amber-900">
           <b>Check the amount:</b> {peso(value)} is a large expense{fromReceipt.has('amount') ? ', and it was read from the receipt' : ''}. Make sure it is right before saving.
+        </p>
+      )}
+      {twin && (
+        <p role="alert" className="m-0 border border-amber-500 bg-amber-50 p-2.5 text-xs text-amber-900">
+          <b>Already saved?</b> {twin.no} on {twin.day} is the same: {twin.description}, {peso(twin.amount)}{twin.by ? `, by ${twin.by}` : ''}.
+          {' '}Save this only if it is a second purchase.
+        </p>
+      )}
+      {overDrawer && (
+        <p role="alert" className="m-0 border border-amber-500 bg-amber-50 p-2.5 text-xs text-amber-900">
+          <b>More than the cash you took in today:</b> your drawer has {peso(Math.max(0, drawerCash ?? 0))} from today&apos;s payments (after refunds and expenses).
+          {' '}Save it only if the change fund really paid for it; otherwise the drawer will be short at Close my day.
         </p>
       )}
       {needsCheck && (
