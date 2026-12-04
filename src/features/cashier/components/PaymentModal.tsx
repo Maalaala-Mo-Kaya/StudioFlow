@@ -7,6 +7,7 @@ import { formatClientName, formatCurrency, formatJobOrderNo, formatQueueNumber }
 import { canUseCollectionMode, type CollectionMode } from '../useCashierState';
 import { canEditOrderDiscount, discountCents, revenueTerms, toCentavos } from '../../../utils/revenue';
 import { CashierOrderSummary } from './CashierOrderSummary';
+import { unpricedItems } from '../../../utils/counterPrice';
 import { usePriorityCheck } from '../../../hooks/usePriorityCheck';
 
 export interface CashierPaymentIntent {
@@ -35,6 +36,8 @@ interface PaymentModalProps {
   onRemarksChange: (remarks: string) => void;
   cashReceived: string;
   onCashReceivedChange: (amount: string) => void;
+  /** Opens the price popup for add-ons priced at the counter (no payment until they have a price). */
+  onSetCounterPrice?: (reg: Registration) => void;
 }
 
 type PaymentDialogProps = Omit<PaymentModalProps, 'registration'> & {
@@ -118,7 +121,10 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
   onRemarksChange,
   cashReceived,
   onCashReceivedChange,
+  onSetCounterPrice,
 }) => {
+  // An add-on priced at the counter (a big frame) needs its price before any money is taken.
+  const unpriced = unpricedItems(selectedReg);
   const savedDiscount = selectedReg.revenue_discount;
   const canEditDiscount = canEditOrderDiscount(selectedReg);
   const currentCredit = discountCents(selectedReg);
@@ -236,10 +242,11 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
   const priorityError = priorityFormatError || (priorityCheck.state === 'taken'
     ? `Priority #${priorityNumber} is already given to ${priorityCheck.holder.name}${priorityCheck.holder.jobOrder ? ` (JO ${formatJobOrderNo(priorityCheck.holder.jobOrder)})` : ''} today. Check the stub and enter another number.`
     : '');
-  const canSubmit = !isProcessing && !discountError && !reasonError && !priorityError && (noPayment
+  const canSubmit = !isProcessing && !unpriced.length && !discountError && !reasonError && !priorityError && (noPayment
     || (needsPayment && modeAllowed(paymentType) && !amountError && !cashError && !referenceError && cashierName.trim().length > 0));
   // Why Confirm is off, shown beside it (the field's own message may be out of view), with the field to fix.
   const blocker: [string, string] | null = isProcessing || canSubmit ? null
+    : unpriced.length ? [`Set the price of ${unpriced.map((item) => item.name).join(', ')} first.`, 'pos-counter-price']
     : priorityError ? [priorityError, 'pos-priority-number']
     : reasonError ? ['The discount needs a reason. Tap a reason or type one.', 'pos-discount-reason']
     : discountError ? [discountError, 'pos-discount-value']
@@ -277,6 +284,20 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
           <CashierOrderSummary registration={selectedReg} originalCents={originalBilledCents}
             discountCents={previewCredit} discountLabel={rateLabel} totalCents={totalCentavos}
             paidCents={paidCents} balanceCents={balanceCentavos} />
+          {unpriced.length > 0 && (
+            <div id="pos-counter-price" tabIndex={-1} className="flex flex-wrap items-center gap-2 border-2 border-amber-500 bg-amber-50 p-3 text-amber-900">
+              <p className="m-0 min-w-0 flex-1 text-xs">
+                <b>{unpriced.map((item) => item.name).join(', ')}</b> {unpriced.length === 1 ? 'has' : 'have'} no price yet.
+                Set it first: the total and the payment follow it.
+              </p>
+              {onSetCounterPrice && (
+                <button type="button" onClick={() => onSetCounterPrice(selectedReg)}
+                  className="btn-tactile min-h-10 bg-gold px-3 text-[11px] font-black uppercase tracking-wider text-on-gold cursor-pointer">
+                  Set price
+                </button>
+              )}
+            </div>
+          )}
           {canEditDiscount && (
             <fieldset disabled={isProcessing} className={`space-y-2 border p-3 ${discountOn || currentCredit > 0 ? 'border-gold' : 'border-line'}`}>
               <legend className="sr-only">Discount credit</legend>

@@ -7,7 +7,10 @@ interface PurchaseLine {
   amount: number;
 }
 
-type AddOnLine = PurchaseLine & { auto_applied?: boolean; revenue_category?: string; requires_mua?: boolean };
+/** `counter_priced` without `priced`: the cashier sets its price (shown instead of ₱0). `detail`: the cashier's note. */
+type AddOnLine = PurchaseLine & {
+  auto_applied?: boolean; revenue_category?: string; requires_mua?: boolean; counter_priced?: boolean; priced?: boolean; detail?: string;
+};
 
 interface JobOrderBreakdownProps {
   selectedPackage?: PurchaseLine;
@@ -74,10 +77,10 @@ export function JobOrderBreakdown({
                 <div className="flex min-w-0 items-start gap-1.5 text-neutral-300">
                   <Sparkles className="mt-0.5 size-3 shrink-0 text-gold" aria-hidden="true" />
                   <span className="min-w-0 wrap-break-word">
-                    {item.name}{item.auto_applied && <span className="text-gold-soft"> · Automatic</span>}
+                    {item.name}{item.detail && <span className="text-neutral-400"> ({item.detail})</span>}{item.auto_applied && <span className="text-gold-soft"> · Automatic</span>}
                   </span>
                 </div>
-                <span className="shrink-0 font-black text-gold-soft">+{formatCurrency(item.amount, { exact: true })}</span>
+                <span className="shrink-0 font-black text-gold-soft">{item.counter_priced && !item.priced ? 'Price at the cashier' : `+${formatCurrency(item.amount, { exact: true })}`}</span>
               </li>
             ))}
           </ul>

@@ -8,7 +8,7 @@ import { Modal } from '../../../components/common/Modal';
 import { useToast } from '../../../context/ToastContext';
 import type { PackageBuilderData, PackageKind } from '../useAdminData';
 import { PACKAGE_KIND_LABELS, addOnKind } from '../packageLabels';
-import { DefaultAddOnInput, MuaRequirementBadge, MuaRequirementInput, PackageKindInput, PackageLevelsInput, RevenueBadge, RevenueInput, StudioShareInput } from './PackageFormInputs';
+import { DefaultAddOnInput, MuaRequirementBadge, MuaRequirementInput, PackageKindInput, PackageLevelsInput, RevenueBadge, RevenueInput, StudioShareInput, CounterPricedInput } from './PackageFormInputs';
 import { PackageBuilder } from './PackageBuilder';
 import { ItemPackagesPanel } from './ItemPackagesPanel';
 import { CatalogItemsPanel } from './CatalogItemsPanel';
@@ -34,8 +34,8 @@ interface AdminPackagesTabProps {
   onDeleteCatalogItem: (id: string) => Promise<void>;
   onSaveItemPackage: (id: string | null, data: { name: string; items: ItemPackage['items'] }) => Promise<ItemPackage>;
   onDeleteItemPackage: (id: string) => Promise<void>;
-  onAddAddOn: (name: string, code: string, amount: number, requiresMua: boolean, clientKind: PackageKind, revenue: RevenueCategory | '', defaultWhenNoMua: boolean, levels: string[], studioShare: number) => Promise<void>;
-  onUpdateAddOn: (id: string, name: string, code: string, amount: number, requiresMua: boolean, clientKind: PackageKind, revenue: RevenueCategory | '', defaultWhenNoMua: boolean, levels: string[], studioShare: number) => Promise<void>;
+  onAddAddOn: (name: string, code: string, amount: number, requiresMua: boolean, clientKind: PackageKind, revenue: RevenueCategory | '', defaultWhenNoMua: boolean, levels: string[], studioShare: number, counterPriced: boolean) => Promise<void>;
+  onUpdateAddOn: (id: string, name: string, code: string, amount: number, requiresMua: boolean, clientKind: PackageKind, revenue: RevenueCategory | '', defaultWhenNoMua: boolean, levels: string[], studioShare: number, counterPriced: boolean) => Promise<void>;
   onToggleAddOnActive: (id: string, current: boolean) => Promise<void>;
   onDeleteAddOn: (id: string) => Promise<void>;
 }
@@ -102,6 +102,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
   const [newAddonKind, setNewAddonKind] = useState<PackageKind>('both');
   const [newAddonLevels, setNewAddonLevels] = useState<string[]>([]);
   const [newAddonShare, setNewAddonShare] = useState(0);
+  const [newAddonCounter, setNewAddonCounter] = useState(false);
 
   // Editing Add-on State
   const [editingAddonId, setEditingAddonId] = useState<string | null>(null);
@@ -114,6 +115,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
   const [editAddonKind, setEditAddonKind] = useState<PackageKind>('both');
   const [editAddonLevels, setEditAddonLevels] = useState<string[]>([]);
   const [editAddonShare, setEditAddonShare] = useState(0);
+  const [editAddonCounter, setEditAddonCounter] = useState(false);
 
   // Confirmation Modal State
   const [confirmModalState, setConfirmModalState] = useState<{
@@ -139,6 +141,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
     setEditAddonKind(addOnKind(add));
     setEditAddonLevels(packageLevels(add));
     setEditAddonShare(Number(add.studio_share) || 0);
+    setEditAddonCounter(!!add.counter_priced);
   };
 
   const handleSaveAddonEdit = async () => {
@@ -146,7 +149,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
     try {
       await onUpdateAddOn(editingAddonId, editAddonName, editAddonCode, editAddonAmount,
         editAddonRequiresMua, editAddonKind, editAddonRevenue, editAddonDefault, editAddonKind === 'walkin' ? [] : editAddonLevels,
-        editAddonRevenue === 'mua' ? editAddonShare : 0);
+        editAddonRevenue === 'mua' ? editAddonShare : 0, editAddonRevenue === 'studio' && editAddonCounter);
       toast.success(`Add-on "${editAddonName}" updated successfully`);
       setEditingAddonId(null);
     } catch (err: unknown) {
@@ -160,7 +163,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
     try {
       await onAddAddOn(newAddonName, newAddonCode, newAddonAmount,
         newAddonRequiresMua, newAddonKind, newAddonRevenue, newAddonDefault, newAddonKind === 'walkin' ? [] : newAddonLevels,
-        newAddonRevenue === 'mua' ? newAddonShare : 0);
+        newAddonRevenue === 'mua' ? newAddonShare : 0, newAddonRevenue === 'studio' && newAddonCounter);
       toast.success(`Add-on "${newAddonName}" added to catalog`);
       setNewAddonName('');
       setNewAddonCode('');
@@ -170,6 +173,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
       setNewAddonDefault(false);
       setNewAddonLevels([]);
       setNewAddonShare(0);
+      setNewAddonCounter(false);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to create add-on');
     }
@@ -334,7 +338,9 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
               type="number"
               required
               min="0"
-              value={newAddonAmount}
+              value={newAddonCounter && newAddonRevenue === 'studio' ? 0 : newAddonAmount}
+              disabled={newAddonCounter && newAddonRevenue === 'studio'}
+              title={newAddonCounter && newAddonRevenue === 'studio' ? 'Priced by the cashier for each client' : undefined}
               onChange={(e) => setNewAddonAmount(Number(e.target.value))}
               className="w-full p-2 border border-neutral-400 bg-panel font-black"
             />
@@ -370,6 +376,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
               if (checked) setNewAddonRequiresMua(false);
             }} disabled={newAddonRevenue !== 'mua'} />
             <StudioShareInput value={newAddonShare} onChange={setNewAddonShare} revenue={newAddonRevenue} amount={newAddonAmount} />
+            <CounterPricedInput checked={newAddonCounter} onChange={setNewAddonCounter} revenue={newAddonRevenue} />
           </div>
         </form>
 
@@ -415,7 +422,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
                   <div>
                     <span className="font-bold text-ink uppercase block">{add.name}</span>
                     <span className="font-mono font-black text-gold-soft">
-                      +{formatCurrency(add.amount)}
+                      {add.counter_priced ? 'Price set by the cashier' : `+${formatCurrency(add.amount)}`}
                     </span>
                     {add.code && (
                       <span className="text-[10px] text-neutral-500 ml-2">({add.code})</span>
@@ -485,7 +492,8 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
                       </label>
                       <input
                         type="number"
-                        value={editAddonAmount}
+                        value={editAddonCounter && editAddonRevenue === 'studio' ? 0 : editAddonAmount}
+                        disabled={editAddonCounter && editAddonRevenue === 'studio'}
                         onChange={(e) => setEditAddonAmount(Number(e.target.value))}
                         className="w-full p-1 border border-line bg-panel font-black"
                       />
@@ -507,6 +515,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
                     if (checked) setEditAddonRequiresMua(false);
                   }} disabled={editAddonRevenue !== 'mua'} />
                   <StudioShareInput value={editAddonShare} onChange={setEditAddonShare} revenue={editAddonRevenue} amount={editAddonAmount} />
+                  <CounterPricedInput checked={editAddonCounter} onChange={setEditAddonCounter} revenue={editAddonRevenue} />
                   <div className="flex gap-2 justify-end pt-1">
                     <button
                       type="button"

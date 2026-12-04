@@ -6,6 +6,8 @@ import { PrintRefundSlipModal } from '../admin/components/PrintRefundSlipModal';
 import { refundableOf } from './refund';
 import { pb } from '../../db/pocketbase';
 import { CashierAddOnModal } from './components/CashierAddOnModal';
+import { CounterPriceModal } from './components/CounterPriceModal';
+import { unpricedItems } from '../../utils/counterPrice';
 import { PriorityNumberModal } from './components/PriorityNumberModal';
 import { UpdatedJobOrderPrompt } from '../receipts/UpdatedJobOrderPrompt';
 import { useToast } from '../../context/ToastContext';
@@ -34,6 +36,9 @@ export const CashierPage: React.FC = () => {
   // Add-ons the client asks for at the counter, then: print the updated job order or collect now.
   const [addOnReg, setAddOnReg] = useState<Registration | null>(null);
   const [afterAdd, setAfterAdd] = useState<{ reg: Registration; added: string[] } | null>(null);
+  // Add-ons priced at the counter (big frames): the cashier types the price and note. `thenPay`: the
+  // payment popup sent the cashier here (or a frame was just added), so it opens again after.
+  const [counter, setCounter] = useState<{ reg: Registration; thenPay: boolean } | null>(null);
   // Refunds at the counter (an overpaid order after a price change, or a cancelled one): the refund
   // popup, then its slip to print and have the client sign. It comes off this cashier's drawer.
   const [refundReg, setRefundReg] = useState<Registration | null>(null);
@@ -99,6 +104,7 @@ export const CashierPage: React.FC = () => {
         onOpenPrint={(reg) => cashier.openPrintModal(reg)}
         onOpenRelease={cashier.openReleaseModal}
         onOpenAddOn={setAddOnReg}
+        onOpenCounterPrice={(reg) => setCounter({ reg, thenPay: false })}
         onOpenRefund={setRefundReg}
         pickupMode={cashier.activeTab === 'ready'}
         onOpenNotify={cashier.openNotifyModal}
@@ -165,7 +171,9 @@ export const CashierPage: React.FC = () => {
             }
             if (saved.job_order_no) refreshClientDocuments(saved.id, toast.warning);
             void cashier.fetchRegistrations();
-            if (saved.job_order_no) setAfterAdd({ reg: saved, added });
+            // A frame priced at the counter was added: its price first.
+            if (unpricedItems(saved).length) setCounter({ reg: saved, thenPay: saved.balance > 0 || !saved.job_order_no });
+            else if (saved.job_order_no) setAfterAdd({ reg: saved, added });
             else if (saved.balance > 0) void cashier.openPaymentModal(saved);
           }} />
       )}
@@ -215,7 +223,17 @@ export const CashierPage: React.FC = () => {
           onRemarksChange={cashier.setRemarks}
           cashReceived={cashier.cashReceived}
           onCashReceivedChange={cashier.setCashReceived}
+          onSetCounterPrice={(reg) => { cashier.closePaymentModal(); setCounter({ reg, thenPay: true }); }}
         />
+      )}
+      {counter && (
+        <CounterPriceModal registration={counter.reg} onClose={() => setCounter(null)} onSaved={() => {
+          const { reg, thenPay } = counter;
+          setCounter(null);
+          if (reg.job_order_no) refreshClientDocuments(reg.id, toast.warning);
+          void cashier.fetchRegistrations();
+          if (thenPay) void cashier.openPaymentModal(reg);
+        }} />
       )}
 
       {/* PRINT RECEIPT MODAL */}

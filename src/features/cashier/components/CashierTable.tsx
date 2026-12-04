@@ -1,9 +1,10 @@
 import type { DataRequestState } from '../../../components/common/DataFeedback';
-import { CreditCard, Banknote, Printer, PackageCheck, MessageSquare, Pencil, Plus, Undo2 } from 'lucide-react';
+import { CreditCard, Banknote, Printer, PackageCheck, MessageSquare, Pencil, Plus, Tag, Undo2 } from 'lucide-react';
 import { priorityDayLabel, priorityKey } from '../../../utils/priority';
 import { refundableOf } from '../refund';
 import { PickupNoticeInfo } from './PickupNoticeInfo';
 import type { Registration } from '../../../types';
+import { counterItems, unpricedItems } from '../../../utils/counterPrice';
 import { RegistrationStatusBadge } from '../../../components/RegistrationStatusBadge';
 import { isReadyForRelease, releaseBlocker } from '../../../utils/releaseReadiness';
 import { formatClientName, formatCurrency, formatQueueNumber } from '../../../utils/formatters';
@@ -28,6 +29,8 @@ interface CashierTableProps {
   onOpenRelease: (reg: Registration) => void;
   /** Add add-ons at the counter (open, unreleased orders). */
   onOpenAddOn?: (reg: Registration) => void;
+  /** Price (and note) of add-ons priced at the counter, e.g. big frames. */
+  onOpenCounterPrice?: (reg: Registration) => void;
   /** Give back money (an overpaid or cancelled order). */
   onOpenRefund?: (reg: Registration) => void;
   /** Ready for Pickup tab: shows when each order became ready and whether the client was told. */
@@ -42,7 +45,7 @@ interface CashierTableProps {
 }
 
 export function CashierTable({
-  registrations, request, filtered, searching, onOpenPayment, onOpenEdit, editableIds, onOpenDelete, deletableIds, onOpenPrint, onOpenRelease, onOpenAddOn, onOpenRefund,
+  registrations, request, filtered, searching, onOpenPayment, onOpenEdit, editableIds, onOpenDelete, deletableIds, onOpenPrint, onOpenRelease, onOpenAddOn, onOpenCounterPrice, onOpenRefund,
   pickupMode = false, onOpenNotify, onOpenPriority, priorityOrder = false, visibleColumns,
 }: CashierTableProps) {
   const columns: DataTableColumn<Registration>[] = [
@@ -199,6 +202,16 @@ export function CashierTable({
             <Undo2 className="w-3.5 h-3.5" /> Refund {formatCurrency(refundableOf(reg), { exact: true })}
           </button>
         )}
+  {onOpenCounterPrice && reg.status !== 'cancelled' && counterItems(reg).length > 0 && (
+    <button
+      type="button"
+      onClick={() => onOpenCounterPrice(reg)}
+      title="Set or change the price and note of an item priced at the counter (big frame)"
+      className={`btn-tactile min-h-[36px] px-3 py-1.5 text-[11px] border font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer ${unpricedItems(reg).length ? 'border-amber-500 bg-amber-50 text-amber-900' : 'border-gold text-gold-soft bg-canvas hover:bg-gold-wash'}`}
+    >
+      <Tag className="w-3.5 h-3.5" /> {unpricedItems(reg).length ? 'Set price' : 'Frame price'}
+    </button>
+  )}
   {onOpenAddOn && !['released', 'cancelled'].includes(reg.status) && (
           <button
             type="button"
@@ -260,7 +273,7 @@ export function CashierTable({
       rowClassName={() => 'hover:bg-gold-wash/50 transition'}
       renderCompactRow={(reg) => (
         <CashierMobileCard registration={reg} onOpenPayment={onOpenPayment}
-          onOpenPrint={onOpenPrint} onOpenRelease={onOpenRelease} onOpenAddOn={onOpenAddOn} onOpenRefund={onOpenRefund}
+          onOpenPrint={onOpenPrint} onOpenRelease={onOpenRelease} onOpenAddOn={onOpenAddOn} onOpenCounterPrice={onOpenCounterPrice} onOpenRefund={onOpenRefund}
           onOpenEdit={onOpenEdit} canEdit={editableIds.has(reg.id)}
           onOpenDelete={deletableIds.has(reg.id) ? onOpenDelete : undefined}
           onOpenNotify={pickupMode ? onOpenNotify : undefined} onOpenPriority={onOpenPriority} />

@@ -3,6 +3,7 @@ import { pb } from '../../db/pocketbase';
 import { PAYMENT_METHOD_OPTIONS, RECEIPT_TERMS_CLAUSES, STUDIO_INFO } from '../../constants/studio';
 import { formatJobOrderNo } from '../../utils/formatters';
 import { getRegistrationAddOns, sumAddOnAmounts } from '../../utils/registrationAddOns';
+import { addOnLabel } from '../../utils/counterPrice';
 import type { PaymentRecord, RefundRecord, Registration, StudioSettings } from '../../types';
 import { eventDateLabel, isWalkIn } from '../../utils/clientInfo';
 import { discountCents, discountRate, revenueMovements, revenueTerms } from '../../utils/revenue';
@@ -119,7 +120,8 @@ export function soldPackagePrice(reg: Registration): number {
 export function orderExtras(reg: Registration): [string, number][] {
   const addOns = getRegistrationAddOns(reg.add_ons).filter((item) => item.revenue_category !== 'mua');
   return [
-    ...addOns.map((item): [string, number] => [item.name, item.amount]),
+    // A frame priced at the counter prints with the cashier's note ("Big frame (20x24 gold, wood)").
+    ...addOns.map((item): [string, number] => [addOnLabel(item), item.amount]),
     ...(reg.other_fees ? [['Other fees', reg.other_fees] as [string, number]] : []),
   ];
 }

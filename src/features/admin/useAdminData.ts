@@ -571,7 +571,7 @@ export function useAdminData() {
   const handleAddAddOn = async (
     name: string, code: string, amount: number, requiresMua: boolean,
     clientKind: PackageKind, revenueCategory: RevenueCategory | '', defaultWhenNoMua: boolean, levels: string[] = [],
-    studioShare = 0,
+    studioShare = 0, counterPriced = false,
   ) => {
     if (!name.trim()) return;
     try {
@@ -585,6 +585,7 @@ export function useAdminData() {
         default_when_no_mua: defaultWhenNoMua,
         levels,
         studio_share: revenueCategory === 'mua' ? Number(studioShare) || 0 : 0,
+        counter_priced: revenueCategory === 'studio' && counterPriced,
         is_active: true,
       });
       loadAllData();
@@ -605,6 +606,7 @@ export function useAdminData() {
     defaultWhenNoMua: boolean,
     levels: string[] = [],
     studioShare = 0,
+    counterPriced = false,
   ) => {
     try {
       await pb.collection('add_ons').update(id, {
@@ -617,6 +619,7 @@ export function useAdminData() {
         default_when_no_mua: defaultWhenNoMua,
         levels,
         studio_share: revenueCategory === 'mua' ? Number(studioShare) || 0 : 0,
+        counter_priced: revenueCategory === 'studio' && counterPriced,
       });
       loadAllData();
     } catch (err) {

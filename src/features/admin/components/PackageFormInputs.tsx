@@ -123,6 +123,28 @@ export function StudioShareInput({ value, onChange, revenue, amount }: {
   );
 }
 
+/**
+ * An add-on the cashier prices for each client (big frames of different kinds): no catalog price; the
+ * kiosk shows "Price at the cashier" and no payment is taken until the cashier types it. Studio only.
+ */
+export function CounterPricedInput({ checked, onChange, revenue }: {
+  checked: boolean; onChange: (checked: boolean) => void; revenue: RevenueCategory | '';
+}) {
+  if (revenue !== 'studio') return null;
+  return (
+    <label className={`mt-2 flex items-start gap-2 border px-3 py-2 cursor-pointer ${checked ? 'border-gold bg-gold-wash' : 'border-neutral-400 bg-panel'}`}>
+      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} className="mt-0.5 size-4 accent-[var(--color-gold)]" />
+      <span>
+        <span className="block text-[11px] font-black uppercase">Price set by the cashier</span>
+        <span className="block text-[10px] text-neutral-600">
+          For items whose price differs per client (big frames). No catalog price: the kiosk shows &quot;Price at the cashier&quot;,
+          the cashier types the price and a note (which frame), and no payment is taken until it is priced.
+        </span>
+      </span>
+    </label>
+  );
+}
+
 /** Which kiosk form offers the package. */
 /**
  * School levels the package is for (none ticked = every level). The kiosk asks a school client's

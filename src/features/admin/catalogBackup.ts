@@ -43,6 +43,7 @@ export interface CatalogBackup {
     levels?: string[];
     /** MUA add-ons: the studio's share in pesos; missing in backups made before. */
     studio_share?: number;
+    counter_priced?: boolean;
   }[];
 }
 
@@ -66,7 +67,7 @@ export function makeBackup(data: { items: CatalogItem[]; poses: ItemPackage[]; p
     add_ons: data.addOns.filter((a) => !a.catalog_item).map((a) => ({
       id: a.id, code: a.code || '', name: a.name, amount: Number(a.amount) || 0, client_kind: a.client_kind || 'both',
       revenue_category: a.revenue_category || '', requires_mua: !!a.requires_mua, default_when_no_mua: !!a.default_when_no_mua,
-      is_active: a.is_active !== false, levels: packageLevels(a), studio_share: Number(a.studio_share) || 0,
+      is_active: a.is_active !== false, levels: packageLevels(a), studio_share: Number(a.studio_share) || 0, counter_priced: !!a.counter_priced,
     })),
   };
 }
@@ -291,6 +292,7 @@ export async function restoreCatalog(pb: PocketBase, backup: CatalogBackup, upda
       code: b.code, name: b.name, amount: b.amount, client_kind: b.client_kind, revenue_category: revenueOf(b, `${b.name} (add-on)`),
       requires_mua: b.requires_mua, default_when_no_mua: b.default_when_no_mua, is_active: b.is_active, levels: b.levels ?? [],
       ...(b.studio_share === undefined ? {} : { studio_share: Number(b.studio_share) || 0 }),
+      ...(b.counter_priced === undefined ? {} : { counter_priced: !!b.counter_priced }),
     });
   }
   return result;

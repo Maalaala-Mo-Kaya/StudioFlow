@@ -1,8 +1,9 @@
 import React from 'react';
-import { CreditCard, Banknote, Printer, PackageCheck, MessageSquare, Plus, Undo2 } from 'lucide-react';
+import { CreditCard, Banknote, Printer, PackageCheck, MessageSquare, Plus, Tag, Undo2 } from 'lucide-react';
 import { refundableOf } from '../refund';
 import { PickupNoticeInfo } from './PickupNoticeInfo';
 import type { Registration } from '../../../types';
+import { counterItems, unpricedItems } from '../../../utils/counterPrice';
 import { RegistrationStatusBadge } from '../../../components/RegistrationStatusBadge';
 import { isReadyForRelease } from '../../../utils/releaseReadiness';
 import { formatClientName, formatCurrency, formatQueueNumber } from '../../../utils/formatters';
@@ -20,6 +21,8 @@ interface CashierMobileCardProps {
   onOpenPrint: (reg: Registration) => void;
   onOpenRelease: (reg: Registration) => void;
   onOpenAddOn?: (reg: Registration) => void;
+  /** Price (and note) of add-ons priced at the counter, e.g. big frames. */
+  onOpenCounterPrice?: (reg: Registration) => void;
   onOpenRefund?: (reg: Registration) => void;
   /** Ready for Pickup tab: show the pickup notice and a Notify button. */
   onOpenNotify?: (reg: Registration) => void;
@@ -36,6 +39,7 @@ export const CashierMobileCard: React.FC<CashierMobileCardProps> = ({
   onOpenPrint,
   onOpenRelease,
   onOpenAddOn,
+  onOpenCounterPrice,
   onOpenRefund,
   onOpenNotify,
   onOpenPriority,
@@ -158,6 +162,16 @@ export const CashierMobileCard: React.FC<CashierMobileCardProps> = ({
             className="btn-tactile min-h-[44px] px-3 text-[11px] border border-red-600 text-red-700 bg-canvas font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <Undo2 className="w-3.5 h-3.5" /> Refund {formatCurrency(refundableOf(reg), { exact: true })}
+          </button>
+        )}
+        {onOpenCounterPrice && reg.status !== 'cancelled' && counterItems(reg).length > 0 && (
+          <button
+            type="button"
+            onClick={() => onOpenCounterPrice(reg)}
+            title="Set or change the price and note of an item priced at the counter (big frame)"
+            className={`btn-tactile min-h-[44px] px-3 text-xs border font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer ${unpricedItems(reg).length ? 'border-amber-500 bg-amber-50 text-amber-900' : 'border-gold text-gold-soft bg-canvas hover:bg-gold-wash'}`}
+          >
+            <Tag className="w-4 h-4" /> {unpricedItems(reg).length ? 'Set price' : 'Frame price'}
           </button>
         )}
         {onOpenAddOn && !['released', 'cancelled'].includes(reg.status) && (

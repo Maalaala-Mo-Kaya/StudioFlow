@@ -1391,6 +1391,34 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.deepEqual([priced.add_ons[0].amount, priced.total_amount], [400, 1400], 'an add-on already on the order keeps the price it was sold at');
   priced = (await registrations(addOnClient, admin, { add_ons: [] })).payload;
   assert.deepEqual([priced.add_ons.length, priced.total_amount, priced.balance], [0, 1000, 500], 'removing an add-on lowers the total');
+  // PRICED AT THE COUNTER (big frames): a Studio add-on with no catalog price; the cashier types it.
+  await send(records('add_ons'), { token: admin, method: 'POST', status: 400, body: {
+    code: 'BIGFRAME-MUA', name: 'Big frame MUA', amount: 0, is_active: true, revenue_category: 'mua', counter_priced: true,
+  } });
+  const bigFrame = await create('add_ons', { code: 'BIGFRAME', name: 'Big frame', amount: 999, is_active: true, revenue_category: 'studio', counter_priced: true });
+  assert.equal(bigFrame.amount, 0, 'A counter-priced add-on has no catalog price.');
+  const framed = await register(standard, [{ id: bigFrame.id }]);
+  assert.deepEqual([framed.total_amount, framed.add_ons[0].counter_priced, framed.add_ons[0].priced, framed.add_ons[0].amount], [1000, true, false, 0]);
+  assert.match((await pay(framed, 1000, 'full', 400)).message, /Set the price of Big frame first/);
+  const counterPrice = (body, token = cashier, status = 200) => send(`${api}/registrations/${framed.id}/counter-price`, { method: 'POST', token, status, body })
+    .then((r) => r.payload);
+  await counterPrice({ addOn: bigFrame.id, amount: 1500 }, photographer, 403);
+  await counterPrice({ addOn: bigFrame.id, amount: 12.5 }, cashier, 400);
+  await counterPrice({ addOn: makeup.id, amount: 100 }, cashier, 404);
+  assert.deepEqual(await counterPrice({ addOn: bigFrame.id, amount: 1500, detail: '  20x24   gold ' }), { changed: true, total: 2500, balance: 2500 });
+  let framedNow = (await registrations(framed)).payload;
+  assert.deepEqual([framedNow.add_ons[0].amount, framedNow.add_ons[0].priced, framedNow.add_ons[0].detail], [1500, true, '20x24 gold']);
+  assert.deepEqual([framedNow.order_changes.at(-1).kind, framedNow.order_changes.at(-1).added], ['counter_price', [{ name: 'Big frame (20x24 gold)', amount: 1500 }]]);
+  await pay(framed, 1000, 'initial');
+  // Editable again: the price (the balance follows) and the note.
+  assert.deepEqual(await counterPrice({ addOn: bigFrame.id, amount: 1800, detail: '24x36 black' }), { changed: true, total: 2800, balance: 1800 });
+  assert.deepEqual(await counterPrice({ addOn: bigFrame.id, amount: 1800, detail: '24x36 black' }), { changed: false });
+  framedNow = (await registrations(framed)).payload;
+  assert.deepEqual([framedNow.order_changes.at(-1).item, framedNow.payment_status],
+    [{ name: 'Big frame', from: 1500, to: 1800, detail: '24x36 black' }, 'downpayment']);
+  // An admin's later edit keeps the price the cashier set.
+  framedNow = (await registrations(framed, admin, { add_ons: [{ id: bigFrame.id }], family_name: 'Framed' })).payload;
+  assert.deepEqual([framedNow.add_ons[0].amount, framedNow.total_amount], [1800, 2800]);
   // Catalog prices can't be negative.
   await send(records('add_ons'), { token: admin, method: 'POST', body: { code: 'NEG', name: 'Negative', amount: -500, is_active: true }, status: 400 });
   await send(records('packages', standard.id), { token: admin, method: 'PATCH', body: { amount: -1 }, status: 400 });

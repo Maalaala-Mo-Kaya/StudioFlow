@@ -19,6 +19,7 @@ import { RegistrationFieldError } from './components/RegistrationFieldError';
 import { genderOptions, validationProps, type RegistrationErrors } from './registrationValidation';
 import { availableChoices, chosenOptionLines, requiredPicks, type OptionPicks } from '../../utils/packageOptions';
 import { formatCurrency } from '../../utils/formatters';
+import { COUNTER_PRICE_LABEL } from '../../utils/counterPrice';
 import { isMakeupArtistService } from './registrationAddOns';
 import { ConfirmModal } from '../../components/common/ConfirmModal';
 import { KioskIdleGuard } from './components/KioskIdleGuard';
@@ -162,7 +163,7 @@ export const RegisterPage: React.FC = () => {
   const chosenAddOns = [...addOns, ...(form.defaultAddOn ? [form.defaultAddOn] : [])];
   const muaAddOns = chosenAddOns.filter(isMakeupArtistService);
   const studioAddOns = chosenAddOns.filter((addon) => !isMakeupArtistService(addon));
-  const addOnLine = (list: typeof chosenAddOns) => list.map((addon) => `${addon.name} (+${formatCurrency(addon.amount)})`).join(' · ');
+  const addOnLine = (list: typeof chosenAddOns) => list.map((addon) => `${addon.name} (${addon.counter_priced ? COUNTER_PRICE_LABEL.toLowerCase() : `+${formatCurrency(addon.amount)}`})`).join(' · ');
   const isLast = index === stepIds.length - 1;
 
   const genderPicker = (

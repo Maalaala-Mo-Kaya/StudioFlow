@@ -350,6 +350,16 @@ const checkCatalogPrice = (e) => {
     else if (share > amount) throw new BadRequestError("The studio share can't be more than the add-on's price.");
     else e.record.set("studio_share", Math.round(share * 100) / 100);
   }
+  // Priced by the cashier for each client (big frames of different kinds): a Studio add-on with no
+  // catalog price, never the automatic no-makeup add-on and never a makeup service.
+  if (table === "add_ons" && e.record.getBool("counter_priced")) {
+    if (e.record.getString("revenue_category") !== "studio") {
+      throw new BadRequestError("An add-on priced by the cashier must be Studio revenue.");
+    }
+    if (e.record.getBool("default_when_no_mua")) throw new BadRequestError("The automatic add-on can't be priced by the cashier.");
+    if (e.record.getString("catalog_item")) throw new BadRequestError("A single item's add-on can't be priced by the cashier.");
+    e.record.set("amount", 0);
+  }
   return e.next();
 };
 onRecordCreateRequest((e) => {

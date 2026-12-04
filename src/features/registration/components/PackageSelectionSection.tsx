@@ -4,6 +4,7 @@ import { type OptionPicks } from '../../../utils/packageOptions';
 import { parseInclusionTree, topLevelLabels } from '../../../utils/inclusions';
 import type { Package, AddOn, Gender } from '../../../types';
 import { formatCurrency } from '../../../utils/formatters';
+import { COUNTER_PRICE_LABEL } from '../../../utils/counterPrice';
 import { packageSummary } from '../../../utils/packageSummary';
 import { PackageDetailsModal } from './PackageDetailsModal';
 import { PackageCompareModal } from './PackageCompareModal';
@@ -402,7 +403,7 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
                     <span className="text-xs font-bold text-ink uppercase">{addon.name}</span>
                   </span>
                   {'amount' in addon && <span className="font-mono text-xs font-black text-gold-soft shrink-0">
-                    +{formatCurrency(addon.amount)}
+                    {'counter_priced' in addon && addon.counter_priced ? COUNTER_PRICE_LABEL : `+${formatCurrency(addon.amount)}`}
                   </span>}
                 </label>
               );

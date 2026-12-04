@@ -44,6 +44,11 @@ onRecordCreate((e) => {
       if (reg.getString("status") === "cancelled") {
         throw new BadRequestError("This job order is cancelled. Restore it before collecting payment.");
       }
+      // An add-on the cashier prices (a big frame) must have its price before any money is taken.
+      const unpriced = require(__hooks + "/studio_counter_price.js").unpriced(reg);
+      if (unpriced.length) {
+        throw new BadRequestError(`Set the price of ${unpriced.map((item) => item.name).join(", ")} first (Price at the counter).`);
+      }
       // Remaining balance counts refunds; the collection-mode rule looks at payments received.
       const current = ledgerRules.ledger(tx, reg);
       const paidCentavos = current.paid;

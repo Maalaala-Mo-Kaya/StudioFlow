@@ -60,6 +60,8 @@ function snapshotAddOn(item) {
   // The studio's share of an MUA add-on, as it was when sold (the Owner master list's MUA & SHARES page).
   const share = item.getFloat("studio_share");
   if (snapshot.revenue_category === "mua" && share > 0) snapshot.studio_share = share;
+  // Priced by the cashier for this client (studio_counter_price.js): ₱0 and unpriced until then.
+  if (item.getBool("counter_priced")) Object.assign(snapshot, { amount: 0, counter_priced: true, priced: false, detail: "" });
   return snapshot;
 }
 

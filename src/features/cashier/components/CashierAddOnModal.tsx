@@ -129,12 +129,15 @@ export const CashierAddOnModal: React.FC<{
                         {blocked && <span className="block font-sans text-[10px] text-neutral-500">Photos are done: makeup can&apos;t be added now.</span>}
                       </span>
                     </span>
-                    <span className="font-black text-gold-soft shrink-0">{formatCurrency(add.amount, { exact: true })}</span>
+                    <span className="font-black text-gold-soft shrink-0">{add.counter_priced ? 'Price next' : formatCurrency(add.amount, { exact: true })}</span>
                   </label>
                 </li>
               );
             })}
           </ul>
+        )}
+        {chosen.some((add) => add.counter_priced) && (
+          <p className="font-sans text-[11px] text-amber-800">After adding, type the price of {chosen.filter((add) => add.counter_priced).map((add) => add.name).join(', ')} (and which frame).</p>
         )}
         <p className="font-sans text-[10px] text-neutral-500">
           Removing or changing an item already on the order needs an administrator (Admin → Students → Edit).

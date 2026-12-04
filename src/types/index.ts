@@ -350,6 +350,8 @@ export interface AddOn {
   levels?: string[] | null;
   /** MUA add-ons: pesos of the price the studio keeps (the rest is the MUA team's); 0 = none. */
   studio_share?: number;
+  /** The cashier types its price for each client (big frames of different kinds); catalog price 0. */
+  counter_priced?: boolean;
 }
 
 export interface RegistrationAddOn {
@@ -362,6 +364,10 @@ export interface RegistrationAddOn {
   name: string;
   amount: number;
   quantity?: number;
+  /** Priced by the cashier (studio_counter_price.js): `priced` once set, `detail` the cashier's note. */
+  counter_priced?: boolean;
+  priced?: boolean;
+  detail?: string;
 }
 
 export interface MasterListItem {
@@ -388,8 +394,8 @@ export interface OrderChange {
   discount?: { from: number; to: number };
   total_before: number;
   total_after: number;
-  /** "retake_fee": the admin's paid retake added its fee (in `fees`); "mua_billing_fix": the MUA fix. */
-  kind?: 'retake_fee' | 'mua_billing_fix';
+  /** "retake_fee": a paid retake added its fee (in `fees`); "mua_billing_fix": the MUA fix; "counter_price": the cashier priced a frame. */
+  kind?: 'retake_fee' | 'mua_billing_fix' | 'counter_price';
   reason?: string;
 }
 
