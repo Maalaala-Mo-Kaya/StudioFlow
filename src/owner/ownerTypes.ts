@@ -31,6 +31,11 @@ export interface OwnerPeriod {
   balanced: boolean;
   bySchool: OwnerGroup[];
   byPackage: OwnerGroup[];
+  /**
+   * Expenses spent in the period (pesos, not voided; by the day spent), as on Admin → Analytics.
+   * Studio net after expenses = totals.revenue.studio − expenses. Missing from an older sync.
+   */
+  expenses?: number;
 }
 
 export interface OwnerSummary {
@@ -45,6 +50,11 @@ export interface OwnerSummary {
   /** Active job orders whose charges have no revenue type yet (their cash can't be split Studio / MUA). */
   unallocatedOrders: number;
   counts: { registrations: number; payments: number; refunds: number };
+  /**
+   * The ledger check (GET /api/studioflow/ledger-check): job orders whose saved paid / balance figures
+   * differ from their receipts (what the cashier and prints read). 0 = all match; missing = not checked.
+   */
+  ledgerMismatches?: number;
 }
 
 export interface OwnerStatus {
