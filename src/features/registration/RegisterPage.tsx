@@ -1,5 +1,5 @@
 import { DataFeedback } from '../../components/common/DataFeedback';
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Pencil } from 'lucide-react';
 import { useRegistrationForm } from './useRegistrationForm';
 import { RegistrationConfirmation } from './components/RegistrationConfirmation';
@@ -56,10 +56,18 @@ export const RegisterPage: React.FC = () => {
   const gender = form.gender === 'male' || form.gender === 'female' ? form.gender : '';
   const hasOptions = form.packageOptionGroups.length > 0;
   // ① is one tap: a school level (or school) or walk-in. With only one choice there is nothing to ask.
-  const choices = startChoices(form.availableKinds, form.levelKinds, form.levelsOnStart);
+  const choices = startChoices(form.availableKinds, form.levelKinds, form.levelsOnStart,
+    { packages: form.catalogPackages, sessionTypes: form.sessionTypes.length });
   const hasStart = choices.length > 1;
   const chosen = form.clientKind === 'walkin' ? 'walkin'
     : form.clientKind === 'school' ? (form.levelsOnStart ? `school:${form.levelKind}` : 'school') : '';
+  // Only one card left (the others have nothing behind them): it is chosen for the client.
+  const only = choices.length === 1 ? choices[0] : null;
+  useEffect(() => {
+    if (!only || only.id === chosen) return;
+    if (only.kind !== form.clientKind) form.setClientKind(only.kind);
+    if (only.level) form.setLevelKind(only.level);
+  }, [only, chosen, form]);
   const stepIds: StepId[] = [...(hasStart ? ['start' as const] : []), 'package', ...(hasOptions ? ['options' as const] : []), 'about', 'school', 'extras', 'sign'];
   const labels: Record<StepId, string> = {
     start: 'Start', package: 'Package', options: 'Options', about: 'About you',

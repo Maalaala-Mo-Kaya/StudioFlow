@@ -570,6 +570,8 @@ export function useRegistrationForm() {
     levelKinds,
     asksLevel,
     levelsOnStart,
+    // Every active package (any client type), for the first step's cards.
+    catalogPackages: packages,
     levelKind: chosenLevelKind,
     setLevelKind: (key: string) => {
       if (key === chosenLevelKind) return;
