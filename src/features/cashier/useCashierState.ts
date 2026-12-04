@@ -32,10 +32,15 @@ export function canUseCollectionMode(reg: Registration, mode: CollectionMode) {
 export type CashierTab = 'pending' | 'paid' | 'balances' | 'ready';
 
 const CASHIER_COLUMNS_KEY = 'studioflow.cashier.visibleColumns';
+/** Every column the device knew when the choice was saved: a column added since shows once, then follows the choice. */
+const CASHIER_KNOWN_KEY = 'studioflow.cashier.knownColumns';
+const LEGACY_COLUMNS: string[] = ['job', 'name', 'school', 'package', 'total', 'balance', 'status', 'pickup'];
 function readCashierColumns(): CashierColumnId[] {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(CASHIER_COLUMNS_KEY) ?? 'null');
-    const valid = Array.isArray(saved) ? defaultCashierColumns.filter((id) => saved.includes(id)) : [];
+    const known: unknown = JSON.parse(localStorage.getItem(CASHIER_KNOWN_KEY) ?? 'null');
+    const isNew = (id: string) => !(Array.isArray(known) ? known : LEGACY_COLUMNS).includes(id);
+    const valid = Array.isArray(saved) ? defaultCashierColumns.filter((id) => saved.includes(id) || isNew(id)) : [];
     if (valid.length) return valid;
   } catch {
     // Storage unavailable: use the default columns.
@@ -72,7 +77,10 @@ export function useCashierState() {
   const [filters, setFilters] = useState<CashierFilters>(emptyCashierFilters);
   const [visibleColumns, setVisibleColumns] = useState<CashierColumnId[]>(readCashierColumns);
   useEffect(() => {
-    try { localStorage.setItem(CASHIER_COLUMNS_KEY, JSON.stringify(visibleColumns)); } catch { /* optional */ }
+    try {
+      localStorage.setItem(CASHIER_COLUMNS_KEY, JSON.stringify(visibleColumns));
+      localStorage.setItem(CASHIER_KNOWN_KEY, JSON.stringify(defaultCashierColumns));
+    } catch { /* optional */ }
   }, [visibleColumns]);
   const toggleFilter = (key: CashierFilterKey, id: string) => setFilters((current) => ({
     ...current,

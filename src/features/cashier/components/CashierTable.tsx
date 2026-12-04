@@ -1,11 +1,12 @@
 import type { DataRequestState } from '../../../components/common/DataFeedback';
-import { CreditCard, Banknote, Printer, PackageCheck, MessageSquare, Plus, Undo2 } from 'lucide-react';
+import { CreditCard, Banknote, Printer, PackageCheck, MessageSquare, Pencil, Plus, Undo2 } from 'lucide-react';
+import { priorityDayLabel, priorityKey } from '../../../utils/priority';
 import { refundableOf } from '../refund';
 import { PickupNoticeInfo } from './PickupNoticeInfo';
 import type { Registration } from '../../../types';
 import { RegistrationStatusBadge } from '../../../components/RegistrationStatusBadge';
 import { isReadyForRelease, releaseBlocker } from '../../../utils/releaseReadiness';
-import { formatClientName, formatCurrency } from '../../../utils/formatters';
+import { formatClientName, formatCurrency, formatQueueNumber } from '../../../utils/formatters';
 import { discountRate } from '../../../utils/revenue';
 import { DataTable, tableActions } from '../../../components/common/DataTable';
 import type { DataTableColumn } from '../../../components/common/DataTable';
@@ -32,13 +33,17 @@ interface CashierTableProps {
   /** Ready for Pickup tab: shows when each order became ready and whether the client was told. */
   pickupMode?: boolean;
   onOpenNotify?: (reg: Registration) => void;
+  /** Correct the priority number (wrong stub typed). */
+  onOpenPriority?: (reg: Registration) => void;
+  /** Paid tab: clients in priority-number order, as the stations take them. */
+  priorityOrder?: boolean;
   /** Columns chosen under Advanced Filters → Show Columns (Actions always shows). */
   visibleColumns?: readonly string[];
 }
 
 export function CashierTable({
   registrations, request, filtered, searching, onOpenPayment, onOpenEdit, editableIds, onOpenDelete, deletableIds, onOpenPrint, onOpenRelease, onOpenAddOn, onOpenRefund,
-  pickupMode = false, onOpenNotify, visibleColumns,
+  pickupMode = false, onOpenNotify, onOpenPriority, priorityOrder = false, visibleColumns,
 }: CashierTableProps) {
   const columns: DataTableColumn<Registration>[] = [
     {
@@ -49,6 +54,26 @@ export function CashierTable({
           {reg.job_order_no?.trim() || '—'}
         </span>
       ),
+    },
+    {
+      // The stub number the client holds (the stations call clients in this order); ✎ corrects it.
+      id: 'priority', width: 96, header: 'PRIORITY', sortable: true, accessor: priorityKey,
+      headerClassName: 'whitespace-nowrap',
+      cell: (reg) => reg.queue_number ? (
+        <span className="inline-flex items-center gap-1 whitespace-nowrap">
+          <span className="font-mono font-black text-sm" title={reg.queue_day ? `Numbered on ${reg.queue_day}` : undefined}>
+            {formatQueueNumber(reg.queue_number)}
+            {priorityDayLabel(reg.queue_day) && <span className="block text-[9px] font-bold text-neutral-500">{priorityDayLabel(reg.queue_day)}</span>}
+          </span>
+          {onOpenPriority && !['released', 'cancelled'].includes(reg.status) && (
+            <button type="button" onClick={() => onOpenPriority(reg)} aria-label={`Change priority number of ${formatClientName(reg)}`}
+              title="Change the priority number (wrong stub typed)"
+              className="inline-flex size-7 items-center justify-center border border-line text-gold-soft hover:bg-gold-wash cursor-pointer">
+              <Pencil className="w-3 h-3" />
+            </button>
+          )}
+        </span>
+      ) : <span className="text-neutral-400">—</span>,
     },
     {
       id: 'name', minWidth: 176, header: 'Client Name', sortable: true,
@@ -215,14 +240,15 @@ export function CashierTable({
 
   return (
     <DataTable
-      key={pickupMode ? 'pickup' : 'all'}
+      key={pickupMode ? 'pickup' : priorityOrder ? 'priority' : 'all'}
       label={pickupMode ? 'Ready for Pickup' : 'Cashier & Receipt Desk'}
       rows={registrations}
       columns={columns}
       visibleColumnIds={visibleColumns ? [...visibleColumns, 'actions'] : undefined}
       getRowId={(reg) => reg.id}
       // Pickup list: longest-waiting orders first.
-      defaultSort={pickupMode ? { column: 'pickup', direction: 'ascending' } : { column: 'job', direction: 'ascending' }}
+      defaultSort={pickupMode ? { column: 'pickup', direction: 'ascending' }
+        : priorityOrder ? { column: 'priority', direction: 'ascending' } : { column: 'job', direction: 'ascending' }}
       {...request}
       loadingMessage="Loading cashier ledger…"
       filtered={filtered}
@@ -237,7 +263,7 @@ export function CashierTable({
           onOpenPrint={onOpenPrint} onOpenRelease={onOpenRelease} onOpenAddOn={onOpenAddOn} onOpenRefund={onOpenRefund}
           onOpenEdit={onOpenEdit} canEdit={editableIds.has(reg.id)}
           onOpenDelete={deletableIds.has(reg.id) ? onOpenDelete : undefined}
-          onOpenNotify={pickupMode ? onOpenNotify : undefined} />
+          onOpenNotify={pickupMode ? onOpenNotify : undefined} onOpenPriority={onOpenPriority} />
       )}
     />
   );

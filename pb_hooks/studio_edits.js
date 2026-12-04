@@ -268,7 +268,8 @@ function list(app, auth) {
       const summary = workflow.summary(app, record);
       items.push({
         id: record.id, name: [record.getString("family_name"), [record.getString("given_name"), record.getString("middle_name")].filter(Boolean).join(" ")].filter(Boolean).join(", "),
-        jobOrderNo: record.getString("job_order_no"), school: summary.school || "", course: summary.course || "", packageName: summary.packageName || "",
+        jobOrderNo: record.getString("job_order_no"), queueNumber: summary.queueNumber, queueDay: summary.queueDay,
+        school: summary.school || "", course: summary.course || "", packageName: summary.packageName || "",
         selectedCount: selection.length, state, block: sendBlock(record),
         // Still on the Photo Floor: after a send the Chooser asks whether the client is done.
         onFloor: require(__hooks + "/studio_photo_selection.js").onFloor(record),

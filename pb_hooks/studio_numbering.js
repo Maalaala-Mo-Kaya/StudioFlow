@@ -92,4 +92,115 @@ function keepPriorityFree(app, record) {
   if (number && day && priorityHolder(app, day, number, record.id)) record.set("queue_number", nextPriorityNumber(app, day));
 }
 
-module.exports = { exposeNumbers, handoffToPhotography, issueJobOrder, keepPriorityFree, manilaDay, priorityHolder, setPriorityNumber };
+/** Who holds a number, as the stations show it ({ id, name, jobOrder }). */
+function holderInfo(holder) {
+  return {
+    id: holder.id,
+    name: [holder.given_name, holder.family_name].filter(Boolean).join(" ") || "another client",
+    jobOrder: holder.job_order_no || "",
+  };
+}
+
+/**
+ * Is a priority number free on the day it would belong to (the client's own day once numbered,
+ * otherwise today)? For the cashier's live check while typing. { day, free, holder? }.
+ */
+function checkPriority(app, value, id) {
+  let day = manilaDay();
+  if (id) {
+    try { day = app.findRecordById("registrations", id).getString("queue_day") || day; } catch (_) { /* a new order: today */ }
+  }
+  const holder = priorityHolder(app, day, value, id || "");
+  return { day, free: !holder, ...(holder ? { holder: holderInfo(holder) } : {}) };
+}
+
+/**
+ * Corrects a client's priority number (the cashier typed the wrong stub). Numbers are labels, not
+ * places: nobody else's number moves. A number another active client holds that day is refused
+ * (409 with `holder`) unless `swapWith` names that client: then the two numbers are exchanged.
+ * Every change is logged in `priority_changes` on both orders. Call inside withRegistration.
+ */
+function changePriorityNumber(tx, record, value, actor, swapWith) {
+  if (!Number.isInteger(value) || value < 1 || value > 9999) {
+    throw new BadRequestError("Enter the priority number (a whole number from 1 to 9999).");
+  }
+  const status = record.getString("status");
+  if (status === "cancelled" || status === "released") throw new ApiError(409, "This order is closed: its priority number can't change.");
+  const current = record.getInt("queue_number");
+  if (!current && !record.getString("job_order_no")) {
+    throw new ApiError(409, "This client has no priority number yet: type it when you collect the first payment.");
+  }
+  const day = record.getString("queue_day") || manilaDay();
+  if (value === current) return { changed: false, day };
+  const by = actor.getString("name") || actor.getString("username") || actor.id;
+  const at = new Date().toISOString();
+  const log = (target, entry) => {
+    const list = require(__hooks + "/studio_workflow.js").json(target, "priority_changes");
+    target.set("priority_changes", [...(Array.isArray(list) ? list : []), { at, by, by_id: actor.id, day, ...entry }].slice(-50));
+  };
+  const save = (target) => {
+    try {
+      tx.save(target);
+    } catch (error) {
+      if (/queue_day|queue_number|unique/i.test(String(error && error.message || error))) {
+        throw new ApiError(409, `Priority number ${value} was just given to another client. Enter another number.`);
+      }
+      throw error;
+    }
+  };
+
+  const holder = priorityHolder(tx, day, value, record.id);
+  if (holder && swapWith !== holder.id) {
+    // Nothing saved yet: the route answers 409 with who holds it (an ApiError can't carry it).
+    const info = holderInfo(holder);
+    return { taken: info, message: `Priority number ${value} is already given to ${info.name}${info.jobOrder ? " (job order " + info.jobOrder + ")" : ""} today.` };
+  }
+  if (holder) {
+    if (!current) throw new ApiError(409, "This client has no number to give in exchange. Choose a free number.");
+    // Lock the other order too, then exchange through 0 (the unique index allows one holder at a time).
+    tx.db().newQuery("UPDATE registrations SET id = id WHERE id = {:id}").bind({ id: holder.id }).execute();
+    const other = tx.findRecordById("registrations", holder.id);
+    if (other.getInt("queue_number") !== value || other.getString("queue_day") !== day) {
+      throw new ApiError(409, "The other client's number just changed. Check again.");
+    }
+    const mine = { id: record.id, name: [record.getString("given_name"), record.getString("family_name")].filter(Boolean).join(" "), job_order_no: record.getString("job_order_no") };
+    other.set("queue_number", 0);
+    save(other);
+    record.set("queue_number", value);
+    record.set("queue_day", day);
+    log(record, { from: current, to: value, swapped_with: { id: holder.id, name: holderInfo(holder).name, job_order_no: holder.job_order_no } });
+    save(record);
+    other.set("queue_number", current);
+    log(other, { from: value, to: current, swapped_with: mine });
+    save(other);
+    return { changed: true, day, swapped: holderInfo(holder) };
+  }
+  record.set("queue_number", value);
+  record.set("queue_day", day);
+  log(record, { from: current, to: value });
+  save(record);
+  return { changed: true, day };
+}
+
+/**
+ * The order clients are taken in at the stations: by priority number. Clients with a number first,
+ * an earlier studio day first, then the lower number; then the older order. Mirrored by
+ * `byPriority` in src/utils/priority.ts.
+ */
+function comparePriority(a, b) {
+  const numberA = a.getInt("queue_number");
+  const numberB = b.getInt("queue_number");
+  if (!numberA !== !numberB) return numberA ? -1 : 1;
+  const dayA = a.getString("queue_day");
+  const dayB = b.getString("queue_day");
+  if (dayA !== dayB) return dayA < dayB ? -1 : 1;
+  if (numberA !== numberB) return numberA - numberB;
+  const createdA = a.getString("created");
+  const createdB = b.getString("created");
+  return createdA < createdB ? -1 : createdA > createdB ? 1 : (a.id < b.id ? -1 : 1);
+}
+
+module.exports = {
+  changePriorityNumber, checkPriority, comparePriority, exposeNumbers, handoffToPhotography, issueJobOrder,
+  keepPriorityFree, manilaDay, priorityHolder, setPriorityNumber,
+};

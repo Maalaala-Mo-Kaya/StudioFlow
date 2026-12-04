@@ -243,12 +243,17 @@ onRecordUpdateRequest((e) => {
     const added = addOns.filter((item) => !beforeKeys.has(itemKey(item))).map(line);
     const removed = previousAddOns.filter((item) => !afterKeys.has(itemKey(item))).map(line);
     const oldPackage = workflow.json(original, "package_snapshot");
+    // The discount followed the new Studio charges (studio_revenue.js refit): pesos before and after.
+    const creditOf = (discount) => ((discount?.studio || 0) + (discount?.mua || 0)) / 100;
+    const creditBefore = creditOf(workflow.json(original, "revenue_discount"));
+    const creditAfter = creditOf(workflow.json(e.record, "revenue_discount"));
     const change = {
       at: new Date().toISOString(),
       by: e.auth ? require(__hooks + "/studio_ledger.js").actorName(e.auth) : "Superuser",
       added, removed,
       ...(pkg ? { package: { from: oldPackage?.name || "", to: pkg.getString("name"), amount: pkg.getFloat("amount") } } : {}),
       ...(feesChanged ? { fees: { from: original.getFloat("other_fees"), to: fees / 100 } } : {}),
+      ...(creditBefore !== creditAfter ? { discount: { from: creditBefore, to: creditAfter } } : {}),
       total_before: original.getFloat("total_amount"),
       total_after: e.record.getFloat("total_amount"),
       ...(muaFix ? { kind: "mua_billing_fix", reason: muaFix.reason } : {}),

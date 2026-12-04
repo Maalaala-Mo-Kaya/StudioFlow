@@ -11,6 +11,8 @@ import { useToast } from '../../context/ToastContext';
 import { useWorkflowData, workflowApi, workflowError } from '../../hooks/useWorkflowData';
 import { useAuthedImage } from '../../hooks/useAuthedImage';
 import { studioDate } from '../../utils/studioDay';
+import { formatQueueNumber } from '../../utils/formatters';
+import { priorityDayLabel } from '../../utils/priority';
 import { clampDay, useStudioCalendar } from '../../hooks/useStudioCalendar';
 import { DataTable, tableActions, tableFilterControl, type DataTableColumn } from '../../components/common/DataTable';
 import { TablePagination } from '../../components/common/TablePagination';
@@ -182,6 +184,11 @@ export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
   }
 
   const columns: DataTableColumn<ChooserStudent>[] = [
+    // The list comes in priority-number order (today first) from the server.
+    { id: 'priority', width: 84, header: 'Priority', cell: (student) => <span className="whitespace-nowrap font-mono font-black">
+      {formatQueueNumber(student.queueNumber)}
+      {priorityDayLabel(student.queueDay) && <span className="block text-[9px] font-bold text-neutral-500">{priorityDayLabel(student.queueDay)}</span>}
+    </span> },
     { id: 'job', width: 120, header: 'Job Order №', accessor: (student) => student.jobOrder, cellClassName: 'whitespace-nowrap font-mono font-bold' },
     { id: 'name', header: 'Client name', accessor: (student) => student.name, cellClassName: 'font-bold', minWidth: 120 },
     { id: 'school', minWidth: 150, header: 'School / Client type', cell: (student) => <>
@@ -236,7 +243,7 @@ export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
                   <label className="block sm:col-span-2 lg:col-span-4">
                     <span className="mb-1 block text-[11px] font-bold uppercase">Search all clients</span>
                     <input type="search" value={search} onChange={(event) => change(setSearch)(event.target.value)}
-                      placeholder="Name, student ID, job order, school, course, company or session"
+                      placeholder="Name, #priority, student ID, job order, school, course, company or session"
                       className={`${tableFilterControl} w-full`} />
                   </label>
                   <label className="block lg:col-span-3">

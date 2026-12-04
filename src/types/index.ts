@@ -384,8 +384,21 @@ export interface OrderChange {
   removed: { name: string; amount: number }[];
   package?: { from: string; to: string; amount: number };
   fees?: { from: number; to: number };
+  /** The discount credit followed the new Studio charges (pesos). */
+  discount?: { from: number; to: number };
   total_before: number;
   total_after: number;
+}
+
+/** One correction of a client's priority number (registrations.priority_changes, server-owned). */
+export interface PriorityChange {
+  at: string;
+  by: string;
+  by_id: string;
+  day: string;
+  from: number;
+  to: number;
+  swapped_with?: { id: string; name: string; job_order_no: string };
 }
 
 /** A camera that shot a single-session client (registrations.floor_visits, server-owned). */
@@ -418,6 +431,10 @@ export interface Registration {
   job_order_no: string | null;
   pictorial_date?: string;
   queue_number: number | null;
+  /** Server-owned: the Manila day (YYYY-MM-DD) the priority number belongs to; numbers start again each day. */
+  queue_day?: string;
+  /** Server-owned: corrections of the priority number (studio_priority.pb.js). */
+  priority_changes?: PriorityChange[] | null;
   family_name: string;
   given_name: string;
   gender?: Gender | '';
@@ -449,7 +466,11 @@ export interface Registration {
   revenue_terms?: RevenueSplit | null;
   revenue_review?: { mua: number; reason: string; by: string; at: string } | null;
   /** Discount credit (centavos). `fixed`: given as a peso amount, not a percentage. */
-  revenue_discount?: { studio: number; mua: number; percentage?: number; fixed?: boolean; reason: string; by: string; byId?: string; at: string } | null;
+  revenue_discount?: {
+    studio: number; mua: number; percentage?: number; fixed?: boolean; reason: string; by: string; byId?: string; at: string;
+    /** Set when the order was repriced and the discount followed (centavos before / after). */
+    refit?: { from: number; to: number; by: string; at: string; capped: boolean };
+  } | null;
   /** Server-written history of items added / removed after the order was made (registration_billing.pb.js). */
   order_changes?: OrderChange[] | null;
   total_amount: number;

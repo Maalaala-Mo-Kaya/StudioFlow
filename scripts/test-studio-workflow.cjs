@@ -3184,6 +3184,67 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     const cents = await load(await register(oddPackage));
     const refusedCents = await confirm(cents, { ...request(cents, 'pos-cents', 3845, null, 100), payment: { amount: 100.5, type: 'full', method: 'cash', cash: 101, cashierName: 'Test Cashier' } }, 400);
     assert.doesNotMatch(refusedCents.message, /Something went wrong/);
+
+    // Repricing a paid order with a discount: a rate is worked out again on the new Studio charges
+    // (rounded to the peso), so the label stays true; the change is in the order's history.
+    const frame = await create('add_ons', { code: 'POS-REFIT', name: 'Refit Frame', amount: 400, is_active: true, revenue_category: 'studio' });
+    const oddSaved = await load(odd);
+    const studioBefore = oddSaved.revenue_terms.studio + oddSaved.revenue_discount.studio;
+    const rateCredit = Math.round((studioBefore + 40000) * 50 / 10000) * 100;
+    const regrown = (await registrations(oddSaved, admin, {
+      add_ons: [...(oddSaved.add_ons || []).map((item) => ({ id: item.id })), { id: frame.id }],
+    })).payload;
+    assert.deepEqual([regrown.revenue_discount.studio, regrown.revenue_discount.percentage, !!regrown.revenue_discount.fixed],
+      [rateCredit, 50, false]);
+    assert.equal(regrown.total_amount, (studioBefore + 40000 + oddSaved.revenue_terms.mua - rateCredit) / 100);
+    assert.equal(regrown.balance, regrown.total_amount - oddSaved.paid_amount);
+    assert.deepEqual(regrown.revenue_terms.studio, studioBefore + 40000 - rateCredit);
+    assert.deepEqual(regrown.order_changes.at(-1).discount, { from: oddSaved.revenue_discount.studio / 100, to: rateCredit / 100 });
+
+    // A fixed discount larger than the new Studio charges (a downgrade) is lowered to them instead of
+    // blocking the edit (a discount can't be changed once paid); the client is owed the difference back.
+    const cheap = await create('packages', { code: 'POS-CHEAP', name: 'Cheap Studio', amount: 100, is_active: true, revenue_category: 'studio' });
+    const partlySaved = await load(partly);
+    const downgraded = (await registrations(partlySaved, admin, { package: cheap.id })).payload;
+    assert.deepEqual([downgraded.revenue_discount.studio, downgraded.revenue_discount.fixed, downgraded.revenue_discount.refit.capped],
+      [10000, true, true]);
+    assert.deepEqual(downgraded.revenue_terms, { studio: 0, mua: 0, unallocated: 40000 });
+    assert.deepEqual([downgraded.total_amount, downgraded.balance], [400, 0]);
+    assert.equal(downgraded.paid_amount - downgraded.total_amount, 550, 'the overpaid amount is a refund due');
+
+    // Priority numbers can be corrected: a number another client holds that day is named at once
+    // (live check and the change itself); a swap exchanges two numbers; every change is logged.
+    const holder = await load(mixed);
+    const other = await load(standardJob);
+    const check = (number, id) => send(api + '/priority-number/check?' + new URLSearchParams({ number: String(number), ...(id ? { id } : {}) }),
+      { token: cashier }).then(({ payload }) => payload);
+    const takenCheck = await check(holder.queue_number, other.id);
+    assert.deepEqual([takenCheck.free, takenCheck.holder.id, takenCheck.day], [false, holder.id, other.queue_day]);
+    assert.equal((await check(holder.queue_number, holder.id)).free, true, 'a client never blocks their own number');
+    assert.equal((await check(9500)).free, true);
+    await send(api + '/priority-number/check?number=0', { token: cashier, status: 400 });
+    await send(api + '/priority-number/check?number=5', { token: artists[0].token, status: 403 });
+    const change = (job, body, status = 200, token = cashier) => send(api + '/registrations/' + job.id + '/priority-number', {
+      method: 'POST', token, status, body,
+    }).then(({ payload }) => payload);
+    const refused = await change(other, { number: holder.queue_number }, 409);
+    assert.match(refused.message, new RegExp(`Priority number ${holder.queue_number} is already given to`));
+    assert.equal(refused.holder.id, holder.id);
+    await change(other, { number: 10000 }, 400);
+    await change(other, { number: 9500 }, 403, artists[0].token);
+    // The number is server-owned: never through a record update.
+    await registrations(other, admin, { queue_number: 9501 }, 403);
+    const moved = await change(other, { number: 9500 });
+    assert.deepEqual([moved.changed, moved.registration.queue_number, moved.registration.queue_day], [true, 9500, other.queue_day]);
+    assert.deepEqual(moved.registration.priority_changes.map(({ from, to }) => [from, to]), [[other.queue_number, 9500]]);
+    assert.equal((await change(moved.registration, { number: 9500 })).changed, false);
+    const swapped = await change(other, { number: holder.queue_number, swapWith: holder.id });
+    assert.deepEqual([swapped.registration.queue_number, swapped.swapped.id], [holder.queue_number, holder.id]);
+    const holderAfter = await load(holder);
+    assert.equal(holderAfter.queue_number, 9500);
+    assert.deepEqual(holderAfter.priority_changes.at(-1).swapped_with.id, other.id);
+    // Nobody else's number moved, and the cashier's next typed number is checked against the new ones.
+    assert.equal((await check(9500, other.id)).holder.id, holder.id);
   });
 
   await t.test('cashiers edit unpaid and paid job orders like the admin, and every edit is audited', async () => {

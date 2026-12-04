@@ -8,6 +8,7 @@ import type { TablePage, TableSort } from '../../components/common/dataTableMode
 import { makeupLookLabel } from '../../constants/makeupLook';
 import { useWorkflowData } from '../../hooks/useWorkflowData';
 import { formatQueueNumber } from '../../utils/formatters';
+import { priorityDayLabel, priorityKey, priorityWord } from '../../utils/priority';
 import { makeupStateLabels, requiresConfirmation, type MakeupAssignment } from './makeupAssignment';
 import type { MuaTeam } from './muaTeam';
 import { stationCard } from './StationLayout';
@@ -131,8 +132,12 @@ export function MakeupClientsView({
       : [serviceNames(row)];
     return (!service || searchableService.includes(service))
       && (!artist || row.artistId === artist) && (!state || status(row) === state)
-      && (!queryText || queryText.split(/\s+/).every((term) =>
-        [row.jobOrder, row.name, row.artistName, ...searchableService].join(' ').toLowerCase().includes(term)));
+      && (!queryText || queryText.split(/\s+/).every((term) => {
+        // "#45" = priority number 45 exactly; a plain number also finds it (and job orders).
+        const priority = priorityWord(term);
+        return priority !== null ? row.queueNumber === priority
+          : [row.jobOrder, row.queueNumber ?? '', row.name, row.artistName, ...searchableService].join(' ').toLowerCase().includes(term);
+      }));
   }), [rows, queryText, service, artist, state]);
   const filtersActive = !!(queryText || service || artist || state);
   const activeFilters = [service, artist, state].filter(Boolean).length;
@@ -145,6 +150,10 @@ export function MakeupClientsView({
   const open = openKey && rows.find((row) => (row.rowKey ?? row.id) === openKey);
 
   const columns: DataTableColumn<MakeupAssignment>[] = [
+    { id: 'priority', width: 92, header: 'Priority', sortable: true,
+      accessor: (row) => priorityKey({ queue_number: row.queueNumber ?? null, queue_day: row.queueDay }),
+      cell: (row) => <span className="whitespace-nowrap font-mono font-black">{formatQueueNumber(row.queueNumber)}
+        {priorityDayLabel(row.queueDay) && <span className="block text-[9px] text-ink/60">{priorityDayLabel(row.queueDay)}</span>}</span> },
     { id: 'job', width: 120, header: 'Job Order №', accessor: (row) => row.jobOrder, sortable: true, cellClassName: 'whitespace-nowrap font-mono font-bold' },
     { id: 'client', header: 'Client name', accessor: (row) => row.name, sortable: true, minWidth: 184,
       cell: (row) => <><span className="font-bold">{row.name || '—'}</span>{(row.look || row.lookNote)
@@ -267,7 +276,10 @@ function MakeupClientCard({ row, onDetails, children }: {
   return (
     <article className={`${stationCard} min-w-0 space-y-3 text-ink ${row.state === 'in_progress' ? 'outline outline-gold/60' : ''}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="font-mono text-xs text-ink/75">Job order <span className="font-bold text-gold-soft">{row.jobOrder || row.id}</span></p>
+        <p className="font-mono text-xs text-ink/75">
+          {row.queueNumber ? <span className="mr-2 bg-obsidian px-1.5 py-0.5 font-black text-sm text-gold">{formatQueueNumber(row.queueNumber)}</span> : null}
+          Job order <span className="font-bold text-gold-soft">{row.jobOrder || row.id}</span>
+        </p>
         <MakeupStatus row={row} />
       </div>
       <div className="space-y-1 wrap-break-word">

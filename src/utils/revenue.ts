@@ -23,6 +23,22 @@ export function discountRate(discount: { percentage?: number; fixed?: boolean; s
   return percentage === undefined ? '' : `${Number(percentage.toFixed(2))}%`;
 }
 
+type SavedDiscount = NonNullable<Registration['revenue_discount']>;
+
+/** A discount given as a rate ("10%"), worked out again when the order is repriced (`isRate` in studio_revenue.js). */
+export const isRateDiscount = (discount: SavedDiscount) => !discount.fixed && Number.isInteger(discount.percentage)
+  && (discount.percentage ?? 0) > 0 && (discount.percentage ?? 0) <= 100;
+
+/**
+ * The discount credit (centavos) after the order's items change, as the server works it out (`refit` in
+ * studio_revenue.js): a rate is that rate of the new Studio charges, rounded to the whole peso; a fixed
+ * amount stays, at most the new Studio charges.
+ */
+export function refitDiscount(discount: SavedDiscount, charges: RevenueSplit): number {
+  if (isRateDiscount(discount) && !charges.unallocated) return Math.round(charges.studio * (discount.percentage ?? 0) / 10000) * 100;
+  return Math.min(discount.studio ?? 0, Math.max(0, charges.studio));
+}
+
 export function revenueTerms(reg?: Registration): RevenueSplit {
   const due = toCentavos(reg?.total_amount);
   const terms = reg?.revenue_terms;

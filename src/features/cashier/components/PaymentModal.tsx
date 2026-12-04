@@ -7,6 +7,7 @@ import { formatClientName, formatCurrency, formatJobOrderNo, formatQueueNumber }
 import { canUseCollectionMode, type CollectionMode } from '../useCashierState';
 import { canEditOrderDiscount, discountCents, revenueTerms, toCentavos } from '../../../utils/revenue';
 import { CashierOrderSummary } from './CashierOrderSummary';
+import { usePriorityCheck } from '../../../hooks/usePriorityCheck';
 
 export interface CashierPaymentIntent {
   balanceDue: number;
@@ -227,9 +228,14 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
   // First collection: the cashier types the priority number on the stub handed to the client.
   const needsPriority = !selectedReg.queue_number && !selectedReg.job_order_no;
   const priorityNumber = Number(priority);
-  const priorityError = !needsPriority ? ''
+  const priorityFormatError = !needsPriority ? ''
     : !priority.trim() ? 'Enter the priority number on the stub you give the client.'
     : !/^\d+$/.test(priority.trim()) || priorityNumber < 1 || priorityNumber > 9999 ? 'The priority number is a whole number from 1 to 9999.' : '';
+  // Checked on the server as it is typed: a number another client already has today is caught at once.
+  const priorityCheck = usePriorityCheck(needsPriority && !priorityFormatError ? priorityNumber : 0, selectedReg.id);
+  const priorityError = priorityFormatError || (priorityCheck.state === 'taken'
+    ? `Priority #${priorityNumber} is already given to ${priorityCheck.holder.name}${priorityCheck.holder.jobOrder ? ` (JO ${formatJobOrderNo(priorityCheck.holder.jobOrder)})` : ''} today. Check the stub and enter another number.`
+    : '');
   const canSubmit = !isProcessing && !discountError && !reasonError && !priorityError && (noPayment
     || (needsPayment && modeAllowed(paymentType) && !amountError && !cashError && !referenceError && cashierName.trim().length > 0));
   // Why Confirm is off, shown beside it (the field's own message may be out of view), with the field to fix.
@@ -372,7 +378,11 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
                 aria-invalid={!!priority && !!priorityError} disabled={isProcessing}
                 placeholder="e.g. 45"
                 className="w-32 min-h-11 border-2 border-line bg-panel px-3 font-mono text-2xl font-black text-ink focus-visible:outline-2 focus-visible:outline-gold" />
-              {priority && priorityError && <p className="mt-1 text-[11px] font-bold text-red-600">{priorityError}</p>}
+              {priority && priorityError ? <p role="alert" className="mt-1 text-[11px] font-bold text-red-600">{priorityError}</p>
+                : priorityCheck.state === 'checking' ? <p className="mt-1 text-[11px] text-neutral-600">Checking #{priorityNumber}…</p>
+                : priorityCheck.state === 'free' ? <p role="status" className="mt-1 text-[11px] font-bold text-emerald-700">#{priorityNumber} is free today.</p>
+                : priorityCheck.state === 'error' ? <p className="mt-1 text-[11px] text-amber-700">Could not check the number now. It is checked again when you confirm.</p>
+                : null}
             </div>
           )}
           {!needsPayment && (

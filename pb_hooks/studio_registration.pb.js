@@ -14,6 +14,7 @@ onRecordCreateRequest((e) => {
     photo_selection: null, photo_pending: null, photo_last_request: null, photo_notes: null, photo_reshoots: null,
     refunded_amount: 0, cancelled_at: "", cancelled_by: "", cancel_reason: "", status_before_cancel: "",
     restored_at: "", restored_by: "", deleted_by_id: "", had_discount_credit: false, order_changes: null, photography: null,
+    priority_changes: null,
   })) e.record.set(field, value);
   // Other fees change the price: only an admin sets them (the kiosk is public, so it can't).
   if (!e.hasSuperuserAuth() && e.auth?.getString("role") !== "admin") e.record.set("other_fees", 0);
@@ -83,7 +84,7 @@ onRecordUpdateRequest((e) => {
     if (!["required", "waived"].includes(correction)) throw new BadRequestError("Invalid MUA requirement correction.");
   }
   const fields = [
-    "job_order_no", "queue_number", "queue_day", "queue_issued_at",
+    "job_order_no", "queue_number", "queue_day", "queue_issued_at", "priority_changes",
     "makeup_service", "makeup_services", "makeup_state", "makeup_artist", "makeup_completed_at", "makeup_version", "shoot_completed",
     "makeup_skipped",
     "photo_folder", "photo_folder_key", "photo_edit_until", "photo_revision",
