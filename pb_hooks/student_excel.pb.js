@@ -13,6 +13,8 @@ routerAdd("GET", "/api/studioflow/student-excel", (e) => {
     active: record.getBool("is_active"),
     // Studio or MUA: the Overall Excel groups and colours the MUA columns apart.
     category: record.getString("revenue_category"),
+    // An MUA add-on's studio share in pesos (Owner master list, MUA & SHARES page); 0 on packages.
+    share: collection === "add_ons" ? record.getFloat("studio_share") || 0 : 0,
   }));
   const readJson = (record, field) => {
     try {
@@ -118,6 +120,9 @@ routerAdd("GET", "/api/studioflow/student-excel", (e) => {
   const addOnColumns = new Map(addOns.filter((item) => item.active).map((item) => [item.id, item]));
   const rows = registrations.map((record) => {
     const charges = new Map();
+    // Studio share of each MUA add-on on this order (centavos): the share it was sold with, or, for
+    // orders sold before shares existed, the catalog's share now.
+    const shares = new Map();
     let addOnTotal = 0;
     for (const item of Array.isArray(record.addOns) ? record.addOns : []) {
       if (typeof item?.name !== "string" || !Number.isFinite(item.amount)) continue;
@@ -131,6 +136,10 @@ routerAdd("GET", "/api/studioflow/student-excel", (e) => {
       const amount = cents(item.amount) * quantity;
       addOnTotal += amount;
       charges.set(id, (charges.get(id) || 0) + amount);
+      const catalogItem = addOnsById.get(id);
+      const muaItem = (item.revenue_category || catalogItem?.category) === "mua";
+      const share = Number.isFinite(item.studio_share) ? item.studio_share : catalogItem?.share || 0;
+      if (muaItem && share > 0) shares.set(id, (shares.get(id) || 0) + Math.min(cents(share) * quantity, amount));
       if (!addOnColumns.has(id)) {
         addOnColumns.set(id, addOnsById.get(id) || { id, code: item.code || "", name: item.name, amount: item.amount, category: item.revenue_category || "" });
       }
@@ -172,6 +181,7 @@ routerAdd("GET", "/api/studioflow/student-excel", (e) => {
       packageCode: pkg?.code || (hasSnapshot ? snapshot.code : ""),
       packageAmount,
       addOns: Object.fromEntries(charges),
+      shares: Object.fromEntries(shares),
       otherFees: record.otherFees,
       discount,
       // "10% · Loyal client" for the DISCOUNT cell's note in the Overall Excel.

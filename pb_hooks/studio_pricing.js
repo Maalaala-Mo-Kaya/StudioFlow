@@ -53,10 +53,14 @@ function defaultAddOns(app, clientKind, levelKind) {
 }
 
 function snapshotAddOn(item) {
-  return {
+  const snapshot = {
     id: item.id, code: item.getString("code"), name: item.getString("name"), amount: item.getFloat("amount"),
     revenue_category: item.getString("revenue_category"),
   };
+  // The studio's share of an MUA add-on, as it was when sold (the Owner master list's MUA & SHARES page).
+  const share = item.getFloat("studio_share");
+  if (snapshot.revenue_category === "mua" && share > 0) snapshot.studio_share = share;
+  return snapshot;
 }
 
 /**

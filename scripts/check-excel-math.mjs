@@ -113,7 +113,12 @@ async function run() {
   const studio = await create('packages', { code: 'XL-1750', name: 'Classic', amount: 1750, is_active: true, revenue_category: 'studio' });
   const premium = await create('packages', { code: 'XL-3845', name: 'Premium', amount: 3845, is_active: true, revenue_category: 'studio' });
   const makeup = await create('add_ons', { code: 'XL-MU', name: 'Hair & makeup', amount: 450, is_active: true,
-    revenue_category: 'mua', requires_mua: true });
+    revenue_category: 'mua', requires_mua: true, studio_share: 90 });
+  // A Studio add-on never keeps a studio share (the server sets it to 0), and a share above the price is refused.
+  const noShare = await create('add_ons', { name: 'Share check', amount: 10, is_active: false, revenue_category: 'studio', studio_share: 5 });
+  if (noShare.studio_share !== 0) fail('studio share', `a Studio add-on kept a share of ${noShare.studio_share}`);
+  await send(records('add_ons'), { method: 'POST', token: admin, status: 400,
+    body: { name: 'Share too big', amount: 100, revenue_category: 'mua', studio_share: 150 } });
   const print = await create('add_ons', { code: 'XL-8R', name: 'Extra 8R', amount: 150, is_active: true, revenue_category: 'studio' });
   const artistPassword = 'Excel-Check-Password!';
   await create('users', { username: 'xlartist', name: 'Excel Artist', email: 'xlartist@example.test',
@@ -391,6 +396,54 @@ async function run() {
       const due = summary[4].indexOf('TOTAL DUE');
       if (r < 0) fail(label, 'SUMMARY has no check line');
       else if (!near(num(value('SUMMARY', r, due)), 0)) fail(label, `SUMMARY check is ${value('SUMMARY', r, due)}, must be 0`);
+    }
+  }
+
+  // ---- Owner master list ---------------------------------------------------------------------
+  {
+    const label = 'Owner master list';
+    const { buildOwnerMasterWorkbook } = await load('/src/features/admin/ownerMasterList.ts');
+    const { value, sheets } = await recalculate(label, buildOwnerMasterWorkbook(excelData));
+    const sums = { full: 0, down: 0, refund: 0, credit: 0, balance: 0 };
+    for (const name of Object.keys(sheets).filter((sheet) => sheet.endsWith(' STUDIO'))) {
+      const header = sheets[name][0] ?? [];
+      const at = (text) => header.findIndex((cell) => String(cell ?? '').startsWith(text));
+      for (const bad of ['TOTAL DUE', 'STUDIO REVENUE', 'UNALLOCATED CASH']) if (at(bad) >= 0) fail(label, `${name} has a ${bad} column`);
+      const cols = { full: at('FULL PAYMENT'), down: at('DOWNPAYMENT'), refund: at('REFUND'), additional: at('ADDITIONAL PAYMENT'),
+        credit: at('DISCOUNT CREDIT'), balance: at('BALANCE') };
+      const order = Object.values(cols);
+      if (order.some((col) => col < 0) || order.some((col, i) => i && col !== order[i - 1] + 1)) {
+        fail(label, `${name}: money columns are not FULL, DOWN, REFUND, ADDITIONAL, DISCOUNT CREDIT, BALANCE in that order`);
+      }
+      for (let r = 1; r < sheets[name].length; r++) {
+        const row = sheets[name][r] ?? [];
+        const client = String(row[at('NAME')] ?? '');
+        if (!client || /SUBTOTAL|TOTAL AMOUNT|NO\. (STUDENTS|CLIENTS)|^Studio part only/.test(client)) continue;
+        if (row[cols.balance] === null || row[cols.balance] === undefined) continue;
+        for (const key of Object.keys(sums)) sums[key] += num(value(name, r, cols[key]));
+      }
+    }
+    const muaRows = sheets['MUA & SHARES'];
+    if (!muaRows) fail(label, 'missing the MUA & SHARES sheet');
+    else {
+      const head = muaRows[0];
+      const total = muaRows.findIndex((row) => row?.[4] === 'TOTAL MUA');
+      const get = (text) => num(value('MUA & SHARES', total, head.findIndex((cell) => String(cell ?? '').startsWith(text))));
+      const [billed, collected, toCollect, share, team] = ['MUA BILLED', 'MUA COLLECTED', 'MUA STILL', 'STUDIO SHARE', 'MUA TEAM'].map(get);
+      // Makeup (₱450, studio share ₱90) is on cases C and D.
+      if (!near(billed, 900)) fail(label, `MUA billed is ${billed}, expected 900`);
+      if (!near(share, 180)) fail(label, `studio share is ${share}, expected 180 (2 × ₱90)`);
+      if (!near(team, 720)) fail(label, `MUA team share is ${team}, expected 720`);
+      const check = muaRows.findIndex((row) => String(row?.[4] ?? '').startsWith('Check: STUDIO SHARE'));
+      if (check < 0 || !near(num(value('MUA & SHARES', check, 7)), 0)) fail(label, `share check is ${check < 0 ? 'missing' : value('MUA & SHARES', check, 7)}, must be 0`);
+      // All the cash of the active orders = Studio part + MUA part; all that is owed = Studio balance + MUA still to collect.
+      const cash = active.reduce((s, reg) => s + net(reg), 0) / 100;
+      const owed = active.reduce((s, reg) => s + Math.max(0, cents(reg.total_amount) - net(reg)), 0) / 100;
+      const studioCash = sums.full + sums.down - sums.refund;
+      if (!near(studioCash + collected, cash)) fail(label, `Studio ${studioCash} + MUA ${collected} collected, the records say ${cash}`);
+      if (!near(sums.balance + toCollect, owed)) fail(label, `Studio balance ${sums.balance} + MUA to collect ${toCollect}, the records say ${owed} owed`);
+      if (!near(sums.credit, expected.discount / 100)) fail(label, `DISCOUNT CREDIT totals ${sums.credit}, expected ${expected.discount / 100}`);
+      log(`  ${label}: Studio collected ₱${studioCash}, balance ₱${sums.balance}; MUA billed ₱${billed}, collected ₱${collected}, studio share ₱${share}, team ₱${team}`);
     }
   }
 

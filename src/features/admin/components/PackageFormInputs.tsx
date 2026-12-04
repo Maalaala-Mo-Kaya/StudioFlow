@@ -96,6 +96,33 @@ export function DefaultAddOnInput({ checked, onChange, disabled }: {
   );
 }
 
+/**
+ * An MUA add-on's studio share: pesos of its price the studio keeps (Hair only ₱100, share ₱20 → MUA
+ * team ₱80). Shown only for MUA add-ons; listed on the Owner master list's MUA & SHARES page.
+ */
+export function StudioShareInput({ value, onChange, revenue, amount }: {
+  value: number; onChange: (value: number) => void; revenue: RevenueCategory | ''; amount: number;
+}) {
+  if (revenue !== 'mua') return null;
+  const tooMuch = value > amount;
+  const team = Math.max(0, amount - value);
+  return (
+    <fieldset className="mt-2 border border-neutral-400 bg-panel px-3 py-2">
+      <legend className="px-1 text-[10px] font-black uppercase">Shares</legend>
+      <label className="block text-[11px] font-bold uppercase">
+        Studio share (₱)
+        <input type="number" min="0" max={amount} step="1" value={value}
+          onChange={(event) => onChange(Math.max(0, Number(event.target.value) || 0))}
+          className={`mt-1 block w-full max-w-40 p-1.5 border bg-canvas font-black ${tooMuch ? 'border-red-500' : 'border-neutral-400'}`} />
+      </label>
+      {tooMuch ? <p className="mt-1 text-[10px] font-bold text-red-600">The studio share can't be more than the price ({formatCurrency(amount, { exact: true })}).</p>
+        : <p className="mt-1 text-[10px] text-neutral-600">
+          Of each {formatCurrency(amount, { exact: true })} sold: studio {formatCurrency(value, { exact: true })} · MUA team {formatCurrency(team, { exact: true })}. Use 0 for no share. Orders keep the share they were sold with.
+        </p>}
+    </fieldset>
+  );
+}
+
 /** Which kiosk form offers the package. */
 /**
  * School levels the package is for (none ticked = every level). The kiosk asks a school client's

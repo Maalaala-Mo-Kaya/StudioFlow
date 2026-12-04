@@ -11,7 +11,7 @@ import { DataFeedback, type DataRequestState } from '../../../components/common/
 
 interface AdminHeaderProps {
   onExportCsv: () => void;
-  onExportExcel: (scope?: OverallScope, range?: DateRange, label?: string) => Promise<void>;
+  onExportExcel: (scope?: OverallScope | { kind: 'owner' }, range?: DateRange, label?: string) => Promise<void>;
   /** The school balance sheet (Word or PDF). */
   onExportBalances: (options: BalanceOptions, label: string) => Promise<void>;
   exportingExcel: boolean;
@@ -21,10 +21,11 @@ interface AdminHeaderProps {
   request: DataRequestState;
 }
 
-type ExportKind = 'master' | 'school' | 'walkin' | 'levels' | 'csv' | 'mua' | 'balances';
+type ExportKind = 'master' | 'owner' | 'school' | 'walkin' | 'levels' | 'csv' | 'mua' | 'balances';
 
 const KINDS: Array<{ id: ExportKind; label: string; hint: string }> = [
   { id: 'master', label: 'Master Overall: all schools', hint: 'One file: Summary + one sheet per school + Walk-ins' },
+  { id: 'owner', label: 'Owner master list: Studio and MUA apart', hint: 'Studio pages per school (full, downpayment, refund, add-ons, discount, balance) + an MUA & SHARES page' },
   { id: 'school', label: 'One school', hint: 'Only that school\'s clients, grouped by level. Safe to give to the school.' },
   { id: 'walkin', label: 'Walk-in clients', hint: 'Family portraits, events and other walk-ins' },
   { id: 'levels', label: 'All schools by level', hint: 'COLLEGE OVERALL, SHS OVERALL… sheets, as before' },
