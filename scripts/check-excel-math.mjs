@@ -404,16 +404,16 @@ async function run() {
     const label = 'Owner master list';
     const { buildOwnerMasterWorkbook } = await load('/src/features/admin/ownerMasterList.ts');
     const { value, sheets } = await recalculate(label, buildOwnerMasterWorkbook(excelData));
-    const sums = { full: 0, down: 0, refund: 0, credit: 0, balance: 0 };
+    const sums = { full: 0, down: 0, later: 0, refund: 0, credit: 0, received: 0, balance: 0 };
     for (const name of Object.keys(sheets).filter((sheet) => sheet.endsWith(' STUDIO'))) {
       const header = sheets[name][0] ?? [];
       const at = (text) => header.findIndex((cell) => String(cell ?? '').startsWith(text));
       for (const bad of ['TOTAL DUE', 'STUDIO REVENUE', 'UNALLOCATED CASH']) if (at(bad) >= 0) fail(label, `${name} has a ${bad} column`);
-      const cols = { full: at('FULL PAYMENT'), down: at('DOWNPAYMENT'), refund: at('REFUND'), additional: at('ADDITIONAL PAYMENT'),
-        credit: at('DISCOUNT CREDIT'), balance: at('BALANCE') };
+      const cols = { full: at('FULL PAYMENT'), down: at('DOWNPAYMENT'), later: at('2ND PAYMENT ONWARD'), refund: at('REFUND'),
+        additional: at('ADDITIONAL PAYMENT'), credit: at('DISCOUNT CREDIT'), received: at('TOTAL PAYMENT RECEIVED'), balance: at('BALANCE') };
       const order = Object.values(cols);
       if (order.some((col) => col < 0) || order.some((col, i) => i && col !== order[i - 1] + 1)) {
-        fail(label, `${name}: money columns are not FULL, DOWN, REFUND, ADDITIONAL, DISCOUNT CREDIT, BALANCE in that order`);
+        fail(label, `${name}: money columns are not FULL, DOWN, 2ND ONWARD, REFUND, ADDITIONAL, DISCOUNT CREDIT, TOTAL RECEIVED, BALANCE in that order`);
       }
       for (let r = 1; r < sheets[name].length; r++) {
         const row = sheets[name][r] ?? [];
@@ -462,7 +462,10 @@ async function run() {
       // All the cash of the active orders = Studio part + MUA part; all that is owed = Studio balance + MUA still to collect.
       const cash = active.reduce((s, reg) => s + net(reg), 0) / 100;
       const owed = active.reduce((s, reg) => s + Math.max(0, cents(reg.total_amount) - net(reg)), 0) / 100;
-      const studioCash = sums.full + sums.down - sums.refund;
+      const studioCash = sums.full + sums.down + sums.later - sums.refund;
+      if (!near(sums.received, studioCash)) fail(label, `TOTAL PAYMENT RECEIVED is ${sums.received}, full + down + 2nd onward − refund is ${studioCash}`);
+      // Case B paid a downpayment and then the balance: the second payment has its own column.
+      if (!(sums.later > 0)) fail(label, '2ND PAYMENT ONWARD is empty, but case B paid twice');
       if (!near(studioCash + collected, cash)) fail(label, `Studio ${studioCash} + MUA ${collected} collected, the records say ${cash}`);
       if (!near(sums.balance + toCollect, owed)) fail(label, `Studio balance ${sums.balance} + MUA to collect ${toCollect}, the records say ${owed} owed`);
       if (!near(sums.credit, expected.discount / 100)) fail(label, `DISCOUNT CREDIT totals ${sums.credit}, expected ${expected.discount / 100}`);
