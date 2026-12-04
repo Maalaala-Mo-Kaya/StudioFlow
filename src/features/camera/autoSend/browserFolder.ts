@@ -18,6 +18,8 @@ const maxDepth = 2;
 
 /** Where shots the photographer deleted on this laptop go (inside the chosen folder; never read for sending). */
 export const DELETED_DIR = '_DELETED';
+/** Where files Auto-send can't send (HEIF, video, a file the server refused) go when the photographer sets them aside. */
+export const NOT_SENT_DIR = '_NOT SENT';
 
 type MovableFile = FileSystemFileHandle & { move?: (dir: FileSystemDirectoryHandle, name: string) => Promise<void> };
 
@@ -34,7 +36,7 @@ async function freeName(dir: FileSystemDirectoryHandle, name: string) {
     const candidate = n === 1 ? name : `${stem}_${n}${ext}`;
     if (!await fileIn(dir, candidate)) return candidate;
   }
-  throw new Error(`No free name for ${name} in ${DELETED_DIR}.`);
+  throw new Error(`No free name for ${name} in ${dir.name}.`);
 }
 
 /** A shot in the chosen folder, by its path there ("IMG_0001.JPG", "100CANON/IMG_0002.JPG"), for the page to show. */
@@ -88,12 +90,13 @@ export function browserFolder(root: DirectoryHandle): SendFolder {
           if (watchFolderMarks.has(handle.name)) throw new Error(WRONG_FOLDER);
           if (/^[.~$]/.test(handle.name)) continue;
           if (handle.kind === 'directory') {
-            if (handle.name.toUpperCase() === DELETED_DIR) continue;
+            if (handle.name.toUpperCase() === DELETED_DIR || handle.name.toUpperCase() === NOT_SENT_DIR) continue;
             if (depth < maxDepth) await walk(handle as unknown as DirectoryHandle, `${prefix}${handle.name}/`, depth + 1);
             continue;
           }
           // A picture StudioFlow can't use (HEIF, video…): listed by name only, so the page can say so.
           if (isUnsupported(handle.name)) {
+            next.set(prefix + handle.name, { dir, name: handle.name, handle: handle as FileSystemFileHandle });
             entries.push({ path: prefix + handle.name, name: handle.name, size: 0, lastModified: 0 });
             continue;
           }
@@ -126,12 +129,16 @@ export function browserFolder(root: DirectoryHandle): SendFolder {
       await place.dir.removeEntry(place.name);
       places.delete(path);
     },
-    // Moved, never erased: by the browser's move when it has one, otherwise copied whole (size checked)
-    // and then removed. A copy left from an earlier try (same name and size) is not made twice.
-    async discard(path) {
+    discard: (path) => moveInto(path, DELETED_DIR),
+    setAside: (path) => moveInto(path, NOT_SENT_DIR),
+  };
+
+  // Moved, never erased: by the browser's move when it has one, otherwise copied whole (size checked)
+  // and then removed. A copy left from an earlier try (same name and size) is not made twice.
+  async function moveInto(path: string, dirName: string) {
       const place = places.get(path);
       if (!place) return;
-      const bin = await root.getDirectoryHandle(DELETED_DIR, { create: true });
+      const bin = await root.getDirectoryHandle(dirName, { create: true });
       const file = await place.handle.getFile();
       const earlier = await fileIn(bin, place.name);
       if (!earlier || (await earlier.getFile()).size !== file.size) {
@@ -149,7 +156,7 @@ export function browserFolder(root: DirectoryHandle): SendFolder {
         try {
           await writable.write(file);
           await writable.close();
-          if ((await target.getFile()).size !== file.size) throw new Error('The copy in _DELETED is incomplete.');
+          if ((await target.getFile()).size !== file.size) throw new Error(`The copy in ${dirName} is incomplete.`);
         } catch (error) {
           await writable.abort().catch(() => {});
           await bin.removeEntry(name).catch(() => {});
@@ -158,8 +165,7 @@ export function browserFolder(root: DirectoryHandle): SendFolder {
       }
       await place.dir.removeEntry(place.name);
       places.delete(path);
-    },
-  };
+  }
 }
 
 // --- The remembered folder (IndexedDB, this browser only) ----------------------------------------

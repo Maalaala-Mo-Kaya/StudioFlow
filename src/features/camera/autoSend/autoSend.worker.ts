@@ -175,6 +175,7 @@ scope.onmessage = (event: MessageEvent<ToWorker>) => {
     config = { ...config, ...message.config };
   }
   else if (message.type === 'sendHeld') engine?.sendHeld();
+  else if (message.type === 'setAside') engine?.setAside();
   else if (message.type === 'choose') {
     for (const choice of message.choices) {
       decisions.set(choice.id, choice.decision);

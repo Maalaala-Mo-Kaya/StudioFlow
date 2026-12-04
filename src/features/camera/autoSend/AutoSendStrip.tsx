@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Play, Send } from 'lucide-react';
+import { Archive, Check, Play, Send } from 'lucide-react';
 import type { CameraStatus } from '../cameraApi';
 import type { AutoSend } from './useAutoSend';
 
@@ -9,6 +9,22 @@ const asleepShownMs = 5 * 60_000;
 const slowAfterMs = 30_000;
 
 type Tone = 'ok' | 'amber' | 'red' | 'quiet';
+
+/**
+ * Notices the photographer has read (OK). Kept for this page, shared by the strips on the on-set
+ * popup and the full-screen review; a new notice (another file, another error) has its own key.
+ */
+const dismissed = new Set<string>();
+
+/** A camera's own file name (IMG_0001, _MG_0001, DSC00001, DSCF0001…); anything else was copied in. */
+const cameraName = /^_?[A-Z]{2,4}_?\d{3,6}/i;
+
+function span(ms: number) {
+  const minutes = Math.max(1, Math.round(Math.abs(ms) / 60_000));
+  if (minutes < 120) return `${minutes} min`;
+  const hours = Math.round(minutes / 60);
+  return hours < 48 ? `${hours} hours` : `${Math.round(hours / 24)} days`;
+}
 
 /**
  * One line on the on-set popup and on the full-screen review: is this laptop sending the shots,
@@ -26,6 +42,11 @@ export const AutoSendStrip: React.FC<{ autoSend: AutoSend; camera: CameraStatus 
   const { status, state, folderName, asleep, problem } = autoSend;
   const first = (camera.client?.name ?? '').split(' ')[0];
   const lines: { tone: Tone; text: React.ReactNode; action?: React.ReactNode }[] = [];
+  /** A notice that needs nothing more than being read: shown until OK. */
+  const notice = (key: string, tone: Tone, text: React.ReactNode) => {
+    if (dismissed.has(key)) return;
+    lines.push({ tone, text, action: <Action onClick={() => { dismissed.add(key); setNow(Date.now()); }} icon="ok">OK</Action> });
+  };
 
   if (!camera.enabled) {
     lines.push({ tone: 'amber', text: `${camera.name} is turned off: its shots are not imported.` });
@@ -75,13 +96,15 @@ export const AutoSendStrip: React.FC<{ autoSend: AutoSend; camera: CameraStatus 
         + 'They are sent if it is turned on.',
     });
   }
+  // A shot whose file time can't be when it was saved. Nothing went wrong (it was filed by when it
+  // appeared); the photographer reads it and presses OK. A copied picture says so plainly.
   if (status === 'running' && state?.clockOff) {
-    const minutes = Math.max(1, Math.round(Math.abs(state.clockOff.offsetMs) / 60_000));
-    lines.push({
-      tone: 'amber',
-      text: `${state.clockOff.name} is stamped about ${minutes} min ${state.clockOff.offsetMs > 0 ? 'ahead of' : 'behind'} this laptop: a copied file, or the camera's clock is wrong. `
-        + 'It goes to the client linked when it appeared. If the camera clock is wrong, set its date and time when you can.',
-    });
+    const { name, offsetMs } = state.clockOff;
+    notice(`clock:${name}:${Math.round(offsetMs / 60_000)}`, 'amber', cameraName.test(name)
+      ? `${name} is dated ${span(offsetMs)} ${offsetMs > 0 ? 'ahead of' : 'behind'} this laptop: the camera's date and time look wrong. `
+        + 'The shot went to the client linked when it arrived. Set the camera\'s date and time (camera menu → Date/Time) when you can.'
+      : `${name} is not a new camera shot: it is a picture copied into the EOS folder (dated ${span(offsetMs)} before it appeared). `
+        + 'It went to the client linked when it appeared. If it does not belong to them, delete it in the gallery.');
   }
   if (status === 'running' && state?.unsupported.length) {
     const count = state.unsupported.length;
@@ -89,6 +112,7 @@ export const AutoSendStrip: React.FC<{ autoSend: AutoSend; camera: CameraStatus 
       tone: 'red',
       text: `${count === 20 ? '20+' : count} file${count === 1 ? '' : 's'} in the EOS folder can't be sent (${state.unsupported.slice(0, 2).join(', ')}${count > 2 ? '…' : ''}): `
         + 'StudioFlow takes JPEG and RAW only. Set the camera to JPEG (not HEIF), and keep videos out of this folder.',
+      action: <Action onClick={autoSend.setAside} icon="aside">Move aside</Action>,
     });
   }
   if (status === 'running' && state && state.held > 0 && camera.client) {
@@ -105,18 +129,25 @@ export const AutoSendStrip: React.FC<{ autoSend: AutoSend; camera: CameraStatus 
     });
   }
   if (status === 'running' && state?.rejected.length) {
-    lines.push({ tone: 'red', text: `${state.rejected.length} file${state.rejected.length === 1 ? '' : 's'} refused by the server (left on this laptop, tried again every few minutes).` });
+    const [first] = state.rejected;
+    lines.push({
+      tone: 'red',
+      text: `${state.rejected.length === 1 ? first.name : `${state.rejected.length} files`} refused by the server (${first.reason}). `
+        + 'Left on this laptop and tried again every few minutes; move ' + (state.rejected.length === 1 ? 'it' : 'them') + ' aside if ' + (state.rejected.length === 1 ? 'it is' : 'they are') + ' not a real shot.',
+      action: <Action onClick={autoSend.setAside} icon="aside">Move aside</Action>,
+    });
   }
   if (status === 'running' && autoSend.restarted && now - autoSend.restarted.at < asleepShownMs) {
-    lines.push({ tone: 'amber', text: `Auto-send ${autoSend.restarted.why} and was started again by itself. Nothing was lost.` });
+    notice(`restarted:${autoSend.restarted.at}`, 'amber', `Auto-send ${autoSend.restarted.why} and was started again by itself. Nothing was lost.`);
   }
   if (problem) lines.push({ tone: 'red', text: <>Auto-send: {problem}</> });
-  if (camera.enabled && camera.lastError) lines.push({ tone: 'red', text: <>Server import: {camera.lastError}</> });
+  // The server's own import problem: the admin fixes it (Camera Import); the photographer can hide it.
+  if (camera.enabled && camera.lastError) {
+    notice(`server:${camera.id}:${camera.lastError}`, 'red', <>Server import: {camera.lastError} · Tell the admin (Admin → Camera Import).</>);
+  }
   if (status === 'running' && asleep && now - asleep.at < asleepShownMs) {
-    lines.push({
-      tone: 'amber',
-      text: `The browser put this tab to sleep for ${duration(asleep.ms)}, so nothing was sent then (it is sending again). Turn off Sleeping tabs / Memory Saver for this site.`,
-    });
+    notice(`asleep:${asleep.at}`, 'amber',
+      `The browser put this tab to sleep for ${duration(asleep.ms)}, so nothing was sent then (it is sending again). Turn off Sleeping tabs / Memory Saver for this site.`);
   }
 
   return (
@@ -145,8 +176,10 @@ const dotClass: Record<Tone, string> = {
   quiet: 'bg-neutral-400',
 };
 
-function Action({ onClick, icon, children }: { onClick: () => void; icon: 'play' | 'send'; children: React.ReactNode }) {
-  const Icon = icon === 'play' ? Play : Send;
+const actionIcons = { play: Play, send: Send, ok: Check, aside: Archive };
+
+function Action({ onClick, icon, children }: { onClick: () => void; icon: keyof typeof actionIcons; children: React.ReactNode }) {
+  const Icon = actionIcons[icon];
   return (
     <button type="button" onClick={onClick}
       className="btn-tactile inline-flex min-h-8 shrink-0 items-center gap-1.5 bg-gold px-2.5 text-[10px] font-black uppercase tracking-wider text-on-gold cursor-pointer">

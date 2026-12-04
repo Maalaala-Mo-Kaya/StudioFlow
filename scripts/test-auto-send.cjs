@@ -794,6 +794,26 @@ test('files StudioFlow cannot use (HEIF, video) are reported, not silently left 
   assert.deepEqual(state.unsupported, ['IMG_0020.HIF', 'MVI_0021.MP4']);
 });
 
+test('Move aside: the files that cannot be sent and the refused ones go to _NOT SENT, and the warnings with them', async () => {
+  const { engine, folder, server, tick, UploadError } = await setup();
+  folder.aside = [];
+  folder.setAside = async (path) => { folder.files.delete(path); folder.aside.push(path); };
+  folder.put('IMG_0030.HIF', 5000);
+  folder.put('BAD.JPG', 5000);
+  folder.put('IMG_0031.JPG', 5000);
+  server.fail = (name) => name.startsWith('BAD') ? new UploadError('Only photo and RAW files can be sent.', 400) : null;
+  await engine.round();
+  tick();
+  let state = await engine.round();
+  assert.deepEqual([state.unsupported, state.rejected.map((item) => item.name)], [['IMG_0030.HIF'], ['BAD.JPG']]);
+  engine.setAside();
+  tick();
+  state = await engine.round();
+  assert.deepEqual(folder.aside.sort(), ['BAD.JPG', 'IMG_0030.HIF']);
+  assert.deepEqual([state.unsupported, state.rejected, state.sent], [[], [], 1]);
+  assert.ok(!folder.files.has('IMG_0031.JPG'), 'the good shot was sent and removed as usual');
+});
+
 test('a checked shot taken of another client (or with none linked) can be sent to the client linked now', async () => {
   const { engine, folder, server, tick, link, choose } = await setup({ review: reviewing() });
   folder.put('OLD.JPG', 5000, { age: 3000 });

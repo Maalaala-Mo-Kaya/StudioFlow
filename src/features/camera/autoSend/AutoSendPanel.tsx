@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertTriangle, Copy, FolderOpen, Pause, Play, Send, UploadCloud } from 'lucide-react';
+import { AlertTriangle, Archive, Copy, FolderOpen, Pause, Play, Send, UploadCloud } from 'lucide-react';
 import type { CameraStatus } from '../cameraApi';
 import type { AutoSend } from './useAutoSend';
 
@@ -109,8 +109,13 @@ function Running({ camera, folderName, state, onSendHeld, autoSend }: {
       {state?.error && <Line tone="red">{state.error}</Line>}
       {!!state?.unsupported.length && (
         <Line tone="red">
-          {state.unsupported.length} file{state.unsupported.length === 1 ? '' : 's'} in {folderName} can't be sent ({state.unsupported.slice(0, 2).join(', ')}
-          {state.unsupported.length > 2 ? '…' : ''}): StudioFlow takes JPEG and RAW only. Set the camera to JPEG (not HEIF), and keep videos out of this folder.
+          <span>
+            {state.unsupported.length} file{state.unsupported.length === 1 ? '' : 's'} in {folderName} can't be sent ({state.unsupported.slice(0, 2).join(', ')}
+            {state.unsupported.length > 2 ? '…' : ''}): StudioFlow takes JPEG and RAW only. Set the camera to JPEG (not HEIF), and keep videos out of this folder.
+          </span>
+          <button type="button" onClick={autoSend.setAside} className={`${button} mt-2 bg-gold text-on-gold sm:mt-0 sm:ml-3`}>
+            <Archive className="size-3" aria-hidden="true" /> Move aside
+          </button>
         </Line>
       )}
       {!!state?.held && client && (
@@ -134,6 +139,9 @@ function Running({ camera, folderName, state, onSendHeld, autoSend }: {
             Not sent (left on this laptop): {state.rejected.slice(0, 3).map((item) => `${item.name}: ${item.reason}`).join(' · ')}
             {state.rejected.length > 3 ? ` · and ${state.rejected.length - 3} more` : ''}
           </span>
+          <button type="button" onClick={autoSend.setAside} className={`${button} mt-2 bg-gold text-on-gold sm:mt-0 sm:ml-3`}>
+            <Archive className="size-3" aria-hidden="true" /> Move aside
+          </button>
         </Line>
       )}
     </div>

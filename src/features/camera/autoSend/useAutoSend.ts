@@ -370,6 +370,10 @@ export function useAutoSend(camera: CameraStatus | null) {
     worker.current?.post({ type: 'sendHeld' });
   }, []);
 
+  const setAside = useCallback(() => {
+    worker.current?.post({ type: 'setAside' });
+  }, []);
+
   const setReviewOn = useCallback((on: boolean) => {
     try { localStorage.setItem(reviewKey, on ? 'on' : 'off'); } catch { /* this visit only */ }
     setReviewOnState(on);
@@ -429,7 +433,7 @@ export function useAutoSend(camera: CameraStatus | null) {
   /** The last time the browser froze or slept this tab (sending stopped for `ms`), or null. */
   /** `restarted`: the last time the sending worker crashed or went silent and was started again. */
   return {
-    status, folderName, state: engineState, asleep, restarted, problem, choose, resume, stop, sendHeld,
+    status, folderName, state: engineState, asleep, restarted, problem, choose, resume, stop, sendHeld, setAside,
     /** Check before sending (this laptop's setting) and the photos waiting for a choice, oldest first. */
     reviewOn, setReviewOn, review, decide, readLocal,
     /** Shots still to check on this laptop, per client id. */

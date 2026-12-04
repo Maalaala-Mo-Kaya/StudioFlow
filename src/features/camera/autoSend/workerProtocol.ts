@@ -49,6 +49,8 @@ export type ToWorker =
   | { type: 'start'; folder: DirectoryHandle; deviceId: string; settleMs: number; roundMs: number; heartbeatMs: number }
   | { type: 'config'; config: Partial<WorkerConfig> }
   | { type: 'sendHeld' }
+  /** Move the files that can't be sent (HEIF, video) and the refused ones into `_NOT SENT`. */
+  | { type: 'setAside' }
   /** Choices made on the page (all the remembered ones when the worker starts). */
   | { type: 'choose'; choices: Choice[] }
   | { type: 'flush'; id: number; timeoutMs?: number };

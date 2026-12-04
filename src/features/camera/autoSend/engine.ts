@@ -67,6 +67,8 @@ export interface SendFolder {
   remove(path: string): Promise<void>;
   /** Moves the file into the folder's `_DELETED` (a shot the photographer deleted: never sent, never erased). */
   discard?(path: string): Promise<void>;
+  /** Moves the file into the folder's `_NOT SENT` (one Auto-send can't send: never sent, never erased). */
+  setAside?(path: string): Promise<void>;
 }
 
 /** What the photographer chose for a shot on this laptop. */
@@ -297,6 +299,7 @@ export function createEngine(options: EngineOptions) {
     return !!setting?.value && setting.at > rawRefusedAt;
   };
   let heldReleasedFor: number | null = null;
+  let asideRequested = false;
   let running: Promise<EngineState> | null = null;
   let state: EngineState = initial;
 
@@ -306,8 +309,9 @@ export function createEngine(options: EngineOptions) {
     const started = now();
     let entries: FolderEntry[];
     let unsupported: string[];
+    let all: FolderEntry[];
     try {
-      const all = await within(options.folder.list(), limits.list, 'The folder');
+      all = await within(options.folder.list(), limits.list, 'The folder');
       entries = all.filter((entry) => isSendable(entry.name));
       unsupported = all.filter((entry) => isUnsupported(entry.name)).map((entry) => entry.path).sort().slice(0, 20);
     } catch (error) {
@@ -315,6 +319,20 @@ export function createEngine(options: EngineOptions) {
       // A folder the rules refuse says why on its own; anything else is a read problem.
       state = { ...state, phase: 'paused', error: /^This is a StudioFlow camera folder/.test(message) ? message : `The folder can't be read: ${message}` };
       return state;
+    }
+    // The photographer set aside the files that can't be sent (HEIF, video) and the ones the server
+    // refused: moved into `_NOT SENT` in the folder (never sent, never erased), so the warning goes.
+    if (asideRequested && options.folder.setAside) {
+      asideRequested = false;
+      const moved = new Set<string>();
+      for (const path of new Set([...all.filter((entry) => isUnsupported(entry.name)).map((entry) => entry.path), ...rejected.keys()])) {
+        try {
+          await within(options.folder.setAside(path), limits.remove, 'Moving the file aside');
+          moved.add(path);
+        } catch { /* still open in another program: it stays listed, and the button stays */ }
+      }
+      entries = entries.filter((entry) => !moved.has(entry.path));
+      unsupported = unsupported.filter((path) => !moved.has(path));
     }
     entries.sort((a, b) => a.lastModified - b.lastModified || (a.path < b.path ? -1 : Number(a.path > b.path)));
     const present = new Set(entries.map((entry) => entry.path));
@@ -561,6 +579,10 @@ export function createEngine(options: EngineOptions) {
     /** Sends the held shots (taken while no client was linked) to the current client. */
     sendHeld() {
       heldReleasedFor = options.linkedSince();
+    },
+    /** On the next look, moves the files that can't be sent and the refused ones into `_NOT SENT`. */
+    setAside() {
+      asideRequested = true;
     },
     /**
      * Sends every finished shot now (before the camera changes client). Resolves when none is
