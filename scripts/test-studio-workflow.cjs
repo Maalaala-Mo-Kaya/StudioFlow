@@ -1452,10 +1452,40 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.deepEqual([pairRecord.status, pairRecord.photo_status, pairRecord.photography.closed.by], ['done_shooting', 'shot_raw', chooser.id]);
   // Closed: a camera can't add shots any more ...
   await send(`${api}/camera/${pairCameras[1].id}/start`, { method: 'POST', token: nextShift.token, body: { registration: pair.id }, status: 400 });
+  // Admin → Storage: for the clients the Chooser marked done that day, deleted shots, previews and the
+  // photos not chosen are MOVED into <photo root>/_CLEANUP/<day>/<client>/ (admin password; nothing erased).
+  const cleanDay = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  const storageApi = `${api}/storage-cleanup?day=${cleanDay}`;
+  await send(storageApi, { token: photographer, status: 403 });
+  let storageRow = (await send(storageApi, { token: admin })).payload.clients.find((client) => client.id === pair.id);
+  assert.equal(storageRow.kept.unpicked, 'No photos chosen yet.', 'Nothing chosen yet: every photo stays.');
+  await mkdir(join(pairDir, '_DELETED'), { recursive: true });
+  await writeFile(join(pairDir, '_DELETED', 'OOPS.jpg'), shotBytes());
+  await mkdir(join(pairDir, '.previews'), { recursive: true });
+  await writeFile(join(pairDir, '.previews', 'group_001.jpg'), shotBytes());
+  const pairGallery = (await send(`${api}/chooser/${pair.id}/open`, { token: chooser.token, method: 'POST' })).payload;
+  const groupShot = pairGallery.photos.find((photo) => photo.name.startsWith('GROUP_001'));
+  await send(`${api}/chooser/${pair.id}/confirm`, { token: chooser.token, method: 'POST',
+    body: { version: pairGallery.version, requestId: randomUUID(), selected: [groupShot.id] } });
+  storageRow = (await send(storageApi, { token: admin })).payload.clients.find((client) => client.id === pair.id);
+  assert.deepEqual([storageRow.kinds.deleted.files, storageRow.kinds.previews.files, storageRow.kinds.unpicked.files], [1, 1, 1]);
+  const cleanBody = { day: cleanDay, kinds: ['deleted', 'previews', 'unpicked'] };
+  await send(`${api}/storage-cleanup`, { method: 'POST', token: admin, body: { ...cleanBody, password: 'wrong' }, status: 400 });
+  await send(`${api}/storage-cleanup`, { method: 'POST', token: photographer, body: { ...cleanBody, password: 'password123' }, status: 403 });
+  const cleaned = (await send(`${api}/storage-cleanup`, { method: 'POST', token: admin, body: { ...cleanBody, password: 'password123' } })).payload;
+  assert.ok(cleaned.bytes > 0);
+  const archived = join(photos, '_CLEANUP', cleanDay, basename(pairDir));
+  assert.deepEqual(await readdir(join(archived, '_DELETED')), ['OOPS.jpg']);
+  assert.deepEqual(await readdir(join(archived, 'PREVIEWS')), ['group_001.jpg']);
+  assert.ok((await readdir(join(archived, 'UNPICKED'))).some((name) => name.startsWith('SOLO_001')), 'The photo not chosen was moved.');
+  assert.deepEqual((await send(`${api}/chooser/${pair.id}`, { token: chooser.token })).payload.photos.map((photo) => photo.name), [groupShot.name],
+    'The chosen photo stays with the client.');
+  assert.ok(!(await readdir(pairDir)).includes('_DELETED') && !(await readdir(pairDir)).includes('.previews'));
+  assert.equal((await send(records('registrations', pair.id), { token: admin })).payload.photography.cleanup.length, 1, 'Recorded on the order.');
   // ... until the Chooser says the client is not done after all (back on the floor).
   assert.deepEqual((await send(doneRoute, { method: 'POST', token: chooser.token, body: { done: false } })).payload, { done: false });
   pairRecord = (await send(records('registrations', pair.id), { token: admin })).payload;
-  assert.deepEqual([pairRecord.status, pairRecord.photo_status], ['shooting', 'pending_shoot']);
+  assert.deepEqual([pairRecord.status, pairRecord.photo_status], ['shooting', 'client_selected']);
   for (const cam of pairCameras) assert.equal((await pairApi(cam, 'scan', undefined, photographer)).client, null, cam.name);
   for (const cam of pairCameras) await send(records('camera_stations', cam.id), { token: admin, method: 'DELETE', status: 204 });
 

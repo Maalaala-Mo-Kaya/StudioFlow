@@ -21,6 +21,7 @@ import {
   Globe,
   Receipt,
   FolderOutput,
+  HardDrive,
 } from 'lucide-react';
 import type { AdminTab } from '../useAdminData';
 
@@ -222,6 +223,12 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
       label: 'Owner Online',
       shortLabel: 'Owner',
       icon: Globe,
+    },
+    {
+      id: 'storage',
+      label: 'Storage',
+      shortLabel: 'Storage',
+      icon: HardDrive,
     },
     {
       id: 'devcon',
