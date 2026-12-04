@@ -13,16 +13,21 @@ export const para = (runs: string, o: { after?: number; before?: number; indent?
 /** A table cell's text with its own look (otherwise plain). */
 export interface Cell { text: string; bold?: boolean; color?: string; fill?: string }
 
-/** A bordered table; the first row is the header (repeated on each page). `widths` in twentieths of a point. */
-export function table(header: string[], rows: (string | Cell)[][], widths: number[], right: number[] = []) {
+/**
+ * A bordered table; the first row is the header (repeated on each page). `widths` in twentieths of a point.
+ * `look`: the header's fill ('' none: black and white) and the border colour.
+ */
+export function table(header: string[], rows: (string | Cell)[][], widths: number[], right: number[] = [],
+  look: { headerFill?: string; borderColor?: string } = {}) {
+  const headerFill = look.headerFill ?? 'F3E7C4';
   const cell = (value: string | Cell, i: number, head: boolean) => {
     const c = typeof value === 'string' ? { text: value } : value;
-    const fill = head ? 'F3E7C4' : c.fill;
+    const fill = head ? headerFill : c.fill;
     return `<w:tc><w:tcPr><w:tcW w:w="${widths[i]}" w:type="dxa"/>${fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${fill}"/>` : ''}</w:tcPr>`
       + c.text.split('\n').map((line) => `<w:p><w:pPr><w:spacing w:after="0"/>${right.includes(i) ? '<w:jc w:val="right"/>' : ''}</w:pPr>${run(line, { bold: head || c.bold, size: 18, color: c.color })}</w:p>`).join('')
       + '</w:tc>';
   };
-  const border = (side: string) => `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="B8A06A"/>`;
+  const border = (side: string) => `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="${look.borderColor ?? 'B8A06A'}"/>`;
   return `<w:tbl><w:tblPr><w:tblW w:w="${widths.reduce((a, b) => a + b, 0)}" w:type="dxa"/><w:tblLayout w:type="fixed"/>`
     + `<w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(border).join('')}</w:tblBorders>`
     + '<w:tblCellMar><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr>'

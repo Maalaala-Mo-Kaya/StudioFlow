@@ -90,43 +90,40 @@ export function balanceGroups(data: Pick<StudentExcelData, 'rows'>, options: Omi
 const peso = (centavos: number) => `₱${(centavos / 100).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 /** "₱" isn't in the PDF's built-in fonts: the PDF writes "P". */
 const pesoPdf = (centavos: number) => peso(centavos).replace('₱', 'P');
-const statusText = (one: Student) => (one.status === 'OVERPAID' ? `OVERPAID ${peso(-one.balance)}` : one.status);
 const summary = (totals: Totals, money: (centavos: number) => string) =>
   `${totals.count} student${totals.count === 1 ? '' : 's'} · total ${money(totals.due)} · paid ${money(totals.paid)} · balance ${money(totals.balance)}`
   + ` · ${totals.owing} with a balance`;
 const stamp = () => new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' }).format(new Date());
 
-// ---------- Word ----------
+// ---------- Word (black and white: no colours or fills, to save ink) ----------
+
+/** The balance column: what is still owed, nothing, or what was paid above the total (in brackets). */
+const balanceText = (one: Student, money: (centavos: number) => string) =>
+  (one.balance < 0 ? `(${money(-one.balance)})` : money(one.balance));
+const HEADERS = ['#', 'JO No.', 'Student', 'Course', 'Package', 'Total', 'Paid', 'Balance', 'Status'];
 
 function toDocx(schools: School[], options: BalanceOptions): Blob {
   const parts: string[] = [];
-  const widths = [450, 850, 2900, 850, 850, 1350, 1350, 1480];
+  const widths = [400, 800, 2480, 800, 950, 1250, 1250, 1250, 900];
   schools.forEach((school, index) => {
     parts.push(para(run(school.name.toUpperCase(), { bold: true, size: 32 }), { after: 0, pageBreak: index > 0 }));
-    parts.push(para(run(`Student balances · ${rangeLabel(options.range)}${options.onlyBalance ? ' · students with a balance only' : ''}`, { size: 20, color: '555555' }), { after: 0 }));
-    parts.push(para(run(`${STUDIO_INFO.name} · printed ${stamp()}`, { size: 16, color: '777777', italic: true }), { after: 80 }));
+    parts.push(para(run(`Student balances · ${rangeLabel(options.range)}${options.onlyBalance ? ' · students with a balance only' : ''}`, { size: 20 }), { after: 0 }));
+    parts.push(para(run(`${STUDIO_INFO.name} · printed ${stamp()}`, { size: 16, italic: true }), { after: 80 }));
     parts.push(para(run(summary(school, peso), { bold: true, size: 20 }), { after: 160 }));
     for (const level of school.levels) {
-      parts.push(para(run(level.name.toUpperCase(), { bold: true, size: 26, color: '7A5C12' }), { before: 200, after: 40, keepNext: true }));
-      parts.push(para(run(summary(level, peso), { size: 18, color: '555555' }), { after: 80, keepNext: true }));
+      parts.push(para(run(level.name.toUpperCase(), { bold: true, size: 26 }), { before: 200, after: 40, keepNext: true }));
+      parts.push(para(run(summary(level, peso), { size: 18 }), { after: 80, keepNext: true }));
       for (const section of level.sections) {
-        parts.push(para(run(`Section ${section.name}`, { bold: true, size: 22 }) + run(`   ${summary(section, peso)}`, { size: 16, color: '555555' }),
+        parts.push(para(run(`Section ${section.name}`, { bold: true, size: 22 }) + run(`   ${summary(section, peso)}`, { size: 16 }),
           { before: 120, after: 40, keepNext: true }));
-        const rows: (string | Cell)[][] = section.students.map((one, i) => [
-          String(i + 1),
-          one.jobOrder || '—',
-          one.name,
-          one.course,
-          one.packageCode || '—',
-          peso(one.due),
-          peso(one.paid),
-          one.balance > 0
-            ? { text: `${peso(one.balance)}\n${one.status}`, bold: true, color: 'B91C1C', fill: 'FDECEC' }
-            : { text: statusText(one), bold: true, color: one.status === 'OVERPAID' ? 'B45309' : '15803D' },
-        ]);
-        rows.push([{ text: '' }, { text: '' }, { text: 'SECTION TOTAL', bold: true }, '', '', { text: peso(section.due), bold: true },
-          { text: peso(section.paid), bold: true }, { text: peso(section.balance), bold: true, color: section.balance ? 'B91C1C' : undefined }]);
-        parts.push(table(['#', 'JO №', 'Student', 'Course', 'Package', 'Total', 'Paid', 'Balance'], rows, widths, [5, 6, 7]));
+        const rows: (string | Cell)[][] = section.students.map((one, i) => {
+          const owes = one.balance > 0;
+          return [String(i + 1), one.jobOrder || '—', one.name, one.course, one.packageCode || '—', peso(one.due), peso(one.paid),
+            { text: balanceText(one, peso), bold: owes }, { text: one.status, bold: owes }];
+        });
+        rows.push(['', '', { text: 'SECTION TOTAL', bold: true }, '', '', { text: peso(section.due), bold: true },
+          { text: peso(section.paid), bold: true }, { text: peso(section.balance), bold: true }, { text: `${section.owing} owe`, bold: true }]);
+        parts.push(table(HEADERS, rows, widths, [5, 6, 7], { headerFill: '', borderColor: '000000' }));
       }
     }
   });
@@ -134,55 +131,58 @@ function toDocx(schools: School[], options: BalanceOptions): Blob {
   return docxBlob(parts.join(''));
 }
 
-// ---------- PDF (letter, portrait) ----------
+// ---------- PDF (letter, portrait; black and white) ----------
 
 async function toPdf(schools: School[], options: BalanceOptions): Promise<Blob> {
   const doc = new jsPDF({ unit: 'pt', format: 'letter' });
   const left = 36;
+  const width = 540;
   const bottom = 792 - 40;
   const columns = [
-    { title: '#', width: 20, right: false }, { title: 'JO No.', width: 38, right: false }, { title: 'Student', width: 170, right: false },
-    { title: 'Course', width: 48, right: false }, { title: 'Package', width: 44, right: false },
-    { title: 'Total', width: 68, right: true }, { title: 'Paid', width: 68, right: true },
-    { title: 'Balance', width: 84, right: true },
+    { title: '#', width: 18, right: false }, { title: 'JO No.', width: 36, right: false }, { title: 'Student', width: 150, right: false },
+    { title: 'Course', width: 44, right: false }, { title: 'Package', width: 54, right: false },
+    { title: 'Total', width: 60, right: true }, { title: 'Paid', width: 60, right: true }, { title: 'Balance', width: 64, right: true },
+    { title: 'Status', width: 54, right: false },
   ];
   let y = 0;
   let heading = '';
+  doc.setTextColor(0).setDrawColor(0);
   const newPage = (first: boolean) => {
     if (!first) doc.addPage();
     y = 40;
     if (heading && !first) {
-      doc.setFont('helvetica', 'italic').setFontSize(8).setTextColor(110);
+      doc.setFont('helvetica', 'italic').setFontSize(8);
       doc.text(`${heading} (continued)`, left, y);
       y += 14;
     }
   };
   const room = (height: number) => { if (y + height > bottom) newPage(false); };
+  // Header: bold titles between two lines (no fill).
   const headerRow = () => {
     room(30);
-    doc.setFillColor(243, 231, 196).rect(left, y - 10, 540, 14, 'F');
-    doc.setFont('helvetica', 'bold').setFontSize(8).setTextColor(20);
+    doc.setLineWidth(0.8).line(left, y - 10, left + width, y - 10);
+    doc.setFont('helvetica', 'bold').setFontSize(8);
     let x = left;
     for (const column of columns) {
       doc.text(column.title, column.right ? x + column.width - 4 : x + 3, y, { align: column.right ? 'right' : 'left' });
       x += column.width;
     }
-    y += 12;
+    doc.line(left, y + 3, left + width, y + 3);
+    y += 13;
   };
-  const row = (cells: string[], o: { bold?: boolean; balanceColor?: [number, number, number]; fill?: [number, number, number] } = {}) => {
+  /** `strong`: these columns in bold (what is owed); `total`: the section's total line (a rule above). */
+  const row = (cells: string[], o: { strong?: number[]; total?: boolean } = {}) => {
     const lines = cells.map((text, i) => doc.splitTextToSize(text, columns[i].width - 6) as string[]);
     const height = Math.max(...lines.map((l) => l.length)) * 9 + 4;
     if (y + height > bottom) { newPage(false); headerRow(); }
-    if (o.fill) doc.setFillColor(...o.fill).rect(left, y - 8, 540, height, 'F');
+    if (o.total) doc.setLineWidth(0.8).line(left, y - 9, left + width, y - 9);
     let x = left;
     lines.forEach((text, i) => {
-      const balance = i === columns.length - 1;
-      doc.setFont('helvetica', o.bold || balance ? 'bold' : 'normal').setFontSize(8);
-      if (balance && o.balanceColor) doc.setTextColor(...o.balanceColor); else doc.setTextColor(20);
+      doc.setFont('helvetica', o.total || o.strong?.includes(i) ? 'bold' : 'normal').setFontSize(8);
       doc.text(text, columns[i].right ? x + columns[i].width - 4 : x + 3, y, { align: columns[i].right ? 'right' : 'left' });
       x += columns[i].width;
     });
-    doc.setDrawColor(200).line(left, y + height - 8, left + 540, y + height - 8);
+    doc.setLineWidth(0.25).line(left, y + height - 8, left + width, y + height - 8);
     y += height;
   };
 
@@ -190,38 +190,32 @@ async function toPdf(schools: School[], options: BalanceOptions): Promise<Blob> 
   schools.forEach((school, index) => {
     if (index > 0) newPage(false);
     heading = school.name.toUpperCase();
-    doc.setFont('helvetica', 'bold').setFontSize(15).setTextColor(20).text(school.name.toUpperCase(), left, y);
+    doc.setFont('helvetica', 'bold').setFontSize(15).text(school.name.toUpperCase(), left, y);
     y += 16;
-    doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(90)
+    doc.setFont('helvetica', 'normal').setFontSize(9)
       .text(`Student balances · ${rangeLabel(options.range)}${options.onlyBalance ? ' · students with a balance only' : ''} · ${STUDIO_INFO.name} · printed ${stamp()}`, left, y);
     y += 14;
-    doc.setFont('helvetica', 'bold').setFontSize(9).setTextColor(20).text(summary(school, pesoPdf), left, y);
+    doc.setFont('helvetica', 'bold').setFontSize(9).text(summary(school, pesoPdf), left, y);
     y += 20;
     for (const level of school.levels) {
       room(60);
       heading = `${school.name.toUpperCase()} · ${level.name.toUpperCase()}`;
-      doc.setFont('helvetica', 'bold').setFontSize(12).setTextColor(122, 92, 18).text(level.name.toUpperCase(), left, y);
+      doc.setFont('helvetica', 'bold').setFontSize(12).text(level.name.toUpperCase(), left, y);
       y += 12;
-      doc.setFont('helvetica', 'normal').setFontSize(8).setTextColor(90).text(summary(level, pesoPdf), left, y);
+      doc.setFont('helvetica', 'normal').setFontSize(8).text(summary(level, pesoPdf), left, y);
       y += 16;
       for (const section of level.sections) {
         room(50);
         heading = `${school.name.toUpperCase()} · ${level.name.toUpperCase()} · SECTION ${section.name}`;
-        doc.setFont('helvetica', 'bold').setFontSize(10).setTextColor(20).text(`Section ${section.name}`, left, y);
-        doc.setFont('helvetica', 'normal').setFontSize(7.5).setTextColor(90).text(summary(section, pesoPdf), left + 90, y);
-        y += 14;
+        doc.setFont('helvetica', 'bold').setFontSize(10).text(`Section ${section.name}`, left, y);
+        doc.setFont('helvetica', 'normal').setFontSize(7.5).text(summary(section, pesoPdf), left + 100, y);
+        y += 15;
         headerRow();
         section.students.forEach((one, i) => {
-          const owes = one.balance > 0;
           row([String(i + 1), one.jobOrder || '-', one.name, one.course, one.packageCode || '-',
-            pesoPdf(one.due), pesoPdf(one.paid), owes ? `${pesoPdf(one.balance)} ${one.status}` : statusText(one).replace('₱', 'P')], {
-            balanceColor: owes ? [185, 28, 28] : one.status === 'OVERPAID' ? [180, 83, 9] : [21, 128, 61],
-            fill: owes ? [253, 236, 236] : undefined,
-          });
+            pesoPdf(one.due), pesoPdf(one.paid), balanceText(one, pesoPdf), one.status], { strong: one.balance > 0 ? [7, 8] : [] });
         });
-        row(['', '', 'SECTION TOTAL', '', '', pesoPdf(section.due), pesoPdf(section.paid), pesoPdf(section.balance)], {
-          bold: true, balanceColor: section.balance ? [185, 28, 28] : [20, 20, 20],
-        });
+        row(['', '', 'SECTION TOTAL', '', '', pesoPdf(section.due), pesoPdf(section.paid), pesoPdf(section.balance), `${section.owing} owe`], { total: true });
         y += 10;
       }
     }
@@ -231,7 +225,7 @@ async function toPdf(schools: School[], options: BalanceOptions): Promise<Blob> 
   const pages = doc.getNumberOfPages();
   for (let page = 1; page <= pages; page++) {
     doc.setPage(page);
-    doc.setFont('helvetica', 'normal').setFontSize(7).setTextColor(130).text(`Page ${page} of ${pages}`, 612 - 36, 792 - 20, { align: 'right' });
+    doc.setFont('helvetica', 'normal').setFontSize(7).text(`Page ${page} of ${pages}`, 612 - 36, 792 - 20, { align: 'right' });
   }
   return doc.output('blob');
 }
