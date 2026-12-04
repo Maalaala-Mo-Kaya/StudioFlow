@@ -1593,6 +1593,23 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     'The chosen photo stays with the client.');
   assert.ok(!(await readdir(pairDir)).includes('_DELETED') && !(await readdir(pairDir)).includes('.previews'));
   assert.equal((await send(records('registrations', pair.id), { token: admin })).payload.photography.cleanup.length, 1, 'Recorded on the order.');
+  // The cleanup folder: listed per day; the admin empties the days at least N days old, for good.
+  const archiveApi = `${api}/storage-cleanup/archive`;
+  await mkdir(join(photos, '_CLEANUP', '2000-01-01', 'OLD_CLIENT'), { recursive: true });
+  await writeFile(join(photos, '_CLEANUP', '2000-01-01', 'OLD_CLIENT', 'old.jpg'), jpeg);
+  await mkdir(join(photos, '_CLEANUP', 'KEEP ME'), { recursive: true });
+  await send(archiveApi, { token: photographer, status: 403 });
+  const listing = (await send(archiveApi, { token: admin })).payload;
+  assert.deepEqual(listing.days.map((item) => item.day), ['2000-01-01', cleanDay].sort());
+  assert.ok(listing.days.find((item) => item.day === '2000-01-01').age > 9000);
+  const emptyArchive = (body, token = admin, status = 200) => send(`${archiveApi}/empty`, { method: 'POST', token, status, body }).then((r) => r.payload);
+  await emptyArchive({ olderThan: 30, password: 'wrong' }, admin, 400);
+  await emptyArchive({ olderThan: 30, password: 'password123' }, photographer, 403);
+  await emptyArchive({ olderThan: -1, password: 'password123' }, admin, 400);
+  const emptied = await emptyArchive({ olderThan: 30, password: 'password123' });
+  assert.deepEqual([emptied.removed, emptied.failed], [['2000-01-01'], []]);
+  assert.deepEqual((await readdir(join(photos, '_CLEANUP'))).sort(), [cleanDay, 'KEEP ME'].sort(),
+    'Only day folders that old are deleted; a recent day and anything else stay.');
   // ... until the Chooser says the client is not done after all (back on the floor).
   assert.deepEqual((await send(doneRoute, { method: 'POST', token: chooser.token, body: { done: false } })).payload, { done: false });
   pairRecord = (await send(records('registrations', pair.id), { token: admin })).payload;

@@ -7,6 +7,8 @@ import { Modal } from '../../../components/common/Modal';
 import { useWorkflowData, workflowApi, workflowError } from '../../../hooks/useWorkflowData';
 import { studioDate } from '../../../utils/studioDay';
 import { formatJobOrderNo } from '../../../utils/formatters';
+import { CleanupArchivePanel } from './CleanupArchivePanel';
+import { formatBytes } from './storageFormat';
 
 type Kind = 'deleted' | 'previews' | 'unpicked';
 interface Size { files: number; bytes: number }
@@ -25,11 +27,6 @@ const kindInfo: { kind: Kind; label: string; help: string }[] = [
   { kind: 'previews', label: 'Small previews', help: 'The quick-view copies the Photo Floor and Chooser show. They are made again if needed.' },
 ];
 
-function formatBytes(bytes: number) {
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
-  return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
-}
 
 /**
  * Admin → Storage: frees the photo drive of what isn't needed once the Chooser marked a client done
@@ -45,6 +42,8 @@ export const AdminStorageTab: React.FC = () => {
   const [asking, setAsking] = useState(false);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  // Bumped after a Clean up, so the cleanup folder panel measures again.
+  const [moved, setMoved] = useState(0);
   const shown = data?.day === day ? data : undefined;
   const freed = shown ? [...kinds].reduce((sum, kind) => sum + shown.totals[kind].bytes, 0) : 0;
 
@@ -64,6 +63,7 @@ export const AdminStorageTab: React.FC = () => {
       setAsking(false);
       setPassword('');
       refresh();
+      setMoved((count) => count + 1);
     } catch (err) {
       toast.error(workflowError(err));
     } finally {
@@ -81,7 +81,7 @@ export const AdminStorageTab: React.FC = () => {
             Photos are moved, never copied, so these are the only extras on the photo drive. For the clients the Chooser marked
             <strong> done</strong> on the day below, <strong>Clean up</strong> moves them out of the client folders into
             {' '}<span className="font-mono break-all">{shown?.archive ?? '_CLEANUP'}</span>. Nothing is erased: copy that folder to
-            an external drive or empty it when you're ready.
+            an external drive, or delete old days below (Cleanup folder).
           </p>
         </div>
         <label className="block">
@@ -177,6 +177,8 @@ export const AdminStorageTab: React.FC = () => {
           </div>
         </Modal>
       )}
+
+      <CleanupArchivePanel key={moved} />
     </section>
   );
 };

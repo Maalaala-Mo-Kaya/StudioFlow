@@ -198,4 +198,61 @@ function clean(app, auth, day, wanted, password) {
   return { day, clients: results, bytes: results.reduce((sum, item) => sum + (item.bytes || 0), 0), archive: $filepath.join(archiveRoot(), day) };
 }
 
-module.exports = { clean, kinds, preview };
+// The _CLEANUP folder itself: one folder per day cleaned (<photo root>/_CLEANUP/<YYYY-MM-DD>/). The
+// admin may empty the days older than N days for good (admin password): the only place StudioFlow
+// erases photos, and only what Clean up moved there. Anything else in _CLEANUP is left alone.
+const dayFolder = /^\d{4}-\d{2}-\d{2}$/;
+
+/** `day` minus `days` (YYYY-MM-DD). */
+function daysBefore(day, days) {
+  return new Date(Date.parse(day + "T00:00:00Z") - days * 86400000).toISOString().slice(0, 10);
+}
+
+function archiveDays() {
+  const today = require(__hooks + "/studio_numbering.js").manilaDay();
+  return readDir(archiveRoot())
+    .filter((entry) => entry.isDir() && dayFolder.test(entry.name()))
+    .map((entry) => {
+      const day = entry.name();
+      const size = measure($filepath.join(archiveRoot(), day));
+      const age = Math.round((Date.parse(today + "T00:00:00Z") - Date.parse(day + "T00:00:00Z")) / 86400000);
+      return { day, files: size.files, bytes: size.bytes, age };
+    })
+    .sort((a, b) => (a.day < b.day ? -1 : 1));
+}
+
+/** What the _CLEANUP folder holds, per day. Admin. */
+function archive(app, auth) {
+  workflow.staff(app, auth, ["admin"]);
+  const days = archiveDays();
+  return {
+    path: archiveRoot(), days,
+    files: days.reduce((sum, item) => sum + item.files, 0), bytes: days.reduce((sum, item) => sum + item.bytes, 0),
+  };
+}
+
+/** Erases the _CLEANUP day folders at least `olderThan` days old (0 = every day, today too). Admin password. */
+function emptyArchive(app, auth, rawOlderThan, password) {
+  const account = workflow.staff(app, auth, ["admin"]);
+  if (!password || !account.validatePassword(password)) throw new BadRequestError("Wrong admin password. Nothing was deleted.");
+  const olderThan = Number(rawOlderThan);
+  if (!Number.isInteger(olderThan) || olderThan < 0 || olderThan > 3650) throw new BadRequestError("Enter a number of days (0 or more).");
+  const cutoff = daysBefore(require(__hooks + "/studio_numbering.js").manilaDay(), olderThan);
+  const removed = [];
+  const failed = [];
+  let bytes = 0;
+  for (const item of archiveDays().filter((entry) => entry.day <= cutoff)) {
+    try {
+      $os.removeAll($filepath.join(archiveRoot(), item.day));
+      removed.push(item.day);
+      bytes += item.bytes;
+    } catch (error) {
+      failed.push(item.day);
+      app.logger().warn("Emptying a cleanup folder failed", "day", item.day, "error", String(error));
+    }
+  }
+  app.logger().info("Cleanup folders emptied", "by", account.id, "days", removed.join(","), "bytes", bytes);
+  return { removed, failed, bytes };
+}
+
+module.exports = { archive, clean, emptyArchive, kinds, preview };
