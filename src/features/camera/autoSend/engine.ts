@@ -150,6 +150,11 @@ export interface EngineState {
   discarded: number;
   /** Files in the folder StudioFlow can't use (HEIF, TIFF, video…): never sent (first 20 names). */
   unsupported: string[];
+  /**
+   * When each shot counted in `waiting` was taken (this laptop's clock, first 2000): the page counts them
+   * per client for the heartbeat, so the Chooser can't close a client whose shots are still here.
+   */
+  unsent: number[];
 }
 
 export interface EngineOptions {
@@ -262,7 +267,7 @@ export const TWIN_WITHIN_MS = 10 * 60_000;
 
 const initial: EngineState = {
   phase: 'idle', waiting: 0, held: 0, stuck: 0, rejected: [], retrying: [], sent: 0, rawKept: 0, clockOff: null, lastSentName: '', lastSentAt: null, error: '',
-  review: [], discarded: 0, unsupported: [],
+  review: [], discarded: 0, unsupported: [], unsent: [],
 };
 
 export function createEngine(options: EngineOptions) {
@@ -321,14 +326,20 @@ export function createEngine(options: EngineOptions) {
       if (!appeared.has(entry.path)) appeared.set(entry.path, { at: now(), first: firstLook });
     }
     // When the shot was taken: its file time, unless that can't be this laptop's save time.
-    const takenAt = (entry: FolderEntry) => {
+    const timeOf = (entry: FolderEntry) => {
       const seenAt = appeared.get(entry.path);
-      if (!seenAt || seenAt.first) return entry.lastModified;
+      if (!seenAt || seenAt.first) return { time: entry.lastModified, trusted: true, seenAt: entry.lastModified };
       const trusted = entry.lastModified >= seenAt.at - FILE_TIME_TRUST_MS.before && entry.lastModified <= seenAt.at + FILE_TIME_TRUST_MS.after;
-      // A new shot says whether the camera's clock is right (shown on the Photo Floor).
-      clockOff = trusted ? null : { name: entry.name, offsetMs: entry.lastModified - seenAt.at };
-      return trusted ? entry.lastModified : seenAt.at;
+      return { time: trusted ? entry.lastModified : seenAt.at, trusted, seenAt: seenAt.at };
     };
+    const takenAt = (entry: FolderEntry) => {
+      const { time, trusted, seenAt } = timeOf(entry);
+      // A new shot says whether the camera's clock is right (shown on the Photo Floor).
+      if (appeared.get(entry.path)?.first === false) clockOff = trusted ? null : { name: entry.name, offsetMs: entry.lastModified - seenAt };
+      return time;
+    };
+    /** When each shot still on this laptop to send was taken (the page counts them per client). */
+    const unsent: number[] = [];
 
     const linked = options.linkedSince();
     // Held shots go to the client linked now once someone chose to send them there.
@@ -352,6 +363,10 @@ export function createEngine(options: EngineOptions) {
         if (isPhoto(entry.name)) photoAt.set(twinKey(entry.path), { id: uploadId(options.deviceId, entry), lastModified: entry.lastModified });
       }
     }
+    const wait = (entry: FolderEntry) => {
+      waiting++;
+      if (unsent.length < 2000) unsent.push(timeOf(entry).time);
+    };
     for (const entry of entries) {
       const id = uploadId(options.deviceId, entry);
       if (delivered.has(entry.path)) {
@@ -390,7 +405,7 @@ export function createEngine(options: EngineOptions) {
             // Its photo was sent (or moved aside) already: the choice made for it.
             decision = options.review.twinDecision(key, entry.lastModified);
             // No photo beside it (yet): it may still be on its way; RAW only, it goes as it is.
-            if (!decision && now() - (appeared.get(entry.path)?.at ?? 0) < rawAloneMs) { waiting++; continue; }
+            if (!decision && now() - (appeared.get(entry.path)?.at ?? 0) < rawAloneMs) { wait(entry); continue; }
           }
         }
         if (decision?.action === 'delete') {
@@ -402,12 +417,12 @@ export function createEngine(options: EngineOptions) {
             // Used up: the same file moved back from _DELETED is asked about again.
             if (isPhoto(entry.name)) options.review.discarded?.(id);
           } catch {
-            waiting++; // still open in EOS: moved on a later look
+            waiting++; // (a deleted shot: not counted for its client) still open in EOS: moved on a later look
           }
           continue;
         }
         if (isPhoto(entry.name) && !decision) {
-          if (!settled) { waiting++; continue; }
+          if (!settled) { wait(entry); continue; }
           review.push({ path: entry.path, name: entry.name, id, size: entry.size, lastModified: entry.lastModified, takenAt: takenAt(entry) });
           continue;
         }
@@ -424,29 +439,29 @@ export function createEngine(options: EngineOptions) {
       // Taken while no client was linked: it waits (no client now) or is held (until sent on purpose).
       const noClient = unassigned.get(entry.path) === id;
       if (noClient && !released && !chosenFor) {
-        if (linked === null) waiting++;
+        if (linked === null) wait(entry);
         else held++;
         continue;
       }
       // Out of time for this round (a big backlog): the next round goes on, so the state stays fresh.
-      if (stop || now() - started >= budgetMs) { waiting++; continue; }
+      if (stop || now() - started >= budgetMs) { wait(entry); continue; }
       const failed = failing.get(entry.path);
       if (failed && failed.id !== id) failing.delete(entry.path);
-      else if (failed && !flush && now() < failed.until) { waiting++; continue; }
+      else if (failed && !flush && now() < failed.until) { wait(entry); continue; }
 
-      if (!settled) { waiting++; continue; }
+      if (!settled) { wait(entry); continue; }
 
       let body: Blob;
       try {
         body = await within(options.folder.read(entry.path), limits.read, 'Reading the shot');
       } catch {
         // Still being written (or just removed, or the disk is slow): look again next time.
-        waiting++;
+        wait(entry);
         continue;
       }
-      if (body.size !== entry.size) { waiting++; continue; }
+      if (body.size !== entry.size) { wait(entry); continue; }
       // A JPEG still being copied in has its full size before its end is written.
-      if (isJpeg(entry.name) && now() - since < INCOMPLETE_WAIT_MS && !await endsJpeg(body)) { waiting++; continue; }
+      if (isJpeg(entry.name) && now() - since < INCOMPLETE_WAIT_MS && !await endsJpeg(body)) { wait(entry); continue; }
 
       let reply: Awaited<ReturnType<Upload>>;
       try {
@@ -460,7 +475,7 @@ export function createEngine(options: EngineOptions) {
         if (failure.code === 'client-changed') {
           // The camera moved to another client before it was sent: it goes by the time it was taken.
           notFor.add(id);
-          waiting++;
+          wait(entry);
           continue;
         }
         if (failure.code === 'raw-off') {
@@ -472,7 +487,7 @@ export function createEngine(options: EngineOptions) {
         if (failure.code === 'unassigned') {
           unassigned.set(entry.path, id);
           failing.delete(entry.path);
-          if (linked === null) waiting++;
+          if (linked === null) wait(entry);
           else held++;
           continue;
         }
@@ -480,7 +495,7 @@ export function createEngine(options: EngineOptions) {
           rejected.set(entry.path, { id, name: entry.name, reason: failure.message, at: now() });
           continue;
         }
-        waiting++;
+        wait(entry);
         // No answer or a refused login: nothing will go now. Stop the round, try again next one.
         if (failure.status === 0 || failure.status === 401 || failure.status === 403) { stop = failure; continue; }
         // Any other failure may be this shot's own: it waits a little longer each time, the others go on.
@@ -526,7 +541,7 @@ export function createEngine(options: EngineOptions) {
       error = lastFailure.message;
     }
     state = {
-      phase, waiting, held, stuck, sent, rawKept, clockOff, lastSentName, lastSentAt, error, review, discarded, unsupported,
+      phase, waiting, held, stuck, sent, rawKept, clockOff, lastSentName, lastSentAt, error, review, discarded, unsupported, unsent,
       rejected: [...rejected.values()].map(({ name, reason }) => ({ name, reason })),
       retrying: [...failing.values()].map(({ name, reason, tries }) => ({ name, reason, tries })),
     };

@@ -5,25 +5,62 @@
 // - done: status done_shooting (shoot_completed follows), photo_status at least shot_raw, every
 //   assigned photography session marked completed. The client leaves the Photo Floor lists; new
 //   shots of them are parked (studio_shoot_review.js uploadBlock). Refused while a camera is still
-//   linked to the client, or while a laptop still holds shots of them waiting to be checked
-//   (Auto-send's heartbeat, `review`), so no shot is left behind.
+//   linked to the client, or while a laptop still holds shots of them to check or to send (Auto-send's
+//   heartbeat, `review` / `unsent`), or went offline while its camera had them (`laptopShots`), so
+//   no shot is left behind. An offline laptop may be passed over on purpose (`force`).
 // - not done (undo, admin or chooser): back on the floor (status shooting), before production only.
 // Recorded in registrations.photography.closed { at, by, by_name } (or reopened).
 const workflow = require(__hooks + "/studio_workflow.js");
 
+/** A laptop not heard from for this long is offline (as the Photo Floor shows it). */
+const silentAfterS = 30;
+/** What a laptop said is kept in mind this long (the camera's link log keeps 12 h too). */
+const rememberMs = 12 * 3600 * 1000;
+/** After the camera leaves a client, its laptop gets this long to report what it still holds. */
+const reportGraceMs = 15000;
+
 /**
- * Shots of this client still waiting to be checked on a laptop (Auto-send heartbeats heard in the
- * last 2 min). Only each camera's sender status file is read.
+ * Laptops (Auto-send) that hold, or may hold, shots of this client:
+ * - shots still to check or still to send (Wi-Fi down, server busy), per its last heartbeat;
+ * - a laptop that was sending while its camera had this client and has not been heard from since
+ *   (it went offline while shooting them: the server can't know what it still holds). A laptop not
+ *   heard from during that time (closed, Auto-send not used then) is not counted.
+ * `hard`: the laptop is online, so the photographer can deal with them now. Otherwise the laptop is
+ * offline: closing anyway is allowed (`force`), and its late shots are kept on the server.
+ * Only each camera's sender status file and link log are read.
  */
 function laptopShots(app, registrationId) {
   const camera = require(__hooks + "/studio_camera_import.js");
-  const waiting = [];
+  const found = [];
+  const now = Date.now();
   for (const station of app.findRecordsByFilter("camera_stations", "enabled = true", "", 0, 0)) {
     const sender = camera.sender(station.getString("watch_folder"));
-    const count = sender && sender.seenAgo <= 120 ? sender.review[registrationId] || 0 : 0;
-    if (count > 0) waiting.push({ camera: station.getString("name"), count });
+    if (!sender || sender.via !== "browser") continue;
+    const heardAt = now - sender.seenAgo * 1000;
+    if (now - heardAt > rememberMs) continue;
+    const count = (Number(sender.review[registrationId]) || 0) + (Number(sender.unsent?.[registrationId]) || 0);
+    const span = camera.linkSpanFor(station, registrationId);
+    const unheard = !!span && now - span.end < rememberMs && heardAt >= span.start - 60000 && heardAt < span.end + reportGraceMs;
+    if (!count && !unheard) continue;
+    const silent = sender.seenAgo > silentAfterS;
+    found.push({ camera: cameraName(app, station), count, silent, minutes: Math.round(sender.seenAgo / 60), hard: !silent });
   }
-  return waiting;
+  return found;
+}
+
+/** Why closing waits, in words the Chooser can pass on. */
+function laptopMessage(found) {
+  return found.map((item) => {
+    if (!item.silent) {
+      return item.count
+        ? `${item.count} shot${item.count === 1 ? "" : "s"} of this client ${item.count === 1 ? "is" : "are"} still on ${item.camera}'s laptop (to check or to send). Ask the photographer to check them and wait until they are sent.`
+        : `${item.camera} just moved off this client and its laptop is still sending. Try again in a few seconds.`;
+    }
+    const since = item.minutes >= 1 ? `${item.minutes} min` : "a moment";
+    return `${item.camera}'s laptop has not been heard from for ${since} (Wi-Fi down, asleep or closed)`
+      + (item.count ? ` and still had ${item.count} shot${item.count === 1 ? "" : "s"} of this client to send.` : " and may still hold shots of this client.")
+      + " Get it back on the Wi-Fi so they are sent";
+  }).join(" ");
 }
 
 function cameraName(app, station) {
@@ -31,7 +68,7 @@ function cameraName(app, station) {
   return station.getString("name") + (who ? " (" + who + ")" : "");
 }
 
-function setDone(app, id, auth, done) {
+function setDone(app, id, auth, done, force = false) {
   const account = workflow.staff(app, auth, ["admin", "chooser"]);
   const name = account.getString("name") || account.getString("username");
   const result = workflow.withRegistration(app, id, (tx, record) => {
@@ -48,10 +85,15 @@ function setDone(app, id, auth, done) {
         throw new ApiError(409, linked.map((station) => cameraName(tx, station)).join(", ")
           + (linked.length === 1 ? " is" : " are") + " still on this client. Ask the photographer to move to the next client first.");
       }
-      const waiting = laptopShots(tx, record.id);
+      // Shots of this client still on a laptop (or a laptop that went offline while shooting them).
+      // An offline laptop may be passed over on purpose (force): its late shots are then kept on the
+      // server for the admin (Camera Import → Late shots kept on the server), never lost.
+      const waiting = laptopShots(tx, record.id).filter((item) => item.hard || !force);
       if (waiting.length) {
-        throw new ApiError(409, waiting.map((item) => item.count + " shot" + (item.count === 1 ? "" : "s") + " on " + item.camera + "'s laptop").join(", ")
-          + " still wait to be checked by the photographer. Ask them to check the shots first.");
+        const offline = waiting.every((item) => !item.hard);
+        throw new ApiError(409, laptopMessage(waiting) + (offline
+          ? ", or close anyway: shots that arrive later are kept on the server for the admin (Camera Import → Late shots)."
+          : ""), offline ? { laptopOffline: new ValidationError("laptop_offline", "A laptop that may hold shots of this client is offline.") } : {});
       }
       // Assigned sessions are closed with the rest (they are not used on the Photo Floor any more).
       const now = new Date().toISOString();

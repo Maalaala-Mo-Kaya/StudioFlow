@@ -1461,10 +1461,29 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   // Photography is closed by the Chooser, not while a camera is still on the client; photographers can't.
   const doneRoute = `${api}/photography-done/${pair.id}`;
   assert.match((await send(doneRoute, { method: 'POST', token: chooser.token, body: { done: true }, status: 409 })).payload.message, /Pair 1.* still on this client/);
+  // Pair 1's laptop (Auto-send) is sending while its camera has the client, and still holds 2 of their
+  // shots (Wi-Fi weak, server busy): the Chooser can't close them, not even on purpose.
+  const pairBeat = (body) => send(`${api}/camera-sender/${pairCameras[0].id}/status`, { method: 'POST', token: photographer,
+    body: { host: 'Photo Floor page', source: 'EOS', waiting: 0, ...body } });
+  assert.equal((await pairBeat({ unsent: { [pair.id]: 2 } })).status, 200);
   await pairApi(pairCameras[0], 'end', { registration: pair.id }, admin);
   await send(doneRoute, { method: 'POST', token: photographer, body: { done: true }, status: 403 });
   await send(doneRoute, { method: 'POST', token: chooser.token, body: {}, status: 400 });
-  assert.deepEqual((await send(doneRoute, { method: 'POST', token: chooser.token, body: { done: true } })).payload, { done: true });
+  const stillThere = (await send(doneRoute, { method: 'POST', token: chooser.token, body: { done: true }, status: 409 })).payload;
+  assert.match(stillThere.message, /2 shots of this client are still on Pair 1.*laptop/);
+  assert.equal(stillThere.data?.laptopOffline, undefined, 'An online laptop is dealt with by the photographer, not closed over.');
+  await send(doneRoute, { method: 'POST', token: chooser.token, body: { done: true, force: true }, status: 409 });
+  // Then the laptop goes offline (Wi-Fi down) before it says anything more: it may still hold shots of
+  // the client, so closing waits, or goes ahead on purpose (late shots are then kept on the server).
+  assert.equal((await pairBeat({ unsent: {} })).status, 200);
+  const pairSender = join(pairDirs[0], '.studioflow-sender.json');
+  const wentQuiet = new Date(Date.now() - 45_000);
+  await utimes(pairSender, wentQuiet, wentQuiet);
+  const offline = (await send(doneRoute, { method: 'POST', token: chooser.token, body: { done: true }, status: 409 })).payload;
+  assert.match(offline.message, /Pair 1.*laptop has not been heard from .* may still hold shots of this client/);
+  assert.equal(offline.data?.laptopOffline?.code, 'laptop_offline');
+  assert.deepEqual((await send(doneRoute, { method: 'POST', token: chooser.token, body: { done: true, force: true } })).payload, { done: true });
+  await rm(pairSender);
   pairRecord = (await send(records('registrations', pair.id), { token: admin })).payload;
   assert.deepEqual([pairRecord.status, pairRecord.photo_status, pairRecord.photography.closed.by], ['done_shooting', 'shot_raw', chooser.id]);
   // Closed: a camera can't add shots any more ...
@@ -1835,7 +1854,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   camState = await cameraApi('scan');
   assert.equal(camState.waiting, 2, 'The status file is not a waiting photo.');
   assert.deepEqual({ ...camState.sender, seenAgo: camState.sender.seenAgo < 10, lastSentAgo: camState.sender.lastSentAgo >= 40 },
-    { host: 'BOOTH2', source: 'C:\\EOS_Out', seenAgo: true, lastSentName: 'IMG_9.JPG', lastSentAgo: true, waiting: 3, error: '', via: 'share', review: {} });
+    { host: 'BOOTH2', source: 'C:\\EOS_Out', seenAgo: true, lastSentName: 'IMG_9.JPG', lastSentAgo: true, waiting: 3, error: '', via: 'share', review: {}, unsent: {} });
   const quiet = new Date(Date.now() - 5 * 60_000);
   await utimes(senderStatus, quiet, quiet);
   assert.ok((await cameraApi('scan')).sender.seenAgo >= 290, 'A sender that stopped writing shows as not heard from.');

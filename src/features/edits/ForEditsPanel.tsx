@@ -10,6 +10,7 @@ import { useWorkflowData, workflowApi, workflowError } from '../../hooks/useWork
 import { formatJobOrderNo } from '../../utils/formatters';
 import { untagged } from '../camera/shotTypes';
 import { ChooserGroupViewer, type ViewerPhoto } from '../workflow/ChooserGroupViewer';
+import { useClosePhotography } from '../workflow/useClosePhotography';
 
 /** A client whose chosen photos can go (or went) to the editor (pb_hooks/studio_edits.js). */
 interface ForEditsItem {
@@ -58,19 +59,11 @@ export function ForEditsPanel() {
   const [viewing, setViewing] = useState<ForEditsItem | null>(null);
   // After a send: is the client done with photos? Yes closes their photography (they leave the Photo Floor).
   const [doneAsk, setDoneAsk] = useState<ForEditsItem | null>(null);
-  const [closing, setClosing] = useState(false);
+  // Refused while a laptop still has shots of them; an offline laptop may be passed over on purpose.
+  const { close, closing, dialog: closeDialog } = useClosePhotography(() => { setDoneAsk(null); refresh(); });
   const closePhotography = async (item: ForEditsItem) => {
-    setClosing(true);
-    try {
-      await pb.send(`${workflowApi}/photography-done/${item.id}`, { method: 'POST', body: { done: true }, requestKey: null });
-      toast.success(`${item.name} is done with photos and leaves the Photo Floor.`);
-      setDoneAsk(null);
-      refresh();
-    } catch (err) {
-      toast.error(workflowError(err));
-    } finally {
-      setClosing(false);
-    }
+    // The offline question takes over from this popup (the client is closed from there, or not).
+    if (!await close(item.id, item.name)) setDoneAsk(null);
   };
 
   const items = useMemo(() => {
@@ -202,6 +195,7 @@ export function ForEditsPanel() {
           </div>
         </Modal>
       )}
+      {closeDialog}
     </section>
   );
 }

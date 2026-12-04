@@ -8,6 +8,17 @@ export function workflowError(error: unknown) {
   return error instanceof Error ? error.message : 'The station could not complete the request.';
 }
 
+/** The request never reached the server: Wi-Fi down, server PC off, or the server moved to another address. */
+export function isNoConnection(error: unknown) {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
+  const status = (error as { status?: unknown } | null)?.status;
+  return status === 0 || error instanceof TypeError;
+}
+
+/** Selecting or leaving a client failed for lack of a connection: the camera did not move. */
+export const CAMERA_STAYED = 'No connection to StudioFlow (check the Wi-Fi), so the camera did not change client. '
+  + 'It is still on the current client: shots you take now go to them. Wait until the connection is back, then select again.';
+
 /** Why a refresh failed, in words the station can act on. */
 function loadError(error: unknown, timedOut: boolean, timeoutMs: number) {
   if (timedOut) return `The server did not answer within ${Math.round(timeoutMs / 1000)} s (server PC busy or Wi-Fi weak). Trying again…`;

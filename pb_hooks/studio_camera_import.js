@@ -441,6 +441,8 @@ function sender(watch) {
     via: data.via === "upload" || data.via === "browser" ? data.via : "share",
     // Auto-send's shots still to be checked on the laptop, per client (studio_photography_done.js).
     review: data.review && typeof data.review === "object" && !Array.isArray(data.review) ? data.review : {},
+    // Shots of each client still on the laptop waiting to be sent (Wi-Fi down, server busy).
+    unsent: data.unsent && typeof data.unsent === "object" && !Array.isArray(data.unsent) ? data.unsent : {},
   };
 }
 
@@ -780,6 +782,20 @@ function parseTime(value) {
   return Number.isFinite(ms) ? ms : null;
 }
 
+// The camera's last time with this client (ms on this PC): { start, end }, end = the start of the
+// next entry in link_log. null when it never had them in the log, or still has them.
+function linkSpanFor(station, registrationId) {
+  const log = readLog(station, "link_log");
+  for (let i = log.length - 1; i >= 0; i--) {
+    if (log[i].reg !== registrationId) continue;
+    if (!log[i + 1]) return null;
+    let first = i;
+    while (first > 0 && log[first - 1].reg === registrationId) first--;
+    return { start: log[first].at, end: log[i + 1].at };
+  }
+  return null;
+}
+
 // The link the camera had at `time` (ms on this PC), or null when no client was linked then.
 function clientAt(station, time) {
   const log = readLog(station, "link_log");
@@ -1063,7 +1079,7 @@ function resolveParked(app, stationId, registrationId, name, action) {
 
 
 module.exports = {
-  photographerName, sender,
+  photographerName, sender, linkSpanFor,
   setShotType, browse, claimWaiting, clientAt, createFolder, endSession, fileUpload, findStation, listParked, logLink, parkedCount,
   rawFormats, recordVisit, resolveParked, scan, scanAll, sessionFields, startSession, status, typeAt, validateWatchFolder, linkTask,
 };

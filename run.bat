@@ -59,6 +59,25 @@ echo  Router: let the guest network reach %IP%:8090 only.
 echo ========================================================
 echo.
 
+:: The stations, the printed QR codes and the Photo Floor laptops reach this PC by its address. When it
+:: changes (the router gave this PC a new one), every bookmark stops working, and the laptops lose their
+:: Auto-send setup (the browser ties the folder access and its saved choices to the address).
+set LAST_IP=
+if exist "%~dp0pb_data\last_lan_ip.txt" set /p LAST_IP=<"%~dp0pb_data\last_lan_ip.txt"
+if not "%LAST_IP%"=="" if not "%LAST_IP%"=="%IP%" (
+    echo  ********************************************************
+    echo   WARNING: this PC's address CHANGED: %LAST_IP%  -^>  %IP%
+    echo   Stations bookmarked at http://%LAST_IP%:8091 can't reach StudioFlow.
+    echo   Photo Floor laptops: open the new address, set the Chrome flag
+    echo   "Insecure origins treated as secure" to http://%IP%:8091 and
+    echo   choose the EOS folder again. Printed QR codes point to the old address.
+    echo   To stop this happening: reserve this address for this PC in the
+    echo   router ^(DHCP reservation^) or give the PC a fixed IP.
+    echo  ********************************************************
+    echo.
+)
+if exist "%~dp0pb_data" if not "%IP%"=="127.0.0.1" (echo %IP%)>"%~dp0pb_data\last_lan_ip.txt"
+
 :: Client port: the kiosk build plus only the calls the kiosk makes (scripts\client-gateway.cjs).
 :: studioflow-gateway.exe is that gateway built into one program (npm run build:gateway), so this PC
 :: needs no Node.js. Without the exe, Node.js runs the script instead.

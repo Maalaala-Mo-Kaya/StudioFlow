@@ -181,6 +181,7 @@ function heartbeat(e) {
     error: statusText(body.error, 300),
     via: "browser",
     review: statusReview(body.review),
+    unsent: statusReview(body.unsent),
   };
   let folderOk = false;
   try { folderOk = $os.stat(watch).isDir(); } catch (_) { /* reported below */ }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useWorkflowData, workflowError } from '../../hooks/useWorkflowData';
+import { CAMERA_STAYED, isNoConnection, useWorkflowData, workflowError } from '../../hooks/useWorkflowData';
 import { useToast } from '../../context/ToastContext';
 import { cameraAction, setCameraShotType, type CameraStatus } from '../camera/cameraApi';
 import { flushAutoSend, noteLinkStart } from '../camera/autoSend/registry';
@@ -26,6 +26,8 @@ export function useCameraLink() {
   const [live, setLive] = useState<CameraStatus | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // The last camera check could not reach the server (Wi-Fi down): the camera can't change client now.
+  const [offline, setOffline] = useState(false);
   const actionPending = useRef(false);
   const actionVersion = useRef(0);
 
@@ -59,7 +61,9 @@ export function useCameraLink() {
       try {
         const status = await cameraAction(selectedId, 'scan', undefined, abort.signal);
         if (active && version === actionVersion.current) { setLive(status); setError(''); }
+        if (active) setOffline(false);
       } catch (err) {
+        if (active) setOffline(timedOut || isNoConnection(err));
         if (active && version === actionVersion.current) {
           setError(timedOut
             ? `The server did not answer the camera check within ${scanTimeout / 1000} s (server PC busy or Wi-Fi weak). New shots may be late; it keeps trying.`
@@ -98,10 +102,14 @@ export function useCameraLink() {
       }
       setLive(await cameraAction(selectedId, action, registration));
       setError('');
+      setOffline(false);
       refresh();
       return true;
     } catch (err) {
-      toast.error('Camera import: ' + workflowError(err));
+      if (isNoConnection(err)) {
+        setOffline(true);
+        toast.error(CAMERA_STAYED);
+      } else toast.error('Camera import: ' + workflowError(err));
       return false;
     } finally {
       actionPending.current = false;
@@ -138,6 +146,8 @@ export function useCameraLink() {
     select,
     camera: listed ? camera : null,
     error,
+    /** The server can't be reached from here: the camera keeps its client until it can. */
+    offline,
     busy,
     linkClient: (registrationId: string) => run('start', registrationId),
     unlinkClient: (registrationId?: string) => run('end', registrationId),

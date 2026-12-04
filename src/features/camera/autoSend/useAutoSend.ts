@@ -193,7 +193,7 @@ export function useAutoSend(camera: CameraStatus | null) {
   // What the worker needs from the page; every change is passed on to it.
   const config = useRef<WorkerConfig>({
     stationId: '', enabled: false, apiBase: pb.buildURL(workflowApi), token: pb.authStore.token,
-    linkedSince: null, clientId: '', types: shotTypeHistory(), source: '', review: readReviewPref(), reviewCounts: {},
+    linkedSince: null, clientId: '', types: shotTypeHistory(), source: '', review: readReviewPref(), reviewCounts: {}, unsentCounts: {},
   });
   const [reviewOn, setReviewOnState] = useState(readReviewPref);
   // The photographer's choices on this laptop, sent to the worker (all of them again when it starts).
@@ -408,6 +408,17 @@ export function useAutoSend(camera: CameraStatus | null) {
   }, [review, linkLog]);
   const reviewCounts = useMemo(() => JSON.parse(counted) as Record<string, number>, [counted]);
   useEffect(() => { configure({ reviewCounts }); }, [reviewCounts, configure]);
+  // The same for the shots still to send (Wi-Fi down, server busy), whoever they are of.
+  const allUnsent = engineState?.unsent;
+  const unsentCounted = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const time of status === 'running' ? allUnsent ?? [] : []) {
+      const client = clientAt(linkLog, time);
+      if (client) counts[client] = (counts[client] ?? 0) + 1;
+    }
+    return JSON.stringify(counts);
+  }, [allUnsent, status, linkLog]);
+  useEffect(() => { configure({ unsentCounts: JSON.parse(unsentCounted) as Record<string, number> }); }, [unsentCounted, configure]);
 
   /** A shot on this laptop, to show it (straight from the folder: no network). */
   const readLocal = useCallback(async (path: string) => {

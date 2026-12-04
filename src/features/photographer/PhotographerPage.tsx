@@ -250,6 +250,12 @@ export const PhotographerPage: React.FC = () => {
                         )}
                       </div>
                     )}
+                    {station?.enabled && camera.offline && (
+                      <p role="alert" className="m-0 border border-red-500 bg-obsidian-2 px-3 py-2 text-[11px] font-bold text-red-300">
+                        No connection to StudioFlow (check the Wi-Fi). The camera stays on {formatClientName(selected)} until it is back:
+                        {' '}shoot only them for now. New shots wait on this laptop and are sent when the connection returns.
+                      </p>
+                    )}
                     {selectedUnchecked > 0 && (
                       <p role="status" className="m-0 border border-amber-500 bg-obsidian-2 px-3 py-2 text-[11px] font-bold text-amber-300">
                         {selectedUnchecked} new shot{selectedUnchecked === 1 ? '' : 's'} to check on this laptop. Check them before the next client.
