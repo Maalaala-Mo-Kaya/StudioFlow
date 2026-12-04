@@ -177,6 +177,7 @@ export function standardFiles(
     auditFile(source, 'audit-all', 'All Time', undefined, 'AllTime', now),
     overallFile(extra.excel, 'overall-master-all', 'Overall Excel · all schools', { kind: 'master' }, {}, 'All time', 'Master', now),
     overallFile(extra.excel, 'overall-levels-all', 'Overall Excel · by level', { kind: 'levels' }, {}, 'All time', 'ByLevel', now),
+    ownerMasterFile(extra.excel, 'owner-master-today', { from: day, to: day }, 'Today', 'Today', now),
     ownerMasterFile(extra.excel, 'owner-master-month', { from: starts.month.from, to: day }, 'This month', 'ThisMonth', now),
     ownerMasterFile(extra.excel, 'owner-master-all', {}, 'All time', 'AllTime', now),
     muaFile(extra.mua.all, 'mua-all', 'All time', mua.all.from, mua.all.to),

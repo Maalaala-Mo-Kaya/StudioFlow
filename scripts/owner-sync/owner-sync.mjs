@@ -26,12 +26,13 @@ try {
 }
 
 // The figures and files are made by the app's own code (src/owner/ownerReports.ts).
-const { reports } = await loadReports();
+const { reports, code } = await loadReports();
 
 const every = Math.max(20, Number(config.everySeconds) || 60) * 1000;
 const stamp = () => new Date().toLocaleTimeString();
 const log = (message) => console.log(`[owner sync ${stamp()}] ${message}`);
-const sync = createOwnerSync(config, reports, log);
+// `code`: a file built with other export code (an update) is rebuilt, even if the records are the same.
+const sync = createOwnerSync({ ...config, codeVersion: code }, reports, log);
 console.log(`[owner sync] Started: StudioFlow ${config.studioflow} → Firebase project ${config.firebase.projectId}, every ${every / 1000}s.`);
 
 let stopping = false;

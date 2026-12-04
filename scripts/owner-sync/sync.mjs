@@ -141,7 +141,8 @@ export function createOwnerSync(config, reports, log = console.log) {
 
   /** Builds a file whose contents changed and queues it for upload. */
   async function prepare(spec, request) {
-    const fingerprint = contentHash(spec.fingerprint);
+    // The records it is made of, and the version of the code that makes it (owner-sync.mjs, codeVersion).
+    const fingerprint = contentHash(spec.fingerprint) + (config.codeVersion ? ':' + config.codeVersion : '');
     const online = state.online.get(spec.key);
     const waiting = state.pending.get(spec.key);
     if (online?.fingerprint === fingerprint && !waiting) return;
