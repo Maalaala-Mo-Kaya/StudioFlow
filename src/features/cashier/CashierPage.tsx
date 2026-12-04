@@ -5,6 +5,7 @@ import { CashierAddOnModal } from './components/CashierAddOnModal';
 import { UpdatedJobOrderPrompt } from '../receipts/UpdatedJobOrderPrompt';
 import { useToast } from '../../context/ToastContext';
 import { refreshClientDocuments } from '../receipts/clientDocuments';
+import { addedAddOnNames, hasPrintedJobOrder } from '../receipts/receiptData';
 import { useCashierState } from './useCashierState';
 import { CashierHeader } from './components/CashierHeader';
 import { CashierFilterBar } from './components/CashierFilterBar';
@@ -93,10 +94,29 @@ export const CashierPage: React.FC = () => {
 
       {editId && (
         <CashierRegistrationEditor key={editId} id={editId} sessionTypes={sessionTypes} onClose={() => setEditId('')}
-          onSaved={(saved) => {
+          onSaved={(saved, before) => {
             cashier.applyRegistrationEdit(saved);
             setEditId('');
-            toast.success('Client registration updated successfully.');
+            toast.success('Job order updated.');
+            // A paid job order, as after an admin's edit: its saved PDFs follow, a moved production is
+            // said, the updated job order is offered (with the new balance to collect), and an
+            // overpaid order is pointed to the refund.
+            if (!saved.job_order_no) return;
+            refreshClientDocuments(saved.id, toast.warning);
+            if (saved.framing_status === 'in_production' && before.framing_status !== 'in_production') {
+              toast.warning(`JO ${saved.job_order_no} is back in production for the new item. Don't release it until an admin marks it ready.`);
+            }
+            const added = addedAddOnNames(before.add_ons, saved.add_ons);
+            const packageChanged = saved.package !== before.package;
+            const totalChanged = saved.total_amount !== before.total_amount;
+            if (hasPrintedJobOrder(saved) && (added.length || packageChanged || totalChanged)) {
+              setAfterAdd({ reg: saved, added: [...added, ...(packageChanged ? [`Package: ${saved.package_snapshot?.name ?? 'changed'}`] : [])] });
+            }
+            const overpaid = saved.paid_amount - saved.total_amount;
+            if (overpaid > 0) {
+              toast.warning(`JO ${saved.job_order_no} is now overpaid by ₱${overpaid.toLocaleString('en-PH', { minimumFractionDigits: 2 })}. Record the refund in Admin → Settlement & Ledger.`);
+            }
+            void cashier.fetchRegistrations();
           }} />
       )}
 

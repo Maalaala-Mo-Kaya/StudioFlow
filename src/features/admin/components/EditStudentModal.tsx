@@ -132,7 +132,8 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   // MUA billing fix (admin override, pb_hooks/studio_mua_fix.js): on an order that already has a job
   // order, correct its MUA add-ons at any stage (paid, photographed, made up, released). Only MUA
   // add-ons change, the client stays where they are, and the money follows (refund or balance).
-  const canFixMua = !cashierCatalog && !isCancelled && !!reg.job_order_no;
+  // The cashier's Edit has the admin's rights over the job order itself (pb_hooks/studio_cashier_edits.js).
+  const canFixMua = !isCancelled && !!reg.job_order_no;
   const [muaFix, setMuaFix] = useState(false);
   const [muaFixReason, setMuaFixReason] = useState('');
   const fixing = canFixMua && muaFix;
@@ -154,7 +155,7 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   };
   // Released orders are closed; cancelled ones owe nothing (Restore first). The server enforces both.
   const canEditAddOns = !isCancelled && (reg.status !== 'released' || fixing);
-  const canEditDiscount = !cashierCatalog && canEditOrderDiscount(reg);
+  const canEditDiscount = canEditOrderDiscount(reg);
   // Makeup can be added until the shoot is done: during the shoot the client goes back to the MUA queue.
   const inShoot = reg.status === 'shooting';
   const photosDone = !['pending_payment', 'paid', 'shooting'].includes(reg.status);
@@ -295,7 +296,7 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
         }),
         package: packageId,
         ...(sendOptions ? { package_options: picksPayload(validPicks) } : {}),
-        ...(!cashierCatalog && !itemsChanged && reviewAmount !== '' ? { review_mua_amount: Number(reviewAmount), review_revenue_reason: reviewReason.trim() } : {}),
+        ...(!itemsChanged && reviewAmount !== '' ? { review_mua_amount: Number(reviewAmount), review_revenue_reason: reviewReason.trim() } : {}),
         ...(discountChanged ? { order_discount: { studio: studioDiscount, mua: 0, reason: discountReason.trim() } } : {}),
         ...(addOnsChanged ? { add_ons: addOns.map((item) => (item.id ? { id: item.id } : { code: item.code, name: item.name })) } : {}),
         ...(fixing ? { mua_billing_fix: true, mua_billing_reason: muaFixReason.trim() } : {}),
@@ -322,7 +323,7 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
         onClose={requestClose} busy={isSubmitting} size="xl" fixedHeight={!!cashierCatalog} animate={!cashierCatalog}>
         {!cashierCatalog && <PhotographyProgress registration={reg} audit />}
         <form onSubmit={handleSubmit} onChange={() => setDirty(true)} className="space-y-4">
-          {!cashierCatalog && <fieldset className="border border-line p-3 space-y-2">
+          {(!cashierCatalog || canEditDiscount || revenueTerms(reg).unallocated > 0 || !!reg.revenue_review) && <fieldset className="border border-line p-3 space-y-2">
             <legend className="px-1 font-black uppercase">Revenue review and discounts</legend>
             {reg.revenue_review && <p>Verified by {reg.revenue_review.by} · {reg.revenue_review.reason}</p>}
             {(revenueTerms(reg).unallocated > 0 || reg.revenue_review) && !itemsChanged && <>

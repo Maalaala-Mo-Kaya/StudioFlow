@@ -80,6 +80,11 @@ export const CashierFilterBar: React.FC<CashierFilterBarProps> = ({
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <DayFilter id="cashier-day" value={day} onChange={onDayChange} />
+        {(activeTab === 'balances' || activeTab === 'ready' || searchQuery.trim()) && day !== 'all' && (
+          <p role="status" className="m-0 text-[11px] text-neutral-600">
+            {searchQuery.trim() ? 'Searching every day' : 'Balances and Ready for Pickup show every day'}: a client may have registered before.
+          </p>
+        )}
         {hiddenByDay > 0 && (
           <p role="status" className="m-0 text-[11px] text-neutral-600">
             Showing {dayLabel(day) === 'Today' ? "today's clients" : `clients of ${dayLabel(day)}`} ·{' '}

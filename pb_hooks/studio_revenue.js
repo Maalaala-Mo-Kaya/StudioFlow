@@ -22,7 +22,8 @@ function terms(record, subtotal) {
 function changes(e, original, subtotal, itemsChanged, record = e.record, body = e.requestInfo().body || {}) {
   const hasReview = Object.hasOwn(body, "review_mua_amount");
   const hasDiscount = Object.hasOwn(body, "order_discount");
-  const admin = e.hasSuperuserAuth() || e.auth?.getString("role") === "admin";
+  // The cashier's Edit has the admin's rights over the job order (studio_cashier_edits.js).
+  const admin = e.hasSuperuserAuth() || e.auth?.getString("role") === "admin" || require(__hooks + "/studio_cashier_edits.js").isCashierEdit(e);
   if (hasReview && !admin) throw new ForbiddenError("Only administrators can review revenue.");
   if (hasDiscount && !admin && e.auth?.getString("role") !== "cashier") throw new ForbiddenError("Only cashiers and administrators can grant discounts.");
   if (hasDiscount) assertDiscountEditable(original);

@@ -389,13 +389,15 @@ export function useCashierState() {
     [inGroup]
   );
 
+  // Balances and Ready for Pickup are about older orders (a client back to pay the rest or to pick up):
+  // they list every day, whatever the day filter says.
   const balanceCount = useMemo(
     // Cancelled orders owe nothing, so they are not in Balances.
-    () => inGroup.filter((r) => r.balance > 0 && r.status !== 'cancelled').length,
-    [inGroup]
+    () => inGroupAllDays.filter((r) => r.balance > 0 && r.status !== 'cancelled').length,
+    [inGroupAllDays]
   );
 
-  const readyCount = useMemo(() => inGroup.filter(isWaitingForPickup).length, [inGroup]);
+  const readyCount = useMemo(() => inGroupAllDays.filter(isWaitingForPickup).length, [inGroupAllDays]);
 
   // Pickup notice: the modal shows the text message; "Mark as notified" records it on the server.
   const [notifyReg, setNotifyReg] = useState<Registration | null>(null);
@@ -429,10 +431,13 @@ export function useCashierState() {
       }
       return true;
     }), [searchQuery, activeTab]);
-  const filteredRegistrations = useMemo(() => inTab(inGroup), [inTab, inGroup]);
+  // The day filter applies to New and Paid; Balances, Ready for Pickup and a search look at every day
+  // (a name typed is looked for on every day: the client in front of the cashier may have registered before).
+  const everyDay = activeTab === 'balances' || activeTab === 'ready' || !!searchQuery.trim();
+  const filteredRegistrations = useMemo(() => inTab(everyDay ? inGroupAllDays : inGroup), [inTab, everyDay, inGroup, inGroupAllDays]);
   // Matches on other days, left out by the day filter (the page offers "Show all days").
-  const hiddenByDay = useMemo(() => (inGroup === inGroupAllDays ? 0 : inTab(inGroupAllDays).length - filteredRegistrations.length),
-    [inTab, inGroup, inGroupAllDays, filteredRegistrations]);
+  const hiddenByDay = useMemo(() => (everyDay || inGroup === inGroupAllDays ? 0 : inTab(inGroupAllDays).length - filteredRegistrations.length),
+    [inTab, everyDay, inGroup, inGroupAllDays, filteredRegistrations]);
 
   return {
     registrations,

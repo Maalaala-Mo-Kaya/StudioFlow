@@ -82,7 +82,8 @@ onRecordUpdateRequest((e) => {
   const cashierEdits = require(__hooks + "/studio_cashier_edits.js");
   const cashierEdit = Object.hasOwn(body, cashierEdits.versionField);
   if (cashierEdit) cashierEdits.validateRequest(e, body, original);
-  const isAdmin = e.hasSuperuserAuth() || e.auth?.getString("role") === "admin";
+  // The cashier's Edit has the admin's rights over the job order itself (studio_cashier_edits.js).
+  const isAdmin = e.hasSuperuserAuth() || e.auth?.getString("role") === "admin" || cashierEdit;
   if (e.record.getString("pictorial_date") !== original.getString("pictorial_date") && !isAdmin) {
     throw new ForbiddenError("Only administrators can schedule pictorial dates.");
   }
@@ -214,7 +215,7 @@ onRecordUpdateRequest((e) => {
 
   if (itemsChanged) {
     const workflow = require(__hooks + "/studio_workflow.js");
-    if (cashierEdit) {
+    if (cashierEdit && cashierEdits.unpaid(original)) {
       // An unpaid client stays pending. Derive their MUA services from the priced selections.
       const saved = workflow.makeupServices(original);
       const services = workflow.purchasedServices(e.app, e.record, original);

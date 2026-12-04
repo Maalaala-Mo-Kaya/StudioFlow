@@ -3150,7 +3150,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.doesNotMatch(refusedCents.message, /Something went wrong/);
   });
 
-  await t.test('cashiers edit and audit only unpaid registrations without an issued job order', async () => {
+  await t.test('cashiers edit unpaid and paid job orders like the admin, and every edit is audited', async () => {
     const eligible = async (id) => (await send(api + '/cashier-editable-registrations' +
       (id ? '?' + new URLSearchParams({ id }) : ''), { token: cashier })).payload;
     const load = async (client) => (await registrations(client, cashier)).payload;
@@ -3208,21 +3208,33 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     await edit(client, { notes: 'Stale form' }, 409);
     assert.equal((await history(client)).length, 1);
 
+    // Paid job orders too, with the admin's rights over the job order itself.
     const fullPayment = await pay(saved, saved.balance);
     assert.equal(fullPayment.balance_before, saved.balance);
     const fullyPaid = await load(client);
-    assert.deepEqual(await eligible(client.id), []);
+    assert.deepEqual(await eligible(client.id), [client.id]);
     assert.ok(fullyPaid.job_order_no);
     await edit(saved, { family_name: 'Stale form after payment' }, 409);
-    await edit(fullyPaid, { given_name: 'Still restricted' }, 409);
-    assert.equal((await load(client)).family_name, 'CORRECTED');
-    assert.equal((await registrations(fullyPaid, admin, { notes: 'Admin correction' })).payload.notes, 'Admin correction');
+    const renamed = await edit(fullyPaid, { given_name: 'Paid fix' });
+    assert.deepEqual([renamed.given_name, renamed.status, renamed.job_order_no], ['PAID FIX', fullyPaid.status, fullyPaid.job_order_no]);
+    // Removing an add-on from a paid order (admin only before): the total drops and the order is
+    // overpaid (the refund is recorded in the ledger); the change is in the order's history.
+    const lowered = await edit(renamed, { add_ons: [] });
+    assert.equal(lowered.total_amount, renamed.total_amount - 500);
+    assert.ok(lowered.paid_amount > lowered.total_amount, 'Overpaid now.');
+    assert.equal(lowered.order_changes.at(-1).removed[0].name, 'Extra Print');
+    assert.equal((await history(client)).length, 3, 'Every cashier edit is audited.');
+    // Still never: workflow statuses, other fees, money and job order fields.
+    await edit(lowered, { status: 'released' }, 403);
+    await edit(lowered, { other_fees: 1 }, 403);
+    await edit(lowered, { paid_amount: 1 }, 403);
+    assert.equal((await registrations(lowered, admin, { notes: 'Admin correction' })).payload.notes, 'Admin correction');
 
     const partial = await load(await register(standard));
     await pay(partial, Math.round(partial.balance / 2), 'initial');
     const partiallyPaid = await load(partial);
     assert.equal(partiallyPaid.payment_status, 'downpayment');
-    await edit(partiallyPaid, { notes: 'Still restricted' }, 409);
+    assert.equal((await edit(partiallyPaid, { notes: 'Downpayment order fixed' })).notes, 'Downpayment order fixed');
 
     const issued = await load(await register(standard));
     const db = new DatabaseSync(join(data, 'data.db'));
@@ -3231,8 +3243,11 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     } finally { db.close(); }
     const issuedOnly = await load(issued);
     assert.deepEqual([issuedOnly.paid_amount, issuedOnly.job_order_no], [0, '99999']);
-    await edit(issuedOnly, { notes: 'Still restricted' }, 409);
-    assert.ok(!(await eligible()).some((id) => [client.id, partial.id, issued.id].includes(id)));
+    assert.equal((await edit(issuedOnly, { notes: 'Numbered order fixed' })).notes, 'Numbered order fixed');
+    // A cancelled order is not edited (restore it first).
+    await send(`${api}/registrations/${partial.id}/cancel`, { method: 'POST', token: admin, body: { reason: 'Test cancel' } });
+    await edit(await load(partial), { notes: 'Cancelled' }, 409);
+    assert.ok(!(await eligible()).includes(partial.id));
 
     const competing = await load(await register(standard));
     const change = { cashier_edit_version: competing.updated, notes: 'Concurrent cashier correction' };

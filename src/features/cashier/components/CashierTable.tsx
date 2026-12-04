@@ -140,7 +140,7 @@ export function CashierTable({
             </button>
           )}
           {onOpenEdit && <RecordActionButton variant="edit" recordName={`client ${formatClientName(reg)}`}
-            disabled={!editableIds.has(reg.id) || !!reg.job_order_no || reg.paid_amount !== 0} onClick={() => onOpenEdit(reg)} />}
+            disabled={!editableIds.has(reg.id)} onClick={() => onOpenEdit(reg)} />}
           {reg.status === 'pending_payment' ? (
             <button
               type="button"
@@ -222,7 +222,7 @@ export function CashierTable({
       renderCompactRow={(reg) => (
         <CashierMobileCard registration={reg} onOpenPayment={onOpenPayment}
           onOpenPrint={onOpenPrint} onOpenRelease={onOpenRelease} onOpenAddOn={onOpenAddOn}
-          onOpenEdit={onOpenEdit} canEdit={editableIds.has(reg.id) && !reg.job_order_no && reg.paid_amount === 0}
+          onOpenEdit={onOpenEdit} canEdit={editableIds.has(reg.id)}
           onOpenDelete={deletableIds.has(reg.id) ? onOpenDelete : undefined}
           onOpenNotify={pickupMode ? onOpenNotify : undefined} />
       )}
