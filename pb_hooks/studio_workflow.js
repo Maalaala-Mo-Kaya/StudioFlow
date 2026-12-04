@@ -106,6 +106,8 @@ function summary(app, registration) {
     packageName: pkg?.getString("name") || json(registration, "package_snapshot")?.name || "",
     photographyComplete: photographyComplete(registration),
     queueNumber: registration.getInt("queue_number") || null,
+    // The day that number belongs to (numbers start again each studio day).
+    queueDay: registration.getString("queue_day"),
   };
 }
 

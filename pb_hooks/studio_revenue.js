@@ -19,6 +19,29 @@ function terms(record, subtotal) {
     : result;
 }
 
+/** A saved discount given as a rate ("10%"), not a peso amount: it is worked out again when the order is repriced. */
+function isRate(discount) {
+  return !discount.fixed && Number.isInteger(discount.percentage) && discount.percentage > 0 && discount.percentage <= 100;
+}
+
+/**
+ * The discount after the order's items changed (centavos; mirrored by refitDiscount in src/utils/revenue.ts).
+ * A rate: that rate of the new Studio charges, rounded to the whole peso. A fixed amount: kept, at most
+ * the new Studio charges. Null when nothing is left. The change is noted on the discount (`refit`).
+ */
+function refit(discount, charges, actor) {
+  const before = (discount.studio || 0) + (discount.mua || 0);
+  const studio = isRate(discount) && !charges.unallocated
+    ? Math.round(charges.studio * discount.percentage / 10000) * 100
+    : Math.min(discount.studio || 0, Math.max(0, charges.studio));
+  if (studio === before && !discount.mua) return discount;
+  if (!studio) return null;
+  return {
+    ...discount, studio, mua: 0,
+    refit: { from: before, to: studio, by: actor(), at: new Date().toISOString(), capped: !isRate(discount) },
+  };
+}
+
 function changes(e, original, subtotal, itemsChanged, record = e.record, body = e.requestInfo().body || {}) {
   const hasReview = Object.hasOwn(body, "review_mua_amount");
   const hasDiscount = Object.hasOwn(body, "order_discount");
@@ -52,6 +75,10 @@ function changes(e, original, subtotal, itemsChanged, record = e.record, body = 
   if (review) charges = { studio: subtotal - review.mua, mua: review.mua, unallocated: 0 };
 
   let discount = json(original, "revenue_discount");
+  // The order's items changed (package, add-ons, fees): the discount follows the new Studio charges.
+  // A percentage is worked out again; a fixed amount stays, lowered to the Studio charges when they
+  // are now less (it could otherwise never fit, and a discount can't be edited once paid).
+  if (itemsChanged && discount && !hasDiscount) discount = refit(discount, charges, actor);
   if (hasDiscount) {
     let values = body.order_discount;
     const percentage = values?.percentage;
@@ -94,4 +121,4 @@ function changes(e, original, subtotal, itemsChanged, record = e.record, body = 
   return subtotal - (discount?.studio || 0) - (discount?.mua || 0);
 }
 
-module.exports = { changes, terms };
+module.exports = { changes, isRate, refit, terms };

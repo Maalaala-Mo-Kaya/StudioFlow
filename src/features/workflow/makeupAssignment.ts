@@ -15,6 +15,9 @@ export interface MakeupAssignment {
   name: string;
   studentId: string;
   jobOrder: string;
+  /** The priority number (stub) and its studio day: the queue is in this order. */
+  queueNumber?: number | null;
+  queueDay?: string;
   packageName: string;
   service?: string;
   services?: MakeupService[];

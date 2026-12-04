@@ -17,7 +17,9 @@ routerAdd("GET", "/api/studioflow/makeup", (e) => {
   const personal = `makeup_artist = {:artist} && ((${assigned} && status != 'cancelled')${showCompleted ? " || makeup_state = 'completed'" : ""})`;
   const filter = perms.manage ? `(${waiting}) || ${assigned}${completed !== "0" ? " || makeup_state = 'completed'" : ""}`
     : perms.canClaim ? `(${waiting}) || (${personal})` : personal;
-  const registrations = e.app.findRecordsByFilter("registrations", filter, "created,queue_number,id", 0, 0, { artist: account.id });
+  // Taken in priority-number order (an earlier day first, then the lower number; clients without one last).
+  const registrations = e.app.findRecordsByFilter("registrations", filter, "created,id", 0, 0, { artist: account.id })
+    .sort(require(__hooks + "/studio_numbering.js").comparePriority);
   e.response.header().set("Cache-Control", "private, no-store");
   return e.json(200, registrations.map((record) => {
     const artistId = record.getString("makeup_artist");

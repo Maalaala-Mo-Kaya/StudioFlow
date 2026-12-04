@@ -10,6 +10,7 @@ import { addOnOfferedTo } from '../../../utils/levelKinds';
 import { getRegistrationAddOns } from '../../../utils/registrationAddOns';
 import { isPhotographed } from '../../../utils/releaseReadiness';
 import { isWalkIn } from '../../../utils/clientInfo';
+import { discountCents, discountRate, refitDiscount, revenueTerms, toCentavos } from '../../../utils/revenue';
 
 /**
  * The cashier adds add-ons the client asks for at the counter (catalog price). Only additions:
@@ -52,7 +53,15 @@ export const CashierAddOnModal: React.FC<{
   const choices = (catalog ?? []).filter((add) => addOnOfferedTo(add, kind, reg.expand?.level?.name)
     && !add.default_when_no_mua && !onOrder.some((item) => item.id === add.id));
   const chosen = choices.filter((add) => picked.includes(add.id));
-  const extra = chosen.reduce((sum, add) => sum + (add.amount || 0), 0);
+  // A discount given as a rate grows with the Studio add-ons added (refitDiscount, as on the server).
+  const credit = discountCents(reg);
+  const terms = revenueTerms(reg);
+  const addedOf = (category: 'studio' | 'mua' | '') => chosen.filter((add) => (['studio', 'mua'].includes(add.revenue_category ?? '') ? add.revenue_category : '') === category)
+    .reduce((sum, add) => sum + toCentavos(add.amount), 0);
+  const creditAfter = reg.revenue_discount && chosen.length ? refitDiscount(reg.revenue_discount, {
+    studio: terms.studio + credit + addedOf('studio'), mua: terms.mua + addedOf('mua'), unallocated: terms.unallocated + addedOf(''),
+  }) : credit;
+  const extra = chosen.reduce((sum, add) => sum + (add.amount || 0), 0) - (creditAfter - credit) / 100;
   const toggle = (id: string) => setPicked((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]));
 
   const save = async () => {
@@ -78,7 +87,7 @@ export const CashierAddOnModal: React.FC<{
       subtitle={<>{formatClientName(reg)}{reg.job_order_no ? <> · JO {formatJobOrderNo(reg.job_order_no)}</> : null}</>}
       footer={<>
         <span className="mr-auto font-mono text-[11px] text-neutral-600">
-          {chosen.length ? <>+{formatCurrency(extra, { exact: true })} · new balance <b className="text-ink">{formatCurrency((reg.balance || 0) + extra, { exact: true })}</b></> : 'Pick what the client wants to add'}
+          {chosen.length ? <>+{formatCurrency(extra, { exact: true })}{creditAfter !== credit && <> (after the {discountRate(reg.revenue_discount)} discount)</>} · new balance <b className="text-ink">{formatCurrency((reg.balance || 0) + extra, { exact: true })}</b></> : 'Pick what the client wants to add'}
         </span>
         <button type="button" onClick={onClose} disabled={saving}
           className="btn-tactile min-h-[42px] px-4 border border-neutral-400 text-ink text-xs font-black uppercase cursor-pointer disabled:opacity-50">Cancel</button>

@@ -6,6 +6,7 @@ import { PrintRefundSlipModal } from '../admin/components/PrintRefundSlipModal';
 import { refundableOf } from './refund';
 import { pb } from '../../db/pocketbase';
 import { CashierAddOnModal } from './components/CashierAddOnModal';
+import { PriorityNumberModal } from './components/PriorityNumberModal';
 import { UpdatedJobOrderPrompt } from '../receipts/UpdatedJobOrderPrompt';
 import { useToast } from '../../context/ToastContext';
 import { refreshClientDocuments } from '../receipts/clientDocuments';
@@ -38,6 +39,8 @@ export const CashierPage: React.FC = () => {
   const [refundReg, setRefundReg] = useState<Registration | null>(null);
   const [refundSlip, setRefundSlip] = useState<{ registration: Registration; refund: RefundRecord } | null>(null);
   const [closingDay, setClosingDay] = useState(false);
+  // Correcting a priority number typed wrong (the stub the client holds).
+  const [priorityReg, setPriorityReg] = useState<Registration | null>(null);
   const [recordingExpense, setRecordingExpense] = useState(false);
 
   return (
@@ -99,7 +102,24 @@ export const CashierPage: React.FC = () => {
         onOpenRefund={setRefundReg}
         pickupMode={cashier.activeTab === 'ready'}
         onOpenNotify={cashier.openNotifyModal}
+        onOpenPriority={setPriorityReg}
+        priorityOrder={cashier.activeTab === 'paid'}
       />
+
+      {priorityReg && (
+        <PriorityNumberModal registration={priorityReg} onClose={() => setPriorityReg(null)}
+          onSaved={(saved, message) => {
+            const before = priorityReg;
+            setPriorityReg(null);
+            toast.success(message);
+            cashier.applyRegistrationEdit({ ...before, ...saved, expand: before.expand });
+            // The job order and receipts print the number: the saved PDFs follow, and the stub on paper needs a reprint.
+            if (saved.job_order_no) {
+              refreshClientDocuments(saved.id, toast.warning);
+              if (hasPrintedJobOrder(saved)) toast.warning(`Reprint JO ${saved.job_order_no} if the client's copy shows the old priority number.`);
+            }
+          }} />
+      )}
 
       {editId && (
         <CashierRegistrationEditor key={editId} id={editId} sessionTypes={sessionTypes} onClose={() => setEditId('')}

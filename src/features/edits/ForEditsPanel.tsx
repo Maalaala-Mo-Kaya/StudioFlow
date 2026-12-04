@@ -7,7 +7,8 @@ import { pb } from '../../db/pocketbase';
 import { useToast } from '../../context/ToastContext';
 import { useAuthedImage } from '../../hooks/useAuthedImage';
 import { useWorkflowData, workflowApi, workflowError } from '../../hooks/useWorkflowData';
-import { formatJobOrderNo } from '../../utils/formatters';
+import { formatJobOrderNo, formatQueueNumber } from '../../utils/formatters';
+import { priorityKey, priorityWord } from '../../utils/priority';
 import { untagged } from '../camera/shotTypes';
 import { ChooserGroupViewer, type ViewerPhoto } from '../workflow/ChooserGroupViewer';
 import { useClosePhotography } from '../workflow/useClosePhotography';
@@ -17,6 +18,9 @@ interface ForEditsItem {
   id: string;
   name: string;
   jobOrderNo: string;
+  /** The priority number (stub) and the studio day it belongs to. */
+  queueNumber?: number | null;
+  queueDay?: string;
   school: string;
   course: string;
   packageName: string;
@@ -69,7 +73,9 @@ export function ForEditsPanel() {
   const items = useMemo(() => {
     const needle = search.trim().toLowerCase();
     return (data?.items ?? []).filter((item) => (view === 'all' || (view === 'sent' ? item.state === 'sent' : item.state !== 'sent'))
-      && (!needle || [item.name, item.jobOrderNo, item.school, item.course].some((text) => text.toLowerCase().includes(needle))));
+      // "#45" = priority number 45 exactly; a plain number also finds it (and job orders).
+      && (!needle || (priorityWord(needle) !== null ? item.queueNumber === priorityWord(needle)
+        : [item.name, item.jobOrderNo, String(item.queueNumber ?? ''), item.school, item.course].some((text) => text.toLowerCase().includes(needle)))));
   }, [data, view, search]);
   const counts = useMemo(() => {
     const all = data?.items ?? [];
@@ -93,6 +99,8 @@ export function ForEditsPanel() {
   };
 
   const columns: DataTableColumn<ForEditsItem>[] = [
+    { id: 'priority', width: 80, header: 'Priority', accessor: (item) => priorityKey({ queue_number: item.queueNumber ?? null, queue_day: item.queueDay }),
+      cell: (item) => <span className="whitespace-nowrap font-mono font-black">{formatQueueNumber(item.queueNumber)}</span> },
     { id: 'job', width: 110, header: 'Job Order №', accessor: (item) => formatJobOrderNo(item.jobOrderNo), cellClassName: 'whitespace-nowrap font-mono font-bold' },
     { id: 'name', header: 'Client', minWidth: 140, cell: (item) => <>
       <span className="font-bold">{item.name}</span>

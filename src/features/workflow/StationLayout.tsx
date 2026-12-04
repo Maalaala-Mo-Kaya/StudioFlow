@@ -11,6 +11,8 @@ export interface StationStudent {
   packageName: string;
   photographyComplete: boolean;
   queueNumber: number | null;
+  /** The studio day the priority number belongs to. */
+  queueDay?: string;
 }
 
 export const stationCard = 'bg-panel border-2 border-line shadow-lux p-4 sm:p-5';

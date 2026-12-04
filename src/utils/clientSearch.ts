@@ -1,5 +1,6 @@
 import type { Registration } from '../types';
 import { formatJobOrderNo } from './formatters';
+import { priorityWord } from './priority';
 
 /**
  * Type-to-find for station lists (Cashier, Photo Floor): every word typed must appear somewhere in
@@ -21,9 +22,13 @@ export function clientSearchText(reg: Registration): string {
   ].filter(Boolean).join(' ').toLowerCase();
 }
 
+/** "#45" finds priority number 45 exactly (not #145 or #450); a plain 45 also finds job orders and IDs. */
 export function matchesClientSearch(reg: Registration, query: string): boolean {
   const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   if (!words.length) return true;
   const text = clientSearchText(reg);
-  return words.every((word) => text.includes(word));
+  return words.every((word) => {
+    const priority = priorityWord(word);
+    return priority !== null ? reg.queue_number === priority : text.includes(word);
+  });
 }

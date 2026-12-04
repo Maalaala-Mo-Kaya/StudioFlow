@@ -25,7 +25,7 @@ import { getRegistrationAddOns, sumAddOnAmounts } from '../../../utils/registrat
 import { isWalkIn } from '../../../utils/clientInfo';
 import { useStudioSettings } from '../../../hooks/useStudioSettings';
 import { MAKEUP_LOOKS, MAKEUP_LOOK_NOTE_MAX } from '../../../constants/makeupLook';
-import { canEditOrderDiscount, discountCents, revenueTerms } from '../../../utils/revenue';
+import { canEditOrderDiscount, discountCents, discountRate, isRateDiscount, refitDiscount, revenueTerms } from '../../../utils/revenue';
 import { PackageOptionsPicker } from '../../../components/common/PackageOptionsPicker';
 import { PhotographyProgress } from '../../photographer/components/PhotographyProgress';
 import { CashierEditHistory } from './CashierEditHistory';
@@ -211,7 +211,23 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   const subtotal = packageChanged && selectedPkg
     ? cents(selectedPkg.amount) + cents(sumAddOnAmounts(pricedAddOns)) + cents(reg.other_fees)
     : cents(reg.total_amount) + discountCents(reg) - cents(sumAddOnAmounts(savedAddOns)) + cents(sumAddOnAmounts(pricedAddOns));
-  const totalCents = subtotal - (discountChanged ? cents(studioDiscount) : discountCents(reg));
+  // A discount follows a change of items as on the server (refitDiscount): a rate is worked out
+  // again on the new Studio charges, a fixed amount is lowered to them when they are now less.
+  const savedCredit = discountCents(reg);
+  const refitCredit = (() => {
+    if (!itemsChanged || discountChanged || !reg.revenue_discount) return savedCredit;
+    const categoryOf = (item: RegistrationAddOn) => item.revenue_category || addOnCatalog.find((entry) => entry.id === item.id)?.revenue_category || '';
+    const lines: [string | undefined, number][] = [
+      [packageChanged && selectedPkg ? selectedPkg.revenue_category : reg.package_snapshot?.revenue_category,
+        subtotal - cents(sumAddOnAmounts(pricedAddOns)) - cents(reg.other_fees)],
+      ...pricedAddOns.map((item): [string, number] => [categoryOf(item), cents(item.amount)]),
+    ];
+    const charges = { studio: cents(reg.other_fees), mua: 0, unallocated: 0 };
+    for (const [category, amount] of lines) charges[category === 'studio' || category === 'mua' ? category : 'unallocated'] += amount;
+    return refitDiscount(reg.revenue_discount, Object.values(charges).some((value) => value < 0)
+      ? { studio: 0, mua: 0, unallocated: subtotal } : charges);
+  })();
+  const totalCents = subtotal - (discountChanged ? cents(studioDiscount) : refitCredit);
   const currentTotal = totalCents / 100;
   const paid = reg.paid_amount || 0;
   const currentBalance = !priceChanged ? reg.balance : isCancelled ? 0 : Math.max(0, currentTotal - paid);
@@ -619,6 +635,14 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
                     error={optionsProblem ?? undefined} />
                 )}
               </div>
+            )}
+            {reg.revenue_discount && refitCredit !== savedCredit && (
+              <p role="status" className="p-2 border border-amber-600 bg-amber-50 text-amber-900">
+                {isRateDiscount(reg.revenue_discount)
+                  ? <>The {discountRate(reg.revenue_discount)} discount is worked out again on the new Studio charges: </>
+                  : <>The fixed discount is more than the new Studio charges, so it is lowered to them: </>}
+                <strong>{formatCurrency(savedCredit / 100, { exact: true })} → {formatCurrency(refitCredit / 100, { exact: true })}</strong>.
+              </p>
             )}
             {refundDue > 0 && (
               <div role="alert" className="p-3 border-2 border-red-600 bg-red-50 text-red-900 leading-relaxed">

@@ -5,10 +5,11 @@ import { PickupNoticeInfo } from './PickupNoticeInfo';
 import type { Registration } from '../../../types';
 import { RegistrationStatusBadge } from '../../../components/RegistrationStatusBadge';
 import { isReadyForRelease } from '../../../utils/releaseReadiness';
-import { formatClientName, formatCurrency } from '../../../utils/formatters';
+import { formatClientName, formatCurrency, formatQueueNumber } from '../../../utils/formatters';
 import { discountRate } from '../../../utils/revenue';
 import { clientDetail, clientGroup } from '../../../utils/clientInfo';
 import { RecordActionButton } from '../../../components/common/RecordActionButton';
+import { priorityDayLabel } from '../../../utils/priority';
 
 interface CashierMobileCardProps {
   registration: Registration;
@@ -22,6 +23,8 @@ interface CashierMobileCardProps {
   onOpenRefund?: (reg: Registration) => void;
   /** Ready for Pickup tab: show the pickup notice and a Notify button. */
   onOpenNotify?: (reg: Registration) => void;
+  /** Correct the priority number (wrong stub typed). */
+  onOpenPriority?: (reg: Registration) => void;
 }
 
 export const CashierMobileCard: React.FC<CashierMobileCardProps> = ({
@@ -35,12 +38,22 @@ export const CashierMobileCard: React.FC<CashierMobileCardProps> = ({
   onOpenAddOn,
   onOpenRefund,
   onOpenNotify,
+  onOpenPriority,
 }) => {
   return (
     <div className="bg-panel border-2 border-line p-4 shadow-lux space-y-3">
       <div className="flex items-center justify-between border-b border-neutral-200 pb-2.5">
+        <span className="flex items-center gap-2">
         <span className="font-mono font-black text-sm text-red-600">
           {reg.job_order_no?.trim() || '—'}
+        </span>
+          {reg.queue_number ? (
+            <button type="button" disabled={!onOpenPriority || ['released', 'cancelled'].includes(reg.status)}
+              onClick={() => onOpenPriority?.(reg)} title="Change the priority number (wrong stub typed)"
+              className="font-mono font-black text-sm border border-line px-1.5 text-ink enabled:cursor-pointer enabled:hover:bg-gold-wash">
+              {formatQueueNumber(reg.queue_number)}{priorityDayLabel(reg.queue_day) ? ` · ${priorityDayLabel(reg.queue_day)}` : ''}
+            </button>
+          ) : null}
         </span>
         <RegistrationStatusBadge status={reg.status} />
       </div>

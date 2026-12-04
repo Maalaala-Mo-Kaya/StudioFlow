@@ -15,7 +15,10 @@ routerAdd("GET", "/api/studioflow/chooser", (e) => {
   const selection = require(__hooks + "/studio_photo_selection.js");
   workflow.staff(e.app, e.auth, ["admin", "chooser"]);
   const params = e.request.url.query();
-  const q = params.get("q").trim().slice(0, 100);
+  // "#45" asks for priority number 45 exactly (not #145 or #450); other words search the text.
+  const typed = params.get("q").trim().slice(0, 100);
+  const priority = (typed.match(/(?:^|\s)#(\d{1,4})(?=\s|$)/) || [])[1] || "";
+  const q = typed.replace(/(?:^|\s)#\d{1,4}(?=\s|$)/, " ").trim();
   const state = params.get("selection");
   const done = ["selected", "not_selected"].includes(params.get("done")) ? params.get("done") : "";
   const school = params.get("school").trim().slice(0, 40);
@@ -40,18 +43,24 @@ routerAdd("GET", "/api/studioflow/chooser", (e) => {
     AND ({:q} = '' OR lower(
         r.given_name || ' ' || r.middle_name || ' ' || r.family_name || ' ' ||
         r.family_name || ' ' || r.given_name || ' ' || r.student_id || ' ' || r.job_order_no || ' ' ||
+        CASE WHEN r.queue_number > 0 THEN r.queue_number || ' ' ELSE '' END ||
         COALESCE(o.name,'') || ' ' || COALESCE(o.code,'') || ' ' ||
         COALESCE(c.name,'') || ' ' || COALESCE(c.code,'') || ' ' ||
         COALESCE(r.client_org,'') || ' ' || COALESCE(s.name,'') || ' ' || COALESCE(s.code,'')
       ) LIKE {:pattern} ESCAPE '\\')
+    AND ({:priority} = '' OR r.queue_number = CAST({:priority} AS INTEGER))
     AND ({:school} = '' OR ({:school} = 'walkin' AND r.client_kind = 'walkin')
       OR ({:school} != 'walkin' AND r.client_kind != 'walkin' AND r.organization = {:school}))
     AND ({:course} = '' OR r.course = {:course} OR r.session_type = {:course})
     AND ({:dayFrom} = '' OR (r.created >= {:dayFrom} AND r.created < {:dayTo}))`;
-  const bind = { q, pattern: escaped, school, course, dayFrom: from_, dayTo: to_ };
+  const bind = { q, priority, pattern: escaped, school, course, dayFrom: from_, dayTo: to_ };
   // An order can keep its previous selection and still need a review after a new shoot.
   const CHOOSER_SAVED = "COALESCE(r.photo_selection, '') NOT IN ('', 'null', '[]')"
     + " AND (CASE WHEN json_valid(r.photography) THEN COALESCE(json_extract(r.photography, '$.selectionReview'), '') ELSE '' END) = ''";
+
+  // Today's clients first, each day in priority-number order; clients without a number after the
+  // numbered ones of their day.
+  const PRIORITY_ORDER = "COALESCE(r.queue_day, '') = '', r.queue_day DESC, r.queue_number = 0, r.queue_number, r.created DESC, r.id";
 
   const tally = new DynamicModel({ total: 0, selected: 0 });
   e.app.db().newQuery(`SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN ${CHOOSER_SAVED} THEN 1 ELSE 0 END), 0) AS selected ${from}`)
@@ -59,7 +68,7 @@ routerAdd("GET", "/api/studioflow/chooser", (e) => {
 
   const doneFilter = done === "selected" ? ` AND ${CHOOSER_SAVED}` : done === "not_selected" ? ` AND NOT (${CHOOSER_SAVED})` : "";
   const rows = arrayOf(new DynamicModel({ id: "" }));
-  e.app.db().newQuery(`SELECT r.id ${from}${doneFilter} ORDER BY r.created DESC, r.id LIMIT {:limit} OFFSET {:offset}`)
+  e.app.db().newQuery(`SELECT r.id ${from}${doneFilter} ORDER BY ${PRIORITY_ORDER} LIMIT {:limit} OFFSET {:offset}`)
     .bind({ ...bind, limit: state ? -1 : 25, offset: state ? 0 : (page - 1) * 24 }).all(rows);
   const summarize = ({ id }) => selection.listItem(e.app, e.app.findRecordById("registrations", id));
   let items;
