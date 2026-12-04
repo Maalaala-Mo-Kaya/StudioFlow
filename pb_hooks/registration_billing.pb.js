@@ -337,6 +337,14 @@ const checkCatalogPrice = (e) => {
   if (!e.record.getString("catalog_item") && !["studio", "mua"].includes(e.record.getString("revenue_category"))) {
     throw new BadRequestError(`Choose where this ${table === "packages" ? "package" : "add-on"}'s money goes: Studio revenue or Other Payment — MUA.`);
   }
+  // An MUA add-on's studio share (pesos of its price kept by the studio). Studio add-ons have none.
+  if (table === "add_ons" && e.record.collection().fields.getByName("studio_share")) {
+    const share = e.record.getFloat("studio_share");
+    if (e.record.getString("revenue_category") !== "mua") e.record.set("studio_share", 0);
+    else if (!Number.isFinite(share) || share < 0) throw new BadRequestError("The studio share can't be negative.");
+    else if (share > amount) throw new BadRequestError("The studio share can't be more than the add-on's price.");
+    else e.record.set("studio_share", Math.round(share * 100) / 100);
+  }
   return e.next();
 };
 onRecordCreateRequest((e) => {

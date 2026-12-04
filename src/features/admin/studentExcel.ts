@@ -11,13 +11,15 @@ import { inRange, orderDay, rangeLabel, type DateRange } from './exportRange';
 
 export { inRange, orderDay, rangeLabel, type DateRange };
 
-interface CatalogColumn {
+export interface CatalogColumn {
   id: string;
   code: string;
   name: string;
   amount: number;
   /** Revenue type: 'mua' columns are grouped after the Studio ones and coloured apart. */
   category?: string;
+  /** An MUA add-on's studio share now, in pesos (Owner master list). */
+  share?: number;
 }
 
 export interface StudentExcelRow {
@@ -47,6 +49,8 @@ export interface StudentExcelRow {
   packageCode: string;
   packageAmount: number;
   addOns: Record<string, number>;
+  /** Studio share of each MUA add-on on the order, by add-on id, in centavos (as sold). */
+  shares?: Record<string, number>;
   /** Other fees on the job order, in centavos (part of TOTAL DUE). */
   otherFees?: number;
   discount?: number;
@@ -122,7 +126,7 @@ const financialColumns = [
   { key: 'credit', header: 'DISCOUNT CREDIT' },
   { key: 'operational', header: 'OPERATIONAL COLLECTED' },
 ];
-const PESO = '"₱"#,##0.00;-"₱"#,##0.00';
+export const PESO = '"₱"#,##0.00;-"₱"#,##0.00';
 /** Column key for other fees (shown only when an order in the export has some). */
 const OTHER_FEES = 'otherFees';
 const DISCOUNT = 'discount';
@@ -136,16 +140,16 @@ const stamp = new Intl.DateTimeFormat('en-PH', {
 });
 const catalogWidth = (name: string) => Math.min(44, Math.max(24, Math.ceil(name.length / 2) + 4));
 /** Header colour of the MUA columns (plum, white text): set apart from the gold Studio columns. */
-const MUA_FILL = 'FF6B2D5C';
+export const MUA_FILL = 'FF6B2D5C';
 const isMua = (column: CatalogColumn) => column.category === 'mua';
 /** MUA charges on an order, after its MUA discount share (centavos); 0 when its revenue terms are missing. */
 function muaBilled(row: Pick<StudentExcelRow, 'revenueTerms' | 'due'>) {
   const terms = row.revenueTerms;
   return terms && terms.studio + terms.mua + terms.unallocated === row.due ? terms.mua : 0;
 }
-const LEVEL_ORDER = ['college', 'shs'];
+export const LEVEL_ORDER = ['college', 'shs'];
 
-function pictorialDate(value: string) {
+export function pictorialDate(value: string) {
   if (!value) return null;
   const date = new Date(value.replace(' ', 'T'));
   if (!Number.isFinite(date.getTime())) return null;
@@ -155,7 +159,7 @@ function pictorialDate(value: string) {
 
 
 /** Excel sheet names: max 31 characters, none of : \ / ? * [ ], unique (case-insensitive). */
-function sheetName(wanted: string, used: Set<string>) {
+export function sheetName(wanted: string, used: Set<string>) {
   const base = wanted.replace(/[:\\/?*[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 28) || 'Sheet';
   let name = base;
   for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base.slice(0, 27 - String(n).length)} ${n}`;
@@ -274,7 +278,7 @@ export function expensesInRange(expenses: ExcelExpense[], range: DateRange = {})
  * Money out in the period: one line per expense, the TOTAL, the same total by category (SUMIF, with a
  * check that both agree), and voided expenses listed apart, not counted. The Summary links to TOTAL.
  */
-function writeExpensesSheet(workbook: Workbook, title: string, expenses: ExcelExpense[], period: string) {
+export function writeExpensesSheet(workbook: Workbook, title: string, expenses: ExcelExpense[], period: string) {
   const sheet = workbook.addWorksheet(title, {
     views: [{ state: 'frozen', ySplit: 1 }],
     properties: { tabColor: { argb: 'FF2F5D50' } },

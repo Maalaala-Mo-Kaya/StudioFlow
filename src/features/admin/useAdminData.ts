@@ -571,6 +571,7 @@ export function useAdminData() {
   const handleAddAddOn = async (
     name: string, code: string, amount: number, requiresMua: boolean,
     clientKind: PackageKind, revenueCategory: RevenueCategory | '', defaultWhenNoMua: boolean, levels: string[] = [],
+    studioShare = 0,
   ) => {
     if (!name.trim()) return;
     try {
@@ -583,6 +584,7 @@ export function useAdminData() {
         revenue_category: revenueCategory,
         default_when_no_mua: defaultWhenNoMua,
         levels,
+        studio_share: revenueCategory === 'mua' ? Number(studioShare) || 0 : 0,
         is_active: true,
       });
       loadAllData();
@@ -602,6 +604,7 @@ export function useAdminData() {
     revenueCategory: RevenueCategory | '',
     defaultWhenNoMua: boolean,
     levels: string[] = [],
+    studioShare = 0,
   ) => {
     try {
       await pb.collection('add_ons').update(id, {
@@ -613,6 +616,7 @@ export function useAdminData() {
         revenue_category: revenueCategory,
         default_when_no_mua: defaultWhenNoMua,
         levels,
+        studio_share: revenueCategory === 'mua' ? Number(studioShare) || 0 : 0,
       });
       loadAllData();
     } catch (err) {
@@ -739,7 +743,7 @@ export function useAdminData() {
   }, [registrations, payments, refunds]);
 
   /** Overall workbook: by level (as before), master (one sheet per school), one school, or walk-ins. */
-  const exportExcel = async (scope: OverallScope = { kind: 'levels' }, range: DateRange = {}, label = '') => {
+  const exportExcel = async (scope: OverallScope | { kind: 'owner' } = { kind: 'levels' }, range: DateRange = {}, label = '') => {
     if (exportingExcel) return;
     setExportingExcel(true);
     try {
@@ -756,7 +760,13 @@ export function useAdminData() {
       }
       // `mua` adds the MUA SUMMARY, per-artist and Wardrobe / shared sheets (an older server sends none).
       const mua = Array.isArray(data.mua?.lines) && Array.isArray(data.mua?.shared) ? data.mua : undefined;
-      await downloadStudentExcel({ packages: data.packages, addOns: data.addOns, rows: data.rows, mua }, scope, range, label);
+      const expenses = Array.isArray(data.expenses) ? data.expenses : undefined;
+      const excel = { packages: data.packages, addOns: data.addOns, rows: data.rows, mua, expenses };
+      if (scope.kind === 'owner') {
+        // Owner master list: Studio pages, MUA & shares apart (ownerMasterList.ts).
+        const { downloadOwnerMasterList } = await import('./ownerMasterList');
+        await downloadOwnerMasterList(excel, range);
+      } else await downloadStudentExcel(excel, scope, range, label);
     } catch (err) {
       console.error('Failed to export the student workbook:', err);
       toast.error(err instanceof ClientResponseError && err.status === 404

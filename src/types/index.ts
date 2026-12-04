@@ -348,11 +348,15 @@ export interface AddOn {
    * with levels is offered only to school clients of those levels, never to walk-in clients.
    */
   levels?: string[] | null;
+  /** MUA add-ons: pesos of the price the studio keeps (the rest is the MUA team's); 0 = none. */
+  studio_share?: number;
 }
 
 export interface RegistrationAddOn {
   auto_applied?: boolean;
   revenue_category?: RevenueCategory | '';
+  /** The MUA add-on's studio share (pesos) when it was sold. */
+  studio_share?: number;
   id?: string;
   code?: string;
   name: string;
