@@ -91,7 +91,9 @@ routerAdd("POST", "/api/studioflow/refunds", (e) => {
   const clientKey = String(body.clientKey || "").trim().slice(0, 64);
   let saved;
   e.app.runInTransaction((tx) => {
-    const account = workflow.staff(tx, e.auth, ["admin"]);
+    // The cashier or the admin gives the money back; a cashier's refund comes off their own drawer
+    // in the day close (refunded_by_id, studio_day_close.js).
+    const account = workflow.staff(tx, e.auth, ["cashier", "admin"]);
     if (clientKey) {
       // A retried request returns the refund already saved instead of refunding twice.
       const [existing] = tx.findRecordsByFilter("refunds", "client_key = {:key}", "", 1, 0, { key: clientKey });
@@ -130,7 +132,7 @@ routerAdd("POST", "/api/studioflow/refunds/{id}/signature", (e) => {
   if (!files.length || !files[0]) throw new BadRequestError("The client's signature is missing.");
   let saved;
   e.app.runInTransaction((tx) => {
-    const account = workflow.staff(tx, e.auth, ["admin"]);
+    const account = workflow.staff(tx, e.auth, ["cashier", "admin"]);
     let refund;
     try { refund = tx.findRecordById("refunds", e.request.pathValue("id")); } catch (_) { throw new NotFoundError("Refund not found."); }
     if (refund.getString("signature")) throw new ApiError(409, "The client already signed this refund. A signature can't be replaced.");

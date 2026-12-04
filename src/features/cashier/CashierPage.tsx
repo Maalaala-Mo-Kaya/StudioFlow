@@ -1,6 +1,10 @@
 import { ALL_CLIENTS } from '../../utils/clientGroup';
 import React, { useState } from 'react';
-import type { Registration } from '../../types';
+import type { Registration, RefundRecord } from '../../types';
+import { RefundModal } from '../admin/components/LedgerActionModals';
+import { PrintRefundSlipModal } from '../admin/components/PrintRefundSlipModal';
+import { refundableOf } from './refund';
+import { pb } from '../../db/pocketbase';
 import { CashierAddOnModal } from './components/CashierAddOnModal';
 import { UpdatedJobOrderPrompt } from '../receipts/UpdatedJobOrderPrompt';
 import { useToast } from '../../context/ToastContext';
@@ -29,6 +33,10 @@ export const CashierPage: React.FC = () => {
   // Add-ons the client asks for at the counter, then: print the updated job order or collect now.
   const [addOnReg, setAddOnReg] = useState<Registration | null>(null);
   const [afterAdd, setAfterAdd] = useState<{ reg: Registration; added: string[] } | null>(null);
+  // Refunds at the counter (an overpaid order after a price change, or a cancelled one): the refund
+  // popup, then its slip to print and have the client sign. It comes off this cashier's drawer.
+  const [refundReg, setRefundReg] = useState<Registration | null>(null);
+  const [refundSlip, setRefundSlip] = useState<{ registration: Registration; refund: RefundRecord } | null>(null);
   const [closingDay, setClosingDay] = useState(false);
   const [recordingExpense, setRecordingExpense] = useState(false);
 
@@ -88,6 +96,7 @@ export const CashierPage: React.FC = () => {
         onOpenPrint={(reg) => cashier.openPrintModal(reg)}
         onOpenRelease={cashier.openReleaseModal}
         onOpenAddOn={setAddOnReg}
+        onOpenRefund={setRefundReg}
         pickupMode={cashier.activeTab === 'ready'}
         onOpenNotify={cashier.openNotifyModal}
       />
@@ -112,10 +121,8 @@ export const CashierPage: React.FC = () => {
             if (hasPrintedJobOrder(saved) && (added.length || packageChanged || totalChanged)) {
               setAfterAdd({ reg: saved, added: [...added, ...(packageChanged ? [`Package: ${saved.package_snapshot?.name ?? 'changed'}`] : [])] });
             }
-            const overpaid = saved.paid_amount - saved.total_amount;
-            if (overpaid > 0) {
-              toast.warning(`JO ${saved.job_order_no} is now overpaid by ₱${overpaid.toLocaleString('en-PH', { minimumFractionDigits: 2 })}. Record the refund in Admin → Settlement & Ledger.`);
-            }
+            // Now overpaid (a lower total): give the difference back right away.
+            if (refundableOf(saved) > 0) setRefundReg(saved);
             void cashier.fetchRegistrations();
           }} />
       )}
@@ -141,6 +148,21 @@ export const CashierPage: React.FC = () => {
             if (saved.job_order_no) setAfterAdd({ reg: saved, added });
             else if (saved.balance > 0) void cashier.openPaymentModal(saved);
           }} />
+      )}
+      {refundReg && (
+        <RefundModal registration={refundReg} refundable={refundableOf(refundReg)} onClose={() => setRefundReg(null)}
+          onRefund={(refund) => pb.send<RefundRecord>('/api/studioflow/refunds', { method: 'POST', body: refund, requestKey: null })}
+          onRecorded={(refund) => {
+            const registration = refundReg;
+            setRefundReg(null);
+            setRefundSlip({ registration, refund });
+            toast.success(`${refund.refund_no}: ₱${refund.amount.toLocaleString('en-PH', { minimumFractionDigits: 2 })} given back. It comes off your drawer in Close my day.`);
+            if (registration.job_order_no) refreshClientDocuments(registration.id, toast.warning);
+            void cashier.fetchRegistrations();
+          }} />
+      )}
+      {refundSlip && (
+        <PrintRefundSlipModal registration={refundSlip.registration} refund={refundSlip.refund} justRecorded onClose={() => setRefundSlip(null)} />
       )}
       {afterAdd && (
         <UpdatedJobOrderPrompt registrationId={afterAdd.reg.id} added={afterAdd.added} cashierName={cashier.cashierName}

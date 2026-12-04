@@ -1,5 +1,6 @@
 import type { DataRequestState } from '../../../components/common/DataFeedback';
-import { CreditCard, Banknote, Printer, PackageCheck, MessageSquare, Plus } from 'lucide-react';
+import { CreditCard, Banknote, Printer, PackageCheck, MessageSquare, Plus, Undo2 } from 'lucide-react';
+import { refundableOf } from '../refund';
 import { PickupNoticeInfo } from './PickupNoticeInfo';
 import type { Registration } from '../../../types';
 import { RegistrationStatusBadge } from '../../../components/RegistrationStatusBadge';
@@ -26,6 +27,8 @@ interface CashierTableProps {
   onOpenRelease: (reg: Registration) => void;
   /** Add add-ons at the counter (open, unreleased orders). */
   onOpenAddOn?: (reg: Registration) => void;
+  /** Give back money (an overpaid or cancelled order). */
+  onOpenRefund?: (reg: Registration) => void;
   /** Ready for Pickup tab: shows when each order became ready and whether the client was told. */
   pickupMode?: boolean;
   onOpenNotify?: (reg: Registration) => void;
@@ -34,7 +37,7 @@ interface CashierTableProps {
 }
 
 export function CashierTable({
-  registrations, request, filtered, searching, onOpenPayment, onOpenEdit, editableIds, onOpenDelete, deletableIds, onOpenPrint, onOpenRelease, onOpenAddOn,
+  registrations, request, filtered, searching, onOpenPayment, onOpenEdit, editableIds, onOpenDelete, deletableIds, onOpenPrint, onOpenRelease, onOpenAddOn, onOpenRefund,
   pickupMode = false, onOpenNotify, visibleColumns,
 }: CashierTableProps) {
   const columns: DataTableColumn<Registration>[] = [
@@ -161,6 +164,16 @@ export function CashierTable({
 
           {onOpenDelete && deletableIds.has(reg.id) &&
             <RecordActionButton variant="delete" recordName={`unpaid registration for ${formatClientName(reg)}`} onClick={() => onOpenDelete(reg)} />}
+  {onOpenRefund && refundableOf(reg) > 0 && (
+          <button
+            type="button"
+            onClick={() => onOpenRefund(reg)}
+            title="Give back what the client paid above the total (or what a cancelled order holds)"
+            className="btn-tactile min-h-[36px] px-3 py-1.5 text-[11px] border border-red-600 text-red-700 bg-canvas font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Undo2 className="w-3.5 h-3.5" /> Refund {formatCurrency(refundableOf(reg), { exact: true })}
+          </button>
+        )}
   {onOpenAddOn && !['released', 'cancelled'].includes(reg.status) && (
           <button
             type="button"
@@ -221,7 +234,7 @@ export function CashierTable({
       rowClassName={() => 'hover:bg-gold-wash/50 transition'}
       renderCompactRow={(reg) => (
         <CashierMobileCard registration={reg} onOpenPayment={onOpenPayment}
-          onOpenPrint={onOpenPrint} onOpenRelease={onOpenRelease} onOpenAddOn={onOpenAddOn}
+          onOpenPrint={onOpenPrint} onOpenRelease={onOpenRelease} onOpenAddOn={onOpenAddOn} onOpenRefund={onOpenRefund}
           onOpenEdit={onOpenEdit} canEdit={editableIds.has(reg.id)}
           onOpenDelete={deletableIds.has(reg.id) ? onOpenDelete : undefined}
           onOpenNotify={pickupMode ? onOpenNotify : undefined} />
