@@ -457,7 +457,17 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
             </button>
           </div>
           {/* Downpayment: the client says how much they will pay now (any amount, less than the total). */}
-          {selectedPackageId && paymentType === 'downpayment' && onDownpaymentChange && (
+          {selectedPackageId && paymentType === 'downpayment' && onDownpaymentChange && (() => {
+            // Checked as the client types: a downpayment is at least ₱1 and less than the total.
+            const typed = downpayment.trim();
+            const liveError = typed === '' ? ''
+              : Number(typed) < 1 ? 'Enter at least ₱1.'
+              : Number(typed) >= totalAmount
+                ? `That is ${Number(typed) === totalAmount ? 'the whole total' : 'more than the total'} (${formatCurrency(totalAmount, { exact: true })}). A downpayment must be less: enter a smaller amount, or choose Full Payment.`
+                : '';
+            // The error from Next shows only while the box is still empty (a typed amount is checked live).
+            const shownError = liveError || (typed ? '' : errors.downpayment);
+            return (
             <div className="mt-3">
               <label htmlFor="registration-downpayment" className="block font-mono text-[10px] font-bold uppercase tracking-widest text-gold">
                 How much will you pay now? (₱)
@@ -469,13 +479,22 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
                 value={downpayment}
                 placeholder="e.g. 500"
                 onChange={(event) => { if (/^\d{0,7}$/.test(event.target.value)) onDownpaymentChange(event.target.value); }}
-                {...validationProps('downpayment', errors.downpayment)}
-                className="mt-1 block min-h-11 w-full max-w-56 border border-neutral-600 bg-panel px-3 text-right font-mono text-lg font-black text-ink"
+                {...validationProps('downpayment', shownError)}
+                className={`mt-1 block min-h-11 w-full max-w-56 border-2 bg-panel px-3 text-right font-mono text-lg font-black text-ink ${shownError ? 'border-red-500' : 'border-neutral-600'}`}
               />
-              <p className="mt-1 max-w-64 text-[11px] text-neutral-400">Any amount less than the total. You pay the rest before your photos are printed.</p>
-              <RegistrationFieldError field="downpayment" errors={errors} />
+              {shownError
+                ? <p id="registration-downpayment-error" role="alert" className="mt-1 max-w-64 text-[11px] font-bold text-red-400">{shownError}</p>
+                : (
+                  <p className="mt-1 max-w-64 text-[11px] text-neutral-400">
+                    Any amount less than {formatCurrency(totalAmount, { exact: true })}.
+                    {typed && Number(typed) < totalAmount
+                      ? ` You pay the other ${formatCurrency(totalAmount - Number(typed), { exact: true })} before your photos are printed.`
+                      : ' You pay the rest before your photos are printed.'}
+                  </p>
+                )}
             </div>
-          )}
+            );
+          })()}
         </div>
 
         <dl aria-live="polite" className="w-full min-w-0 space-y-3 border-t border-neutral-800 pt-3 font-mono sm:w-auto sm:border-t-0 sm:pt-0 sm:text-right">
