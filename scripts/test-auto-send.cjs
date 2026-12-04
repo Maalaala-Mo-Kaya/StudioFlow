@@ -335,6 +335,51 @@ test('a shot goes to the client the camera had when it was taken, however late i
   assert.ok(server.calls.every((call) => call.shot.takenAt <= clock.now));
 });
 
+test('Wi-Fi down: the shots still here are reported with when they were taken (the Chooser waits for them), then sent', async () => {
+  const { engine, folder, server, clock, tick, link, UploadError } = await setup();
+  server.fail = () => new UploadError('Failed to fetch', 0);
+  folder.put('A.JPG', 1000, { age: 3000 });
+  folder.put('B.JPG', 1000, { age: 2500 });
+  await engine.round();
+  tick();
+  let state = await engine.round();
+  assert.equal(state.phase, 'offline');
+  const before = clock.now;
+  // The camera is moved to the next client from another device while this laptop is offline.
+  link('CLIENT-2');
+  tick();
+  folder.put('C.JPG', 1000, { age: 0 });
+  tick();
+  await engine.round();
+  tick();
+  state = await engine.round();
+  assert.equal(state.waiting, 3);
+  assert.equal(state.unsent.length, 3, 'Every shot still here is reported.');
+  assert.equal(state.unsent.filter((time) => time < before).length, 2, 'Two were taken of CLIENT-1, before the switch.');
+  // Back online: each goes to the client it was taken of, and nothing is left to report.
+  server.fail = null;
+  for (let n = 0; n < 3; n++) { tick(); state = await engine.round(); }
+  assert.deepEqual(state.unsent, []);
+  assert.deepEqual(server.calls.filter((call) => call.client).map((call) => [call.name, call.client]),
+    [['A [TOGA CAP].JPG', 'CLIENT-1'], ['B [TOGA CAP].JPG', 'CLIENT-1'], ['C [TOGA CAP].JPG', 'CLIENT-2']]);
+});
+
+test('check before sending, Wi-Fi down: shots already checked but not sent yet are still reported', async () => {
+  const review = { on: true, byId: new Map(), byKey: new Map() };
+  const { engine, folder, server, tick, choose, UploadError } = await setup({ review });
+  folder.put('A.JPG', 1000, { age: 5000 });
+  await engine.round();
+  tick();
+  let state = await engine.round();
+  assert.equal(state.review.length, 1);
+  assert.deepEqual(state.unsent, [], 'A shot waiting to be checked is counted as "to check", not twice.');
+  server.fail = () => new UploadError('Failed to fetch', 0);
+  choose(state.review[0], { action: 'keep' });
+  tick();
+  state = await engine.round();
+  assert.deepEqual([state.phase, state.review.length, state.unsent.length], ['offline', 0, 1]);
+});
+
 test('a file time that is not this laptop\'s save time is replaced by when the file appeared', async () => {
   const { engine, folder, server, clock, tick, FILE_TIME_TRUST_MS } = await setup();
   folder.put('OLD.JPG', 1000, { age: 60 * 60_000 });

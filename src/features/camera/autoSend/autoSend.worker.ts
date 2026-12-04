@@ -14,12 +14,21 @@ import { makePreview, PREVIEW_ABOVE_BYTES, uploadPreview } from '../../../utils/
 const scope = self as unknown as {
   postMessage(message: FromWorker): void;
   onmessage: ((event: MessageEvent<ToWorker>) => void) | null;
+  addEventListener(type: 'offline', listener: () => void): void;
 };
-const uploadTimeoutMs = 180_000;
+/**
+ * An upload gets 30 s plus 4 s per MB (a slow Wi-Fi still sends 250 KB/s), at most 10 min: a
+ * connection that dropped mid-upload is given up on and the shot is sent again, instead of waiting
+ * on a fixed 3 min for every size.
+ */
+const uploadTimeoutMs = (bytes: number) => Math.min(600_000, 30_000 + Math.ceil(bytes / 250_000) * 1_000);
+/** Uploads under way: given up on at once when this laptop loses its network (sent again when it is back). */
+const inFlight = new Set<AbortController>();
+scope.addEventListener('offline', () => { for (const abort of inFlight) abort.abort(); });
 /** Ticks are every second; a gap this long means the tab was frozen or asleep. */
 const asleepAfterMs = 10_000;
 
-let config: WorkerConfig = { stationId: '', enabled: false, apiBase: '', token: '', linkedSince: null, clientId: '', types: [], source: '', review: false, reviewCounts: {} };
+let config: WorkerConfig = { stationId: '', enabled: false, apiBase: '', token: '', linkedSince: null, clientId: '', types: [], source: '', review: false, reviewCounts: {}, unsentCounts: {} };
 /** The photographer's choices made on the page: by photo upload id, and by twin key for the RAW files. */
 const decisions = new Map<string, Decision>();
 const twins = new Map<string, { at: number; decision: Decision }>();
@@ -34,7 +43,8 @@ async function uploadShot(name: string, body: Blob, uploadId: string, shot: Shot
   const { stationId, apiBase, token } = config;
   if (!stationId) throw new UploadError('Choose this device’s camera first.', 409);
   const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), uploadTimeoutMs);
+  const timer = setTimeout(() => abort.abort(), uploadTimeoutMs(body.size));
+  inFlight.add(abort);
   let response: Response;
   try {
     // The server files the shot to the client the camera had when it was taken (both times are this
@@ -51,6 +61,7 @@ async function uploadShot(name: string, body: Blob, uploadId: string, shot: Shot
     throw new UploadError(error instanceof Error ? error.message : String(error), 0);
   } finally {
     clearTimeout(timer);
+    inFlight.delete(abort);
   }
   const reply = await response.json().catch(() => ({})) as { status?: string; name?: string; message?: string; registration?: string };
   if (!response.ok) {
@@ -90,6 +101,7 @@ async function heartbeat() {
         error: current.error || (current.retrying[0] ? `Trying ${current.retrying[0].name} again: ${current.retrying[0].reason}` : ''),
         via: 'browser',
         review: config.review ? config.reviewCounts : {},
+        unsent: config.unsentCounts,
       }),
     });
     // The camera's settings come back: RAW files are sent only while "Also import RAW files" is on.

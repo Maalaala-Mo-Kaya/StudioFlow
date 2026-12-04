@@ -16,6 +16,7 @@ import { DataTable, tableActions, tableFilterControl, type DataTableColumn } fro
 import { TablePagination } from '../../components/common/TablePagination';
 import { Modal } from '../../components/common/Modal';
 import { StationTabs } from './StationTabs';
+import { useClosePhotography } from './useClosePhotography';
 import { stationButton, stationCard, StationLayout, StationStudentDetails, type StationStudent } from './StationLayout';
 
 const availability = {
@@ -122,21 +123,6 @@ interface ChooserList {
 
 export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
   const { toast } = useToast();
-  // A client still on the floor who has all their photos: the Chooser closes the photography here too
-  // (not only after Send to edits). Refused while a camera or a laptop still has shots of them.
-  const [closing, setClosing] = useState(false);
-  async function closePhotography(student: ChooserStudent) {
-    setClosing(true);
-    try {
-      await pb.send(`${workflowApi}/photography-done/${student.id}`, { method: 'POST', body: { done: true }, requestKey: null });
-      toast.success(`${student.name} is done with photos and leaves the Photo Floor.`);
-      refresh();
-    } catch (error) {
-      toast.error(workflowError(error));
-    } finally {
-      setClosing(false);
-    }
-  }
   const [search, setSearch] = useState('');
   const [pages, setPages] = useState<Partial<Record<Done, number>>>({});
   const [filter, setFilter] = useState('');
@@ -159,6 +145,10 @@ export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
   const query = new URLSearchParams({ q: search.trim(), page: String(page), selection: filter, done, school, course, day });
   const { data, loading, refreshing, error, refresh } = useWorkflowData<ChooserList>(`/chooser?${query}`);
   const filters = useWorkflowData<{ schools: FilterSchool[] }>('/chooser-filters');
+  // A client still on the floor who has all their photos: the Chooser closes the photography here too
+  // (not only after Send to edits). Refused while a camera or a laptop still has shots of them; an
+  // offline laptop may be passed over on purpose (useClosePhotography).
+  const { close: closePhotography, closing, dialog: closeDialog } = useClosePhotography(refresh);
   const schools = filters.data?.schools ?? [];
   const chosenSchool = schools.find((item) => item.id === school);
   const filtered = !!(search.trim() || done !== 'not_selected' || school || course || filter || dayMode);
@@ -323,7 +313,7 @@ export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
                 </dl>
                 {chooserActions(student)}
                 {student.onFloor && (
-                  <button type="button" className={stationButton} disabled={closing} onClick={() => void closePhotography(student)}
+                  <button type="button" className={stationButton} disabled={closing} onClick={() => void closePhotography(student.id, student.name)}
                     title="The client has all their photos: close the photography (they leave the Photo Floor)">
                     {closing ? 'Saving…' : 'Done with photos'}
                   </button>
@@ -338,6 +328,7 @@ export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
         </StationTabs>
         )}
       </>}
+      {closeDialog}
     </StationLayout>
   );
 }

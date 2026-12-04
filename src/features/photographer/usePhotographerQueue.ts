@@ -5,7 +5,7 @@ import { coalesce, mountSubscription, useRealtimeClient } from '../../hooks/useR
 import type { Registration } from '../../types';
 import { playStudioChime } from '../../utils/audio';
 import { useToast } from '../../context/ToastContext';
-import { workflowError } from '../../hooks/useWorkflowData';
+import { CAMERA_STAYED, isNoConnection, workflowError } from '../../hooks/useWorkflowData';
 
 export function usePhotographerQueue() {
   const { toast } = useToast();
@@ -88,7 +88,7 @@ export function usePhotographerQueue() {
         playStudioChime();
         return true;
       } catch (err) {
-        toast.error(workflowError(err));
+        toast.error(isNoConnection(err) ? CAMERA_STAYED : workflowError(err));
         return false;
       } finally {
         void fetchLiveQueue();

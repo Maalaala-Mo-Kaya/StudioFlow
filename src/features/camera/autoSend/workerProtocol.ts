@@ -31,6 +31,8 @@ export interface WorkerConfig {
   review: boolean;
   /** Shots waiting to be checked here, per client (the heartbeat tells the server: the Chooser waits for them). */
   reviewCounts: Record<string, number>;
+  /** Shots still to send from here (checked or not needing a check), per client: the Chooser waits for them too. */
+  unsentCounts: Record<string, number>;
 }
 
 /** A choice made on the page, for one photo (and through `key`, its RAW twin). */
