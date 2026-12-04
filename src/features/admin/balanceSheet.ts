@@ -95,16 +95,19 @@ const summary = (totals: Totals, money: (centavos: number) => string) =>
   + ` · ${totals.owing} with a balance`;
 const stamp = () => new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' }).format(new Date());
 
-// ---------- Word (black and white: no colours or fills, to save ink) ----------
+// ---------- Word (black and white, except the black and gold column headings) ----------
 
 /** The balance column: what is still owed, nothing, or what was paid above the total (in brackets). */
 const balanceText = (one: Student, money: (centavos: number) => string) =>
   (one.balance < 0 ? `(${money(-one.balance)})` : money(one.balance));
-const HEADERS = ['#', 'JO No.', 'Student', 'Course', 'Package', 'Total', 'Paid', 'Balance', 'Status'];
+const HEADERS = ['#', 'JO No.', 'Student', 'Course', 'Package', 'Total', 'Paid', 'Balance'];
+/** Column headings: gold on black (the studio's colours); the rest of the sheet stays black and white. */
+const HEAD_FILL = '000000';
+const HEAD_GOLD = 'D4AF37';
 
 function toDocx(schools: School[], options: BalanceOptions): Blob {
   const parts: string[] = [];
-  const widths = [400, 800, 2480, 800, 950, 1250, 1250, 1250, 900];
+  const widths = [400, 800, 3380, 800, 950, 1250, 1250, 1250];
   schools.forEach((school, index) => {
     parts.push(para(run(school.name.toUpperCase(), { bold: true, size: 32 }), { after: 0, pageBreak: index > 0 }));
     parts.push(para(run(`Student balances · ${rangeLabel(options.range)}${options.onlyBalance ? ' · students with a balance only' : ''}`, { size: 20 }), { after: 0 }));
@@ -119,11 +122,11 @@ function toDocx(schools: School[], options: BalanceOptions): Blob {
         const rows: (string | Cell)[][] = section.students.map((one, i) => {
           const owes = one.balance > 0;
           return [String(i + 1), one.jobOrder || '—', one.name, one.course, one.packageCode || '—', peso(one.due), peso(one.paid),
-            { text: balanceText(one, peso), bold: owes }, { text: one.status, bold: owes }];
+            { text: balanceText(one, peso), bold: owes }];
         });
         rows.push(['', '', { text: 'SECTION TOTAL', bold: true }, '', '', { text: peso(section.due), bold: true },
-          { text: peso(section.paid), bold: true }, { text: peso(section.balance), bold: true }, { text: `${section.owing} owe`, bold: true }]);
-        parts.push(table(HEADERS, rows, widths, [5, 6, 7], { headerFill: '', borderColor: '000000' }));
+          { text: peso(section.paid), bold: true }, { text: peso(section.balance), bold: true }]);
+        parts.push(table(HEADERS, rows, widths, [5, 6, 7], { headerFill: HEAD_FILL, headerColor: HEAD_GOLD, borderColor: '000000' }));
       }
     }
   });
@@ -131,7 +134,7 @@ function toDocx(schools: School[], options: BalanceOptions): Blob {
   return docxBlob(parts.join(''));
 }
 
-// ---------- PDF (letter, portrait; black and white) ----------
+// ---------- PDF (letter, portrait; black and white, gold on black column headings) ----------
 
 async function toPdf(schools: School[], options: BalanceOptions): Promise<Blob> {
   const doc = new jsPDF({ unit: 'pt', format: 'letter' });
@@ -139,10 +142,9 @@ async function toPdf(schools: School[], options: BalanceOptions): Promise<Blob> 
   const width = 540;
   const bottom = 792 - 40;
   const columns = [
-    { title: '#', width: 18, right: false }, { title: 'JO No.', width: 36, right: false }, { title: 'Student', width: 150, right: false },
+    { title: '#', width: 18, right: false }, { title: 'JO No.', width: 36, right: false }, { title: 'Student', width: 194, right: false },
     { title: 'Course', width: 44, right: false }, { title: 'Package', width: 54, right: false },
-    { title: 'Total', width: 60, right: true }, { title: 'Paid', width: 60, right: true }, { title: 'Balance', width: 64, right: true },
-    { title: 'Status', width: 54, right: false },
+    { title: 'Total', width: 64, right: true }, { title: 'Paid', width: 64, right: true }, { title: 'Balance', width: 66, right: true },
   ];
   let y = 0;
   let heading = '';
@@ -157,18 +159,18 @@ async function toPdf(schools: School[], options: BalanceOptions): Promise<Blob> 
     }
   };
   const room = (height: number) => { if (y + height > bottom) newPage(false); };
-  // Header: bold titles between two lines (no fill).
+  // Header: gold titles on a black band.
   const headerRow = () => {
     room(30);
-    doc.setLineWidth(0.8).line(left, y - 10, left + width, y - 10);
-    doc.setFont('helvetica', 'bold').setFontSize(8);
+    doc.setFillColor(0, 0, 0).rect(left, y - 10, width, 14, 'F');
+    doc.setFont('helvetica', 'bold').setFontSize(8).setTextColor(212, 175, 55);
     let x = left;
     for (const column of columns) {
       doc.text(column.title, column.right ? x + column.width - 4 : x + 3, y, { align: column.right ? 'right' : 'left' });
       x += column.width;
     }
-    doc.line(left, y + 3, left + width, y + 3);
-    y += 13;
+    doc.setTextColor(0);
+    y += 14;
   };
   /** `strong`: these columns in bold (what is owed); `total`: the section's total line (a rule above). */
   const row = (cells: string[], o: { strong?: number[]; total?: boolean } = {}) => {
@@ -213,9 +215,9 @@ async function toPdf(schools: School[], options: BalanceOptions): Promise<Blob> 
         headerRow();
         section.students.forEach((one, i) => {
           row([String(i + 1), one.jobOrder || '-', one.name, one.course, one.packageCode || '-',
-            pesoPdf(one.due), pesoPdf(one.paid), balanceText(one, pesoPdf), one.status], { strong: one.balance > 0 ? [7, 8] : [] });
+            pesoPdf(one.due), pesoPdf(one.paid), balanceText(one, pesoPdf)], { strong: one.balance > 0 ? [7] : [] });
         });
-        row(['', '', 'SECTION TOTAL', '', '', pesoPdf(section.due), pesoPdf(section.paid), pesoPdf(section.balance), `${section.owing} owe`], { total: true });
+        row(['', '', 'SECTION TOTAL', '', '', pesoPdf(section.due), pesoPdf(section.paid), pesoPdf(section.balance)], { total: true });
         y += 10;
       }
     }
