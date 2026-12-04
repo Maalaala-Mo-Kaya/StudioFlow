@@ -26,6 +26,8 @@ export interface MuaPayoutLine {
   /** The client's payments cover the order's MUA part (MUA is paid first), or the whole order is paid. */
   paidInFull: boolean;
   balance: number;
+  /** The charges this service was for: "add_on:<id>" / "package:<id>" (missing from older servers). */
+  sources?: string[];
 }
 
 /** A shared MUA charge (e.g. Wardrobe): money for the MUA team as a whole, split outside the system. */

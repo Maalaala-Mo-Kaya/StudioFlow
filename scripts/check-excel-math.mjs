@@ -434,8 +434,31 @@ async function run() {
       if (!near(billed, 900)) fail(label, `MUA billed is ${billed}, expected 900`);
       if (!near(share, 180)) fail(label, `studio share is ${share}, expected 180 (2 × ₱90)`);
       if (!near(team, 720)) fail(label, `MUA team share is ${team}, expected 720`);
-      const check = muaRows.findIndex((row) => String(row?.[4] ?? '').startsWith('Check: STUDIO SHARE'));
-      if (check < 0 || !near(num(value('MUA & SHARES', check, 7)), 0)) fail(label, `share check is ${check < 0 ? 'missing' : value('MUA & SHARES', check, 7)}, must be 0`);
+      // SHARES BY ADD-ON (its own sheet): the total share matches the MUA page.
+      const shareRows = sheets['SHARES BY ADD-ON'];
+      const shareCheck = shareRows ? shareRows.findIndex((row) => String(row?.[1] ?? '').startsWith('Check: STUDIO SHARE')) : -1;
+      if (shareCheck < 0 || !near(num(value('SHARES BY ADD-ON', shareCheck, 6)), 0)) fail(label, 'SHARES BY ADD-ON check is missing or not 0');
+      if (muaRows.some((row) => String(row?.[4] ?? '') === 'STUDIO SHARE BY MUA ADD-ON')) fail(label, 'the share table is still on the MUA page');
+      // MUA BY ARTIST: case D's makeup was done by Excel Artist (₱450, studio share ₱90); case C's is not done yet.
+      const whoRows = sheets['MUA BY ARTIST'];
+      if (!whoRows) fail(label, 'missing the MUA BY ARTIST sheet');
+      else {
+        const who = (name) => whoRows.findIndex((row, r) => r >= 4 && row?.[0] === name);
+        const artist = who('Excel Artist');
+        const waitingRow = who('Not done yet');
+        if (artist < 0 || waitingRow < 0) fail(label, 'MUA BY ARTIST lacks the artist or the not-done line');
+        else {
+          const got = (r, c) => num(value('MUA BY ARTIST', r, c));
+          if (!near(got(artist, 6), 450) || !near(got(artist, 7), 90) || !near(got(artist, 8), 360)) {
+            fail(label, `Excel Artist: billed ${got(artist, 6)}, share ${got(artist, 7)}, theirs ${got(artist, 8)}; expected 450 / 90 / 360`);
+          }
+          if (!near(got(waitingRow, 6), 450)) fail(label, `Not done yet is ${got(waitingRow, 6)}, expected 450`);
+        }
+        const check = whoRows.findIndex((row) => String(row?.[0] ?? '').startsWith('Check: BILLED'));
+        if (check < 0 || !near(num(value('MUA BY ARTIST', check, 6)), 0)) fail(label, 'MUA BY ARTIST check is missing or not 0');
+      }
+      const artistCol = head.findIndex((cell) => String(cell ?? '').startsWith('ARTIST'));
+      if (!muaRows.some((row) => row?.[artistCol] === 'Excel Artist')) fail(label, 'the MUA page does not say who did the makeup');
       // All the cash of the active orders = Studio part + MUA part; all that is owed = Studio balance + MUA still to collect.
       const cash = active.reduce((s, reg) => s + net(reg), 0) / 100;
       const owed = active.reduce((s, reg) => s + Math.max(0, cents(reg.total_amount) - net(reg)), 0) / 100;
