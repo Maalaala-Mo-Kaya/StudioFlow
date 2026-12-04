@@ -67,10 +67,15 @@ export interface MyDayClose {
   /** The earliest day the cashier may still close. */
   earliest: string;
   cashierName: string;
+  /**
+   * Blind count: the admin's switch is on and this cashier hasn't counted the day yet. `row` then
+   * carries only how many payments, refunds and expenses there were, no amounts (don't read them).
+   */
+  blind?: boolean;
   row: DayCloseRow | null;
 }
 
-export interface DayCloseReport { from: string; to: string; rows: DayCloseRow[] }
+export interface DayCloseReport { from: string; to: string; rows: DayCloseRow[]; /** The blind count switch (admin report only). */ blind?: boolean }
 
 export const totalOf = (values: Partial<MethodAmounts> | null | undefined) =>
   DAY_CLOSE_METHODS.reduce((sum, method) => sum + Math.round((values?.[method] ?? 0) * 100), 0) / 100;

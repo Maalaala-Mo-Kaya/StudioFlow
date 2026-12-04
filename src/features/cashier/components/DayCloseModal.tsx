@@ -5,7 +5,7 @@ import { workflowError } from '../../../hooks/useWorkflowData';
 import {
   DAY_CLOSE_METHODS, METHOD_LABELS, changedAfterCount, differenceLabel, peso, totalOf, type DayCloseRecord, type MethodAmounts, type MyDayClose,
 } from '../dayClose';
-import { loadMyDay, saveDayClose } from '../dayCloseApi';
+import { addDayCloseNote, loadMyDay, saveDayClose } from '../dayCloseApi';
 
 const blank = { cash: '', gcash: '', maya: '', card: '' };
 const amountPattern = /^\d{0,9}(\.\d{0,2})?$/;
@@ -20,6 +20,8 @@ const timeOf = (value: string) => {
  * Close my day: the cashier counts the drawer and the e-wallet / card totals; the server compares
  * them with the payments and refunds of the day and keeps the count. The result shows at once, and
  * the admin and the owner (online) see exactly the same figures.
+ * Blind count (the admin's switch): until the day's first count is saved, what the system expects is
+ * not shown; the result shows after saving, and a count that is off gets its note then.
  */
 export const DayCloseModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const [day, setDay] = useState('');
@@ -45,19 +47,22 @@ export const DayCloseModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
   useEffect(() => { void load(''); }, [load]);
 
   const row = data?.day === day ? data.row : null;
+  // Blind count: the row has no amounts until this day is counted.
+  const blind = Boolean(data?.blind && data.day === day);
+  const figures = blind ? null : row;
   const last = row?.close ?? null;
   // A recount starts from the change fund of the last count (forgetting it would read as over).
   const lastFloat = last?.float ?? 0;
   useEffect(() => { if (lastFloat > 0) setFloat((current) => (current.trim() === '' ? String(lastFloat) : current)); }, [lastFloat, day]);
   // Expected now, as the server will work it out (cash also holds the change fund).
   const expected: MethodAmounts = {
-    cash: (row?.expected.cash ?? 0) + toNumber(float),
-    gcash: row?.expected.gcash ?? 0, maya: row?.expected.maya ?? 0, card: row?.expected.card ?? 0,
+    cash: (figures?.expected.cash ?? 0) + toNumber(float),
+    gcash: figures?.expected.gcash ?? 0, maya: figures?.expected.maya ?? 0, card: figures?.expected.card ?? 0,
   };
   const entered = DAY_CLOSE_METHODS.some((method) => counted[method].trim() !== '');
   const difference = Object.fromEntries(DAY_CLOSE_METHODS.map((method) =>
     [method, Math.round((toNumber(counted[method]) - expected[method]) * 100) / 100])) as MethodAmounts;
-  const off = totalOf(difference) !== 0 || DAY_CLOSE_METHODS.some((method) => difference[method] !== 0);
+  const off = !blind && (totalOf(difference) !== 0 || DAY_CLOSE_METHODS.some((method) => difference[method] !== 0));
 
   const submit = async () => {
     if (saving || !data) return;
@@ -113,6 +118,15 @@ export const DayCloseModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
           </label>
 
           {saved && <Result record={saved} />}
+          {saved && !saved.note && totalOf(saved.difference) !== 0 && (
+            <NoteAfterCount record={saved} onSaved={(record) => setSaved(record)} />
+          )}
+          {blind && !saved && (
+            <p className="m-0 border border-gold bg-gold-wash p-3 text-xs text-ink">
+              <b>Blind count:</b> count what is really in the drawer and type it in. What the system expects shows after you save,
+              with the difference. If it is off, you can then add a note saying why.
+            </p>
+          )}
 
           {row?.afterClose && changedAfterCount(row.afterClose) && !saved && (
             <p role="alert" className="m-0 flex gap-2 border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
@@ -131,9 +145,9 @@ export const DayCloseModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
               <thead>
                 <tr className="border-b-2 border-line text-left text-[10px] uppercase tracking-wider text-neutral-600">
                   <th className="py-2 pr-2">Method</th>
-                  <th className="py-2 pr-2 text-right">System says</th>
+                  {!blind && <th className="py-2 pr-2 text-right">System says</th>}
                   <th className="py-2 pr-2 text-right">You counted</th>
-                  <th className="py-2 text-right">Difference</th>
+                  {!blind && <th className="py-2 text-right">Difference</th>}
                 </tr>
               </thead>
               <tbody>
@@ -142,20 +156,21 @@ export const DayCloseModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
                     <td className="py-2 pr-2 font-black uppercase">
                       {method === 'cash' ? 'Cash in drawer' : METHOD_LABELS[method]}
                       {method === 'cash' && toNumber(float) > 0 && <span className="block text-[10px] font-normal normal-case text-neutral-500">with the {peso(toNumber(float))} change fund</span>}
-                      {method === 'cash' && (row?.spent ?? 0) > 0 && <span className="block text-[10px] font-normal normal-case text-neutral-500">less {peso(row?.spent ?? 0)} expenses paid from the drawer</span>}
+                      {method === 'cash' && (figures?.spent ?? 0) > 0 && <span className="block text-[10px] font-normal normal-case text-neutral-500">less {peso(figures?.spent ?? 0)} expenses paid from the drawer</span>}
+                      {method === 'cash' && blind && <span className="block text-[10px] font-normal normal-case text-neutral-500">the whole drawer, change fund included</span>}
                     </td>
-                    <td className="py-2 pr-2 text-right font-mono">{peso(expected[method])}</td>
+                    {!blind && <td className="py-2 pr-2 text-right font-mono">{peso(expected[method])}</td>}
                     <td className="w-36 py-2 pr-2">{input(counted[method], (value) => setCounted((current) => ({ ...current, [method]: value })), `${METHOD_LABELS[method]} counted`)}</td>
-                    <td className={`py-2 text-right font-mono font-bold ${!entered ? 'text-neutral-400' : difference[method] === 0 ? 'text-emerald-700' : 'text-red-700'}`}>
+                    {!blind && <td className={`py-2 text-right font-mono font-bold ${!entered ? 'text-neutral-400' : difference[method] === 0 ? 'text-emerald-700' : 'text-red-700'}`}>
                       {entered ? differenceLabel(difference[method]) : '—'}
-                    </td>
+                    </td>}
                   </tr>
                 ))}
                 <tr className="font-black">
                   <td className="py-2 pr-2 uppercase">Total</td>
-                  <td className="py-2 pr-2 text-right font-mono">{peso(totalOf(expected))}</td>
+                  {!blind && <td className="py-2 pr-2 text-right font-mono">{peso(totalOf(expected))}</td>}
                   <td className="py-2 pr-2 text-right font-mono">{entered ? peso(DAY_CLOSE_METHODS.reduce((sum, method) => sum + toNumber(counted[method]), 0)) : '—'}</td>
-                  <td className={`py-2 text-right font-mono ${!entered ? 'text-neutral-400' : off ? 'text-red-700' : 'text-emerald-700'}`}>{entered ? differenceLabel(totalOf(difference)) : '—'}</td>
+                  {!blind && <td className={`py-2 text-right font-mono ${!entered ? 'text-neutral-400' : off ? 'text-red-700' : 'text-emerald-700'}`}>{entered ? differenceLabel(totalOf(difference)) : '—'}</td>}
                 </tr>
               </tbody>
             </table>
@@ -205,6 +220,42 @@ export const DayCloseModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
     </Modal>
   );
 };
+
+/** The note of a count that came out off and was saved without one (a blind count). */
+function NoteAfterCount({ record, onSaved }: { record: DayCloseRecord; onSaved: (record: DayCloseRecord) => void }) {
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const save = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      onSaved(await addDayCloseNote(record.id, note.trim()));
+    } catch (err) {
+      setError(workflowError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-2 border border-red-300 bg-panel p-3 text-xs">
+      <label className="block text-[11px] font-black uppercase tracking-wider text-ink">
+        Why is it off? <span className="text-red-700">(the owner reads this)</span>
+        <textarea value={note} maxLength={500} rows={2} onChange={(event) => setNote(event.target.value)}
+          placeholder="e.g. ₱200 change given twice to JO 01234"
+          className="mt-1 block w-full border border-neutral-400 bg-panel p-2 font-sans text-xs normal-case tracking-normal text-ink" />
+      </label>
+      {error && <p role="alert" className="m-0 text-red-700">{error}</p>}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[11px] text-neutral-600">Or count the drawer again: a recount is saved beside this count.</span>
+        <button type="button" onClick={() => void save()} disabled={busy || note.trim().length < 3}
+          className="btn-tactile min-h-10 bg-gold px-4 text-[11px] font-black uppercase tracking-wider text-on-gold cursor-pointer disabled:opacity-50">
+          {busy ? 'Saving…' : 'Save the note'}
+        </button>
+      </div>
+    </div>
+  );
+}
 
 function Result({ record }: { record: DayCloseRecord }) {
   const total = totalOf(record.difference);
