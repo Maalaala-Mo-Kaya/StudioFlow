@@ -12,6 +12,16 @@ export function saveDayClose(body: { day: string; float: number; counted: Method
   return pb.send<DayCloseRecord>('/api/studioflow/day-close', { method: 'POST', body, requestKey: null });
 }
 
+/** The note of a count saved without one (a blind count that came out off). */
+export function addDayCloseNote(id: string, note: string) {
+  return pb.send<DayCloseRecord>(`/api/studioflow/day-close/${id}/note`, { method: 'POST', body: { note }, requestKey: null });
+}
+
+/** The blind count switch (admin). */
+export function setBlindCount(on: boolean) {
+  return pb.send<{ blind: boolean }>('/api/studioflow/day-close/blind', { method: 'POST', body: { on }, requestKey: null });
+}
+
 export function loadDayCloseReport(from: string, to: string) {
   return pb.send<DayCloseReport>('/api/studioflow/day-close/report', { query: { from, to }, requestKey: null, cache: 'no-store' });
 }

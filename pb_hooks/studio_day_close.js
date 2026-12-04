@@ -12,6 +12,11 @@
 // - The figures are live: a payment recorded after the count, or a payment voided later, shows as a
 //   change since the count (`afterClose`), so nothing moves silently.
 // - "Today" is the studio day in Asia/Manila (UTC+8).
+// - Blind count (studio_settings.day_close_blind, the admin's switch): a cashier doesn't see what the
+//   system expects (amounts per method, the difference) until they have saved a count for that day, so
+//   they count what is really in the drawer instead of typing the expected figure. The count then
+//   needs no note to save; the result shows after saving, and a note can be added to it (addNote).
+//   Recounts stay on record, so the admin sees the first, blind count. The admin is never blind.
 const METHODS = ["cash", "gcash", "maya", "card"];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** How far back a cashier may still close a day they forgot. */
@@ -188,6 +193,48 @@ function report(app, from, to, cashierId) {
   return { from, to, methods: METHODS, rows };
 }
 
+/** Is the blind count switched on? */
+function blindOn(app) {
+  try { return app.findFirstRecordByData("studio_settings", "key", "main").getBool("day_close_blind"); } catch (_) { return false; }
+}
+
+/** Turns the blind count on or off (admin). */
+function setBlind(app, on) {
+  const settings = app.findFirstRecordByData("studio_settings", "key", "main");
+  settings.set("day_close_blind", Boolean(on));
+  app.save(settings);
+}
+
+/** A cashier's day before their first count, in a blind count: no amounts, only how many records. */
+function hideFigures(row) {
+  return {
+    day: row.day, cashierId: row.cashierId, cashierName: row.cashierName,
+    payments: row.payments, voids: row.voids, refunds: row.refunds, expenses: row.expenses,
+    collected: null, refunded: null, voided: null, expected: null, expectedTotal: null, spent: null,
+    receipts: [], expenseNos: [], close: null, closes: 0, history: [], afterClose: null, difference: null, status: "open",
+  };
+}
+
+/**
+ * Adds the note to a count saved without one (a blind count that came out off). Only the cashier
+ * who counted, only while it has no note; the count itself never changes.
+ */
+function addNote(app, account, id, value) {
+  const note = String(value ?? "").trim().replace(/\s+/g, " ").slice(0, 500);
+  if (note.length < 3) throw new BadRequestError("Write the note (at least 3 characters).");
+  let saved;
+  app.runInTransaction((tx) => {
+    let record;
+    try { record = tx.findRecordById("cashier_day_closes", id); } catch (_) { throw new NotFoundError("Count not found."); }
+    if (record.getString("cashier_id") !== account.id) throw new ForbiddenError("Only the cashier who counted can add its note.");
+    if (record.getString("note")) throw new ApiError(409, "This count already has its note.");
+    record.set("note", note);
+    tx.save(record);
+    saved = closeSummary(record);
+  });
+  return saved;
+}
+
 /** Reads a counted amount in pesos (0 when blank). */
 function amount(value, label) {
   if (value === undefined || value === null || value === "") return 0;
@@ -222,7 +269,9 @@ function close(app, account, body) {
     const difference = zero();
     for (const method of METHODS) difference[method] = counted[method] - expected[method];
     const off = METHODS.some((method) => difference[method] !== 0);
-    if (off && note.length < 3) {
+    // Blind count: the cashier couldn't know it is off, so the note is asked for after saving.
+    const blind = account.getString("role") !== "admin" && blindOn(tx);
+    if (off && note.length < 3 && !blind) {
       throw new ApiError(422, "The count is " + (sum(difference) < 0 ? "short" : "over") + " by ₱" + (Math.abs(sum(difference)) / 100).toFixed(2)
         + ". Count again, or write a note saying why.");
     }
@@ -248,4 +297,4 @@ function close(app, account, body) {
   return saved;
 }
 
-module.exports = { METHODS, close, closeSummary, report, today, addDays, validDay, CLOSE_BACK_DAYS };
+module.exports = { METHODS, addNote, blindOn, close, closeSummary, hideFigures, report, setBlind, today, addDays, validDay, CLOSE_BACK_DAYS };

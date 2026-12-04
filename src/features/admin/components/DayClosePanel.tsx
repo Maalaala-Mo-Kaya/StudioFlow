@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { ClipboardCheck, Download } from 'lucide-react';
+import { ClipboardCheck, Download, EyeOff } from 'lucide-react';
 import { DataFeedback } from '../../../components/common/DataFeedback';
 import { DataTable, type DataTableColumn } from '../../../components/common/DataTable';
-import { useWorkflowData } from '../../../hooks/useWorkflowData';
+import { useWorkflowData, workflowError } from '../../../hooks/useWorkflowData';
+import { setBlindCount } from '../../cashier/dayCloseApi';
 import { clampDay, useStudioCalendar } from '../../../hooks/useStudioCalendar';
 import { downloadBlob } from '../../../utils/downloadBlob';
 import { stationButton, stationCard } from '../../workflow/StationLayout';
@@ -27,6 +28,22 @@ export const DayClosePanel: React.FC = () => {
   const [open, setOpen] = useState<DayCloseRow | null>(null);
   const [exporting, setExporting] = useState(false);
   const rows = report?.rows ?? [];
+  // Blind count switch: cashiers count without seeing what the system expects.
+  const [switching, setSwitching] = useState(false);
+  const [switchError, setSwitchError] = useState('');
+  const blind = Boolean(report?.blind);
+  const toggleBlind = async () => {
+    setSwitching(true);
+    setSwitchError('');
+    try {
+      await setBlindCount(!blind);
+      refresh();
+    } catch (err) {
+      setSwitchError(workflowError(err));
+    } finally {
+      setSwitching(false);
+    }
+  };
   const count = (status: DayCloseRow['status']) => rows.filter((row) => row.status === status).length;
 
   const exportExcel = async () => {
@@ -53,7 +70,8 @@ export const DayClosePanel: React.FC = () => {
     { id: 'difference', header: 'Difference', align: 'right', minWidth: 110, cell: (row) => row.difference
       ? <span className={totalOf(row.difference) === 0 ? 'text-emerald-700' : 'font-black text-red-700'}>{differenceLabel(totalOf(row.difference))}</span> : '—' },
     { id: 'payments', header: 'Payments', align: 'right', width: 80, accessor: (row) => row.payments },
-    { id: 'note', header: 'Note', minWidth: 160, cell: (row) => <span className="font-sans text-[11px] text-neutral-600">{row.close?.note || ''}</span> },
+    { id: 'note', header: 'Note', minWidth: 160, cell: (row) => <span className="font-sans text-[11px] text-neutral-600">{row.close?.note
+      || (row.close && totalOf(row.close.difference) !== 0 ? <i className="text-red-700">Off, no note yet</i> : '')}</span> },
   ];
 
   return (
@@ -81,6 +99,23 @@ export const DayClosePanel: React.FC = () => {
           </button>
         </div>
       </div>
+      {report && (
+        <div className={`flex flex-wrap items-center justify-between gap-3 border p-3 text-xs ${blind ? 'border-gold bg-gold-wash' : 'border-line bg-panel'}`}>
+          <p className="m-0 min-w-0 flex-1">
+            <b className="inline-flex items-center gap-1.5 uppercase"><EyeOff className="size-3.5 text-gold" aria-hidden="true" /> Blind count: {blind ? 'on' : 'off'}</b>
+            <span className="block text-[11px] text-neutral-600">
+              {blind
+                ? 'Cashiers count the drawer without seeing what the system expects. They see the result after saving, and add a note when it is off. Recounts stay on record, so the first, blind count is always here.'
+                : 'Cashiers see what the system expects while they count, so they could type that figure instead of counting. Turn this on to have them count first and see the result after saving.'}
+            </span>
+            {switchError && <span role="alert" className="block font-bold text-red-700">{switchError}</span>}
+          </p>
+          <button type="button" role="switch" aria-checked={blind} disabled={switching} onClick={() => void toggleBlind()}
+            className={`${stationButton} ${blind ? '' : '!bg-panel !text-ink'}`}>
+            {switching ? 'Saving…' : blind ? 'Turn off' : 'Turn on'}
+          </button>
+        </div>
+      )}
       <DataFeedback {...calendar} loadingMessage="Loading available dates…" />
       {report && rows.length > 0 && (
         <p role="status" className={`m-0 border p-2.5 text-xs font-bold ${count('difference') ? 'border-red-300 bg-red-50 text-red-800'

@@ -3414,6 +3414,35 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     const visible = (await send(records('cashier_day_closes') + '?perPage=200', { token: cashier })).payload.items;
     assert.ok(visible.length >= 2 && visible.every((item) => item.cashier_id === me.id));
     assert.deepEqual((await send(records('cashier_day_closes') + '?perPage=200', { token: photographer })).payload.items, []);
+
+    // Blind count: the admin's switch. A cashier who hasn't counted the day sees no amounts.
+    await send(api + '/day-close/blind', { method: 'POST', token: cashier, body: { on: true }, status: 403 });
+    assert.deepEqual((await send(api + '/day-close/blind', { method: 'POST', token: admin, body: { on: true } })).payload, { blind: true });
+    assert.equal((await send(`${api}/day-close/report?from=${day.day}&to=${day.day}`, { token: admin })).payload.blind, true);
+    const second = await createStaff('blindcashier', 'cashier');
+    const blindClient = await register(pkg, []);
+    await send(records('payments'), { token: second.token, method: 'POST', body: {
+      registration: blindClient.id, amount: blindClient.total_amount, cashier_name: 'Blind cashier', payment_type: 'full',
+      payment_method: 'cash', cash_tendered: blindClient.total_amount,
+    } });
+    const hidden = (await send(api + '/day-close', { token: second.token })).payload;
+    assert.equal(hidden.blind, true);
+    assert.deepEqual([hidden.row.payments, hidden.row.expected, hidden.row.expectedTotal, hidden.row.collected], [1, null, null, null]);
+    // Off, with no note: saved anyway (the cashier couldn't know), and the note is added after.
+    const blindCount = (await send(api + '/day-close', { method: 'POST', token: second.token,
+      body: { day: day.day, counted: { cash: blindClient.total_amount - 50 } } })).payload;
+    assert.deepEqual([sum(blindCount.difference), blindCount.note], [-50, '']);
+    await send(`${api}/day-close/${blindCount.id}/note`, { method: 'POST', token: cashier, body: { note: 'Not mine' }, status: 403 });
+    const noted = (await send(`${api}/day-close/${blindCount.id}/note`, { method: 'POST', token: second.token, body: { note: ' Short by 50, change ' } })).payload;
+    assert.equal(noted.note, 'Short by 50, change');
+    await send(`${api}/day-close/${blindCount.id}/note`, { method: 'POST', token: second.token, body: { note: 'Again' }, status: 409 });
+    // Counted: the figures show again.
+    const shown = (await send(api + '/day-close', { token: second.token })).payload;
+    assert.deepEqual([shown.blind, shown.row.expected.cash], [false, blindClient.total_amount]);
+    // The admin is never blind; off again, an off count needs its note at once.
+    assert.equal((await send(api + '/day-close', { token: admin })).payload.blind, false);
+    await send(api + '/day-close/blind', { method: 'POST', token: admin, body: { on: false } });
+    await send(api + '/day-close', { method: 'POST', token: second.token, body: { day: day.day, counted: { cash: 1 } }, status: 422 });
   });
 
   await t.test('packages for some school levels only: the kiosk catalog says which, the server refuses the wrong level', async () => {

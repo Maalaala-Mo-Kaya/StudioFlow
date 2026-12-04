@@ -22,7 +22,7 @@ export const CashierExpenseModal: React.FC<{ onClose: () => void }> = ({ onClose
   // Cash this cashier took in today (after refunds and expenses), for the "more than your drawer" warning.
   const [drawerCash, setDrawerCash] = useState<number>();
   const loadDrawer = useCallback(() => {
-    loadMyDay().then((day) => setDrawerCash(day.row?.expected.cash ?? 0)).catch(() => setDrawerCash(undefined));
+    loadMyDay().then((day) => setDrawerCash(day.blind ? undefined : day.row?.expected.cash ?? 0)).catch(() => setDrawerCash(undefined));
   }, []);
   useEffect(() => { loadDrawer(); }, [loadDrawer]);
   const changed = () => { refresh(); loadDrawer(); };
