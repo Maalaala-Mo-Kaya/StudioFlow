@@ -21,7 +21,8 @@ export function CashierRegistrationEditor({ id, sessionTypes, onClose, onSaved }
   id: string;
   sessionTypes: SessionType[];
   onClose: () => void;
-  onSaved: (record: Registration) => void;
+  /** The saved job order, and how it was before (to offer the updated job order and the new balance). */
+  onSaved: (record: Registration, before: Registration) => void;
 }) {
   const [data, setData] = useState<EditData | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -42,7 +43,8 @@ export function CashierRegistrationEditor({ id, sessionTypes, onClose, onSaved }
       pb.send<string[]>('/api/studioflow/cashier-editable-registrations', { query: { id }, cache: 'no-store', signal }),
     ]).then(([registration, organizations, courses, packages, addOns, levels, schoolCourses, eligible]) => {
       if (signal.aborted) return;
-      if (!eligible.includes(id) || registration.status !== 'pending_payment' || registration.paid_amount !== 0 || registration.job_order_no) {
+      // Unpaid and paid job orders alike (not a cancelled one: restore it first).
+      if (!eligible.includes(id) || registration.status === 'cancelled') {
         setFailure({ attempt, ineligible: true });
       } else {
         setData({ registration, organizations, courses, packages, addOns, levels, schoolCourses });
@@ -59,7 +61,7 @@ export function CashierRegistrationEditor({ id, sessionTypes, onClose, onSaved }
     return (
       <Modal title="Edit Client" subtitle={`Registration ${id}`} onClose={onClose} size="xl" fixedHeight>
         <DataFeedback loading={!error} loadingMessage="Loading registration…"
-          error={error?.ineligible ? 'This client is no longer eligible for editing. Check for a payment or an issued job order.'
+          error={error?.ineligible ? 'This job order can\'t be edited: it is cancelled. Restore it first.'
             : error ? 'Could not open this registration.' : undefined}
           onRetry={error?.ineligible ? undefined : () => setAttempt((current) => current + 1)} />
       </Modal>
@@ -72,7 +74,7 @@ export function CashierRegistrationEditor({ id, sessionTypes, onClose, onSaved }
         const saved = await pb.collection('registrations').update<Registration>(
           registrationId, { ...changes, cashier_edit_version: data.registration.updated }, { expand },
         );
-        onSaved(saved);
+        onSaved(saved, data.registration);
       }} />
   );
 }

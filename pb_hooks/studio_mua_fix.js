@@ -18,8 +18,8 @@ function requested(e) {
   const body = e.requestInfo().body || {};
   if (!Object.hasOwn(body, "mua_billing_fix")) return null;
   if (body.mua_billing_fix !== true) throw new BadRequestError("Invalid MUA billing fix.");
-  if (!e.hasSuperuserAuth() && e.auth?.getString("role") !== "admin") {
-    throw new ForbiddenError("Only administrators can fix the MUA services of a paid order.");
+  if (!e.hasSuperuserAuth() && e.auth?.getString("role") !== "admin" && !require(__hooks + "/studio_cashier_edits.js").isCashierEdit(e)) {
+    throw new ForbiddenError("Only administrators and the cashier's Edit can fix the MUA services of a paid order.");
   }
   const reason = String(body.mua_billing_reason ?? "").replace(/\s+/g, " ").trim();
   if (reason.length < 3) throw new BadRequestError("Say why the MUA services are being fixed (for example: the cashier charged the wrong service).");

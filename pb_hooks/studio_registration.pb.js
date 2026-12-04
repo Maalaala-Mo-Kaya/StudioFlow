@@ -173,7 +173,7 @@ onRecordUpdateRequest((e) => {
         require(__hooks + "/studio_pricing.js").applyAutoAddOn(tx, e.record,
           e.record.getString("client_kind") === "walkin" ? "walkin" : "school");
         require(__hooks + "/studio_mua_fix.js").applyServices(tx, e.record, current);
-      } else if (!cashierEdit && (correction || changed("package") || changed("add_ons"))) {
+      } else if (!(cashierEdit && cashierEdits.unpaid(current)) && (correction || changed("package") || changed("add_ons"))) {
         // Route makeup from the add-ons as they will be saved (with the automatic add-on adjusted).
         if (changed("package") || changed("add_ons")) {
           require(__hooks + "/studio_pricing.js").applyAutoAddOn(tx, e.record,

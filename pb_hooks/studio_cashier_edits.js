@@ -1,19 +1,23 @@
+// The cashier's Edit (the same popup as the admin's Students → Edit) works on unpaid and paid job
+// orders alike, with the admin's rules for the job order itself: client details, package and options,
+// add-ons (added or removed), the MUA billing fix, the revenue review, the discount, notes. Not the
+// workflow (queue / production / photo status, pictorial date, the MUA requirement correction),
+// which stays in Admin. Every save is logged in cashier_registration_edits (audit below), and item
+// changes in the order's order_changes like an admin's.
 const versionField = "cashier_edit_version";
 const fields = [
   "family_name", "given_name", "middle_name", "gender", "student_id", "section", "organization", "level", "course",
   "mobile_number", "email", "session_type", "client_org", "event_date", "event_venue", "package", "package_options",
   "add_ons", "notes", "makeup_look", "makeup_look_note",
+  "mua_billing_fix", "mua_billing_reason", "review_mua_amount", "review_revenue_reason", "order_discount",
 ];
 
+/** Job orders the cashier may edit: every one not cancelled (Restore first) and not archived. */
 function eligibleIds(app, id = "") {
   const rows = arrayOf(new DynamicModel({ id: "" }));
   const query = app.db().newQuery(`
     SELECT r.id FROM registrations r
-    WHERE r.status = 'pending_payment' AND r.payment_status IN ('', 'unpaid')
-      AND r.deleted_by_id = '' AND r.cancelled_at = ''
-      AND COALESCE(r.job_order_no, '') = '' AND r.paid_amount = 0
-      AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.registration = r.id)
-      AND NOT EXISTS (SELECT 1 FROM refunds f WHERE f.registration = r.id)
+    WHERE r.deleted_by_id = '' AND r.cancelled_at = '' AND r.status != 'cancelled'
       ${id ? "AND r.id = {:id}" : ""}
   `);
   if (id) query.bind({ id });
@@ -23,8 +27,20 @@ function eligibleIds(app, id = "") {
 
 function assertEligible(app, record) {
   if (!eligibleIds(app, record.id).length) {
-    throw new ApiError(409, "This client is no longer eligible for cashier editing. Check for a payment or an issued job order.");
+    throw new ApiError(409, "This job order can't be edited (it is cancelled: restore it first).");
   }
+}
+
+/** Not paid yet and no job order: the client stays pending, and its makeup follows the priced items. */
+function unpaid(record) {
+  return record.getString("status") === "pending_payment" && !record.getString("job_order_no")
+    && record.getFloat("paid_amount") === 0 && record.getFloat("refunded_amount") === 0;
+}
+
+/** This request is the cashier's Edit (carries the version it was opened at). */
+function isCashierEdit(e) {
+  return Object.hasOwn(e.requestInfo().body || {}, versionField)
+    && (e.hasSuperuserAuth() || ["cashier", "admin"].includes(e.auth?.getString("role") || ""));
 }
 
 function validateRequest(e, body, before) {
@@ -101,4 +117,4 @@ function audit(app, record, before, actor) {
   app.save(entry);
 }
 
-module.exports = { versionField, eligibleIds, assertEligible, validateRequest, validateAcademicAndSession, audit };
+module.exports = { versionField, eligibleIds, assertEligible, validateRequest, validateAcademicAndSession, audit, unpaid, isCashierEdit };
