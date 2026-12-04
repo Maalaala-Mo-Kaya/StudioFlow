@@ -28,6 +28,8 @@ import { levelKindsOf } from '../../utils/levelKinds';
 
 export const AdminPage: React.FC = () => {
   const admin = useAdminData();
+  // A client's account to open in the Settlement & Ledger (the Ledger button in the Clients Directory).
+  const [ledgerFocus, setLedgerFocus] = useState<string | null>(null);
   const [workflow, setWorkflow] = useState<'makeup' | 'photos'>('makeup');
 
   const catalogSection = ['orgs', 'packages', 'catalog-import'].includes(admin.activeTab);
@@ -81,6 +83,11 @@ export const AdminPage: React.FC = () => {
               refunds={admin.refunds}
               onVoidPayment={admin.handleVoidPayment}
               onRefund={admin.handleRefund}
+              accounts={admin.accounts}
+              savedMismatches={admin.savedMismatches}
+              onReload={() => void admin.reload()}
+              focusAccountId={admin.activeTab === 'ledger' ? ledgerFocus : null}
+              onFocusHandled={() => setLedgerFocus(null)}
             />
           )}
 
@@ -174,6 +181,10 @@ export const AdminPage: React.FC = () => {
               onCancelRegistration={admin.handleCancelRegistration}
               onRestoreRegistration={admin.handleRestoreRegistration}
               onRetakeStarted={admin.handleRetakeStarted}
+              accounts={admin.accounts}
+              savedMismatches={admin.savedMismatches}
+              onReload={() => void admin.reload()}
+              onOpenLedger={(id) => { setLedgerFocus(id); admin.setActiveTab('ledger'); }}
             />
           )}
 

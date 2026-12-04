@@ -38,6 +38,11 @@ import { overviewMetrics, type OverviewMetrics } from '../overviewMetrics';
 import { buildAudit, isCountedPayment, type AuditGroup } from '../auditData';
 import { RegistrationDeletionHistory } from './RegistrationDeletionHistory';
 import { allocateRevenue, discountCents, discountRate, revenuePesos, revenueTerms } from '../../../utils/revenue';
+import { accountTotals, type AccountFigures } from '../accountFigures';
+import { AccountTotalsLine, LedgerCheckBanner, type SavedMismatch } from './AccountTotals';
+import { matchesClientSearch } from '../../../utils/clientSearch';
+import { ClientGroupFilter } from '../../../components/common/ClientGroupFilter';
+import { matchesClientGroup } from '../../../utils/clientGroup';
 import { studioDayStartUtc, studioMonthStartUtc } from '../../../utils/studioDay';
 
 const transactionDate = new Intl.DateTimeFormat('en-PH', {
@@ -76,6 +81,14 @@ interface AdminAnalyticsTabProps {
   refunds: RefundRecord[];
   onVoidPayment: (paymentId: string, reason: string) => Promise<void>;
   onRefund: (refund: RefundRequest) => Promise<RefundRecord>;
+  /** Each client's account from their receipts (the same figures as the Clients Directory). */
+  accounts: Map<string, AccountFigures>;
+  /** Job orders whose saved paid / refunded / balance differ from their receipts. */
+  savedMismatches: SavedMismatch[];
+  onReload: () => void;
+  /** Opens this client's account popup (from the Clients Directory). */
+  focusAccountId?: string | null;
+  onFocusHandled?: () => void;
 }
 
 export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
@@ -94,6 +107,11 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
   refunds,
   onVoidPayment,
   onRefund,
+  accounts,
+  savedMismatches,
+  onReload,
+  focusAccountId,
+  onFocusHandled,
 }) => {
   // Cards: today / this month / all time. The ledger check below always uses all-time totals,
   // because payments in a period can belong to job orders from earlier periods.
@@ -118,6 +136,13 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
   const [slipTarget, setSlipTarget] = useState<{ registration: Registration; refund: RefundRecord; justRecorded?: boolean } | null>(null);
   // The ledger account open in the popup (by id, so it shows the latest payments and refunds).
   const [openAccountId, setOpenAccountId] = useState<string | null>(null);
+  // A client opened from the Clients Directory: show their account here.
+  useEffect(() => {
+    if (!focusAccountId) return;
+    setOpenAccountId(focusAccountId);
+    onFocusHandled?.();
+  }, [focusAccountId, onFocusHandled]);
+  const mismatchIds = useMemo(() => new Map(savedMismatches.map((one) => [one.id, one.lines])), [savedMismatches]);
   const needsLedger = view === 'ledger' || openAccountId !== null;
   const actionOpen = Boolean(receiptTarget || voidTarget || refundTarget || slipTarget);
   useEffect(() => {
@@ -151,34 +176,30 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
     }
     return grouped;
   }, [needsLedger, payments]);
+  // Figures from the shared account rules (accountFigures.ts), the same as the Clients Directory.
   const ledgerRows = useMemo(() => needsLedger ? registrations.map((registration) => {
     const transactions = paymentsByRegistration.get(registration.id) ?? [];
     const orderRefunds = refundsByRegistration.get(registration.id) ?? [];
-    const cents = (value: number) => Math.round(value * 100);
-    const paid = transactions.reduce((sum, payment) => (isCountedPayment(payment) ? sum + cents(payment.amount) : sum), 0);
-    const refunded = orderRefunds.reduce((sum, refund) => sum + cents(refund.amount), 0);
-    const net = paid - refunded;
-    const total = cents(registration.total_amount || 0);
-    const cancelled = registration.status === 'cancelled';
-    const granted = discountCents(registration);
-    const credit = cancelled ? 0 : Math.min(granted, Math.max(0, total + granted - net));
-    const overpaid = cancelled ? 0 : Math.max(0, net - total);
+    const figures = accounts.get(registration.id)!;
+    const { cancelled, net, credit } = figures;
     return {
       registration,
       transactions,
       orderRefunds,
       cancelled,
+      figures,
       collected: (net + credit) / 100,
       credit: credit / 100,
       netPayments: net / 100,
       revenue: revenuePesos(allocateRevenue(net, revenueTerms(registration))),
-      refunded: refunded / 100,
-      balance: cancelled ? 0 : Math.max(0, total - net) / 100,
-      overpaid: overpaid / 100,
+      refunded: figures.refunded / 100,
+      balance: figures.balance / 100,
+      overpaid: figures.overpaid / 100,
       // Most that can be refunded now: everything held on a cancelled order, the overpayment otherwise.
-      refundable: (cancelled ? Math.max(0, net) : overpaid) / 100,
+      refundable: figures.refundable / 100,
+      mismatch: mismatchIds.get(registration.id),
     };
-  }) : [], [needsLedger, registrations, paymentsByRegistration, refundsByRegistration]);
+  }) : [], [needsLedger, registrations, paymentsByRegistration, refundsByRegistration, accounts, mismatchIds]);
 
   // Same rules as the cards and the Audit Export (auditData.ts), for the chosen period.
   const audit = useMemo(
@@ -217,27 +238,23 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
 
   // Filtered Financial Ledger
   const filteredLedger = useMemo(() => {
-    const q = searchQuery.toLowerCase().trim();
-    return ledgerRows.filter(({ registration: r, collected, balance, overpaid, cancelled }) => {
-      if (filterSchool !== 'all' && r.organization !== filterSchool) return false;
+    return ledgerRows.filter(({ registration: r, collected, balance, overpaid, cancelled, mismatch }) => {
+      if (!matchesClientGroup(r, filterSchool)) return false;
       if (filterPaymentStatus !== 'all') {
         if (filterPaymentStatus === 'fully_paid' && balance > 0) return false;
         if (filterPaymentStatus === 'unpaid' && collected > 0) return false;
         if (filterPaymentStatus === 'has_balance' && balance <= 0) return false;
         if (filterPaymentStatus === 'refund_due' && overpaid <= 0) return false;
         if (filterPaymentStatus === 'cancelled' && !cancelled) return false;
+        if (filterPaymentStatus === 'mismatch' && !mismatch) return false;
       }
-      if (q) {
-        const fullName = `${r.given_name} ${r.family_name}`.toLowerCase();
-        const jo = (r.job_order_no || '').toLowerCase();
-        const schoolName = clientSummary(r, true).toLowerCase();
-        if (!fullName.includes(q) && !jo.includes(q) && !schoolName.includes(q)) return false;
-      }
-      return true;
+      // The same search as the Clients Directory, the Cashier and the Photo Floor.
+      return matchesClientSearch(r, searchQuery);
     });
   }, [ledgerRows, filterSchool, filterPaymentStatus, searchQuery]);
 
   type LedgerRow = typeof ledgerRows[number];
+  const filteredTotals = useMemo(() => accountTotals(filteredLedger.map((row) => row.figures)), [filteredLedger]);
   // Settlement label for a job order; cancelled and overpaid orders are called out.
   const settlementOf = ({ cancelled, balance, collected, overpaid }: LedgerRow) => {
     if (cancelled) return { rank: 4, label: collected > 0 ? `Cancelled · ${formatCurrency(collected, { exact: true })} held` : 'Cancelled', tone: 'bg-neutral-200 text-neutral-700' };
@@ -291,7 +308,10 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
       accessor: (row) => settlementOf(row).rank,
       cell: (row) => {
         const { label, tone } = settlementOf(row);
-        return <span className={`inline-block px-2 py-0.5 text-[9px] font-black uppercase ${tone}`}>{label}</span>;
+        return <>
+          <span className={`inline-block px-2 py-0.5 text-[9px] font-black uppercase ${tone}`}>{label}</span>
+          {row.mismatch && <div className="mt-0.5 text-[9px] font-bold text-red-600 whitespace-normal" title={row.mismatch.join(' · ')}>⚠ Saved figures differ</div>}
+        </>;
       },
     },
   ];
@@ -600,6 +620,8 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
         </button>
       </div>
 
+      <LedgerCheckBanner mismatches={savedMismatches} checked={registrations.length} onFixed={onReload} showOk />
+
       <RegistrationDeletionHistory />
 
       {/* Split Grid: School Performance & Package Performance */}
@@ -703,6 +725,7 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
       </>)}
 
       {/* Financial Ledger & Audit Trail: click a client to open their account. */}
+      {view === 'ledger' && <LedgerCheckBanner mismatches={savedMismatches} checked={registrations.length} onFixed={onReload} />}
       {view === 'ledger' && <DataTable {...request}
         label="Financial Settlement & Ledger"
         rows={filteredLedger}
@@ -716,7 +739,7 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
         emptyMessage="No participant accounts yet."
         filteredEmptyMessage="No records match the selected ledger filters."
         onRowClick={(row) => setOpenAccountId(row.registration.id)}
-        toolbar={(
+        toolbar={(<>
           <div className="flex flex-wrap items-center justify-between gap-3 p-5">
             <div>
               <h3 className="font-black text-xs uppercase tracking-wider text-ink">
@@ -733,19 +756,13 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
                 aria-label="Search financial ledger"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search student or JO №..."
+                placeholder="Search name, JO №, ID, section, school..."
                 className={tableFilterControl}
               />
-              <select
-                aria-label="Filter ledger by school" value={filterSchool}
-                onChange={(e) => setFilterSchool(e.target.value)}
-                className={tableFilterControl}
-              >
-                <option value="all">All Schools</option>
-                {organizations.map((org) => (
-                  <option key={org.id} value={org.id}>{org.code || org.name}</option>
-                ))}
-              </select>
+              <div className="w-full sm:w-72">
+                <ClientGroupFilter id="ledger-group-filter" value={filterSchool} onChange={setFilterSchool}
+                  registrations={registrations} organizations={organizations} />
+              </div>
               <select
                 aria-label="Filter ledger by balance" value={filterPaymentStatus}
                 onChange={(e) => setFilterPaymentStatus(e.target.value)}
@@ -757,10 +774,12 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
                 <option value="unpaid">Unpaid</option>
                 <option value="refund_due">Refund Due (overpaid)</option>
                 <option value="cancelled">Cancelled</option>
+                {savedMismatches.length > 0 && <option value="mismatch">Saved figures differ ({savedMismatches.length})</option>}
               </select>
             </div>
           </div>
-        )}
+          <AccountTotalsLine totals={filteredTotals} />
+        </>)}
       />}
 
       {openAccount && createPortal(

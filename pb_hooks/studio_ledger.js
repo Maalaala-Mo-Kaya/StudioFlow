@@ -71,4 +71,40 @@ function readReason(value) {
   return reason;
 }
 
-module.exports = { actorName, applyTotals, assertDiscountEditable, canEditDiscount, cents, ledger, nextNumber, readReason, refundable };
+/** Job orders whose saved paid / refunded / balance differ from their receipts (studio_ledger_check.pb.js). */
+function mismatches(app) {
+  const rows = arrayOf(new DynamicModel({
+    id: "", job_order_no: "", family_name: "", given_name: "", status: "",
+    total: 0, saved_paid: 0, saved_refunded: 0, saved_balance: 0, paid: 0, refunded: 0,
+  }));
+  app.db().newQuery(`
+    SELECT r.id, COALESCE(r.job_order_no, '') AS job_order_no, r.family_name, r.given_name, r.status,
+      CAST(ROUND(COALESCE(r.total_amount, 0) * 100) AS INTEGER) AS total,
+      CAST(ROUND(COALESCE(r.paid_amount, 0) * 100) AS INTEGER) AS saved_paid,
+      CAST(ROUND(COALESCE(r.refunded_amount, 0) * 100) AS INTEGER) AS saved_refunded,
+      CAST(ROUND(COALESCE(r.balance, 0) * 100) AS INTEGER) AS saved_balance,
+      (SELECT CAST(COALESCE(SUM(ROUND(p.amount * 100)), 0) AS INTEGER) FROM payments p
+        WHERE p.registration = r.id AND COALESCE(p.status, '') IN ('', 'completed')) AS paid,
+      (SELECT CAST(COALESCE(SUM(ROUND(f.amount * 100)), 0) AS INTEGER) FROM refunds f
+        WHERE f.registration = r.id) AS refunded
+    FROM registrations r
+    WHERE COALESCE(r.deleted_by_id, '') = ''
+  `).all(rows);
+  const mismatches = [];
+  for (const row of rows) {
+    const net = row.paid - row.refunded;
+    const balance = row.status === "cancelled" ? 0 : Math.max(0, row.total - net);
+    const differs = [];
+    if (row.saved_paid !== net) differs.push({ field: "paid", saved: row.saved_paid / 100, receipts: net / 100 });
+    if (row.saved_refunded !== row.refunded) differs.push({ field: "refunded", saved: row.saved_refunded / 100, receipts: row.refunded / 100 });
+    if (row.saved_balance !== balance) differs.push({ field: "balance", saved: row.saved_balance / 100, receipts: balance / 100 });
+    if (differs.length) {
+      mismatches.push({
+        id: row.id, jobOrder: row.job_order_no, name: `${row.family_name}, ${row.given_name}`, differs,
+      });
+    }
+  }
+  return { checked: rows.length, mismatches };
+}
+
+module.exports = { actorName, applyTotals, mismatches, assertDiscountEditable, canEditDiscount, cents, ledger, nextNumber, readReason, refundable };

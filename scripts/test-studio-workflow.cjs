@@ -3914,6 +3914,30 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     await fix(waiting, [light.id], 'After cancel', admin, 400);
   });
 
+  await t.test('ledger check: saved paid / refunded / balance against the receipts, and recalculate', async () => {
+    const check = api + '/ledger-check';
+    await send(check, { token: cashier, status: 403 });
+    await send(check + '/recalculate', { token: cashier, method: 'POST', status: 403 });
+    // Every money route keeps the saved figures in step: after this whole run, nothing differs.
+    const clean = (await send(check, { token: admin })).payload;
+    assert.ok(clean.checked > 0);
+    assert.deepEqual(clean.mismatches, [], JSON.stringify(clean.mismatches));
+    // A change made outside the app (the dashboard) makes one differ.
+    const paid = (await send(records('registrations') + '?filter=' + encodeURIComponent("paid_amount > 0 && status != 'cancelled'") + '&perPage=1', { token: admin })).payload.items[0];
+    const db = new DatabaseSync(join(data, 'data.db'));
+    try {
+      db.prepare('UPDATE registrations SET paid_amount = 0, balance = total_amount WHERE id = ?').run(paid.id);
+    } finally { db.close(); }
+    const drift = (await send(check, { token: admin })).payload;
+    assert.deepEqual(drift.mismatches.map((one) => one.id), [paid.id]);
+    assert.deepEqual(drift.mismatches[0].differs.map((one) => one.field).sort(), paid.balance === paid.total_amount ? ['paid'] : ['balance', 'paid']);
+    const fixed = (await send(check + '/recalculate', { token: admin, method: 'POST' })).payload;
+    assert.deepEqual(fixed.fixed.map((one) => one.id), [paid.id]);
+    const after = (await send(records('registrations', paid.id), { token: admin })).payload;
+    assert.deepEqual([after.paid_amount, after.balance, after.payment_status], [paid.paid_amount, paid.balance, paid.payment_status]);
+    assert.deepEqual((await send(check, { token: admin })).payload.mismatches, []);
+  });
+
   // Last: it wipes every client record.
   await t.test('DEV CON deletes only client records, after a backup and the admin password', async () => {
     const devcon = api + '/devcon';
