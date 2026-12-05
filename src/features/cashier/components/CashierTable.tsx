@@ -1,5 +1,6 @@
+import type React from 'react';
 import type { DataRequestState } from '../../../components/common/DataFeedback';
-import { CreditCard, Banknote, Printer, PackageCheck, MessageSquare, Pencil, Plus, Tag, Undo2 } from 'lucide-react';
+import { CreditCard, Banknote, Printer, PackageCheck, MessageSquare, Pencil, Plus, Tag, Trash2, Undo2, type LucideIcon } from 'lucide-react';
 import { priorityDayLabel, priorityKey } from '../../../utils/priority';
 import { refundableOf } from '../refund';
 import { PickupNoticeInfo } from './PickupNoticeInfo';
@@ -12,7 +13,6 @@ import { discountRate } from '../../../utils/revenue';
 import { DataTable, tableActions } from '../../../components/common/DataTable';
 import type { DataTableColumn } from '../../../components/common/DataTable';
 import { CashierMobileCard } from './CashierMobileCard';
-import { RecordActionButton } from '../../../components/common/RecordActionButton';
 import { clientDetail, clientGroup, clientSummary } from '../../../utils/clientInfo';
 
 interface CashierTableProps {
@@ -50,7 +50,7 @@ export function CashierTable({
 }: CashierTableProps) {
   const columns: DataTableColumn<Registration>[] = [
     {
-      id: 'job', width: 112, header: 'JOB ORDER №', sortable: true, accessor: (reg) => reg.job_order_no,
+      id: 'job', width: 128, header: 'JOB ORDER №', sortable: true, accessor: (reg) => reg.job_order_no,
       headerClassName: 'whitespace-nowrap',
       cell: (reg) => (
         <span className="whitespace-nowrap font-mono font-black text-red-600 text-sm">
@@ -157,97 +157,58 @@ export function CashierTable({
       cell: (reg) => <PickupNoticeInfo reg={reg} />,
     },
     {
-      id: 'actions', width: onOpenEdit ? 360 : 432, header: 'Actions', align: 'right',
-      cell: (reg) => (
-        <div className={tableActions + ' justify-end gap-2'}>
-          {pickupMode && onOpenNotify && (
-            <button
-              type="button"
-              onClick={() => onOpenNotify(reg)}
-              title="Text the client that the order is ready"
-              className="btn-tactile min-h-[36px] px-3 py-1.5 bg-gold text-on-gold border border-line font-black text-[11px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
-            >
-              <MessageSquare className="w-3.5 h-3.5" /> Notify
-            </button>
-          )}
-          {onOpenEdit && <RecordActionButton variant="edit" recordName={`client ${formatClientName(reg)}`}
-            disabled={!editableIds.has(reg.id)} onClick={() => onOpenEdit(reg)} />}
-          {reg.status === 'pending_payment' ? (
-            <button
-              type="button"
-              onClick={() => onOpenPayment(reg)}
-              className="btn-tactile min-h-[36px] flex items-center gap-1.5 px-3.5 py-1.5 bg-gold text-on-gold border border-line font-black text-[11px] uppercase tracking-wider cursor-pointer"
-            >
-              <CreditCard className="w-3.5 h-3.5" /> Pay Now
-            </button>
-          ) : reg.balance > 0 ? (
-            <button
-              type="button"
-              onClick={() => onOpenPayment(reg)}
-              className="btn-tactile min-h-[36px] flex items-center gap-1.5 px-3.5 py-1.5 bg-red-600 hover:bg-red-700 text-white font-black text-[11px] uppercase tracking-wider cursor-pointer"
-            >
-              <Banknote className="w-3.5 h-3.5" /> Settle Bal
-            </button>
-          ) : null}
-
-          {onOpenDelete && deletableIds.has(reg.id) &&
-            <RecordActionButton variant="delete" recordName={`unpaid registration for ${formatClientName(reg)}`} onClick={() => onOpenDelete(reg)} />}
-  {onOpenRefund && refundableOf(reg) > 0 && (
-          <button
-            type="button"
-            onClick={() => onOpenRefund(reg)}
-            title="Give back what the client paid above the total (or what a cancelled order holds)"
-            className="btn-tactile min-h-[36px] px-3 py-1.5 text-[11px] border border-red-600 text-red-700 bg-canvas font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <Undo2 className="w-3.5 h-3.5" /> Refund {formatCurrency(refundableOf(reg), { exact: true })}
-          </button>
-        )}
-  {onOpenCounterPrice && reg.status !== 'cancelled' && counterItems(reg).length > 0 && (
-    <button
-      type="button"
-      onClick={() => onOpenCounterPrice(reg)}
-      title="Set or change the price and note of an item priced at the counter (big frame)"
-      className={`btn-tactile min-h-[36px] px-3 py-1.5 text-[11px] border font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer ${unpricedItems(reg).length ? 'border-amber-500 bg-amber-50 text-amber-900' : 'border-gold text-gold-soft bg-canvas hover:bg-gold-wash'}`}
-    >
-      <Tag className="w-3.5 h-3.5" /> {unpricedItems(reg).length ? 'Set price' : 'Frame price'}
-    </button>
-  )}
-  {onOpenAddOn && !['released', 'cancelled'].includes(reg.status) && (
-          <button
-            type="button"
-            onClick={() => onOpenAddOn(reg)}
-            title="Add an add-on the client asks for"
-            className="btn-tactile min-h-[36px] px-3 py-1.5 text-[11px] border border-gold text-gold-soft bg-canvas font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer hover:bg-gold-wash"
-          >
-            <Plus className="w-3.5 h-3.5" /> Add-on
-          </button>
-        )}
-        {reg.job_order_no && <button
-            type="button"
-            onClick={() => onOpenPrint(reg)}
-            title="Print Yellow Form / Receipt"
-            className="btn-tactile min-h-[36px] px-3 py-1.5 bg-obsidian text-gold hover:bg-neutral-800 font-bold text-[11px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
-          >
-            <Printer className="w-3.5 h-3.5" /> Print
-          </button>}
-
-          {reg.status !== 'pending_payment' && reg.status !== 'released' && reg.status !== 'cancelled' && (
-            <button
-              type="button"
-              onClick={() => onOpenRelease(reg)}
-              title={reg.balance > 0 ? 'Release blocked (Has balance)'
-                : releaseBlocker(reg) ?? 'Release package to client'}
-              className={`btn-tactile min-h-[36px] px-2.5 py-1.5 font-bold text-[11px] uppercase tracking-wider flex items-center gap-1.5 border cursor-pointer ${
-                reg.balance > 0 || !isReadyForRelease(reg)
-                  ? 'bg-neutral-100 text-neutral-500 border-neutral-300 hover:border-gold'
-                  : 'bg-emerald-600 text-white border-emerald-500 hover:bg-emerald-500'
-              }`}
-            >
-              <PackageCheck className="w-3.5 h-3.5" /> Release
-            </button>
-          )}
-        </div>
-      ),
+      // One main action on top (what the cashier does next), the rest as small labelled tools under it,
+      // so the table fits the screen without scrolling sideways.
+      id: 'actions', width: 300, header: 'Actions', align: 'right',
+      cell: (reg) => {
+        const unpriced = unpricedItems(reg).length > 0;
+        const refundable = refundableOf(reg);
+        const open = !['released', 'cancelled'].includes(reg.status);
+        const canRelease = reg.status !== 'pending_payment' && open;
+        const releaseReady = canRelease && reg.balance <= 0 && isReadyForRelease(reg);
+        return (
+          <div className="flex flex-col items-end gap-1.5">
+            <div className={tableActions + ' justify-end gap-1.5'}>
+              {pickupMode && onOpenNotify && (
+                <MainButton tone="gold" icon={MessageSquare} onClick={() => onOpenNotify(reg)} title="Text the client that the order is ready">Notify</MainButton>
+              )}
+              {unpriced && onOpenCounterPrice ? (
+                <MainButton tone="amber" icon={Tag} onClick={() => onOpenCounterPrice(reg)} title="Type the price of the item priced at the counter (big frame)">Set price</MainButton>
+              ) : reg.status === 'pending_payment' ? (
+                <MainButton tone="gold" icon={CreditCard} onClick={() => onOpenPayment(reg)}>Pay now</MainButton>
+              ) : reg.balance > 0 && reg.status !== 'cancelled' ? (
+                <MainButton tone="red" icon={Banknote} onClick={() => onOpenPayment(reg)}>Settle {formatCurrency(reg.balance)}</MainButton>
+              ) : releaseReady ? (
+                <MainButton tone="green" icon={PackageCheck} onClick={() => onOpenRelease(reg)} title="Release the package to the client">Release</MainButton>
+              ) : null}
+              {onOpenRefund && refundable > 0 && (
+                <MainButton tone="redOutline" icon={Undo2} onClick={() => onOpenRefund(reg)}
+                  title="Give back what the client paid above the total (or what a cancelled order holds)">
+                  Refund {formatCurrency(refundable, { exact: true })}
+                </MainButton>
+              )}
+            </div>
+            <div className="flex flex-wrap justify-end gap-1">
+              {onOpenEdit && (
+                <ToolButton icon={Pencil} label="Edit" title={editableIds.has(reg.id) ? `Edit ${formatClientName(reg)}` : 'Cancelled: restore it first'}
+                  disabled={!editableIds.has(reg.id)} onClick={() => onOpenEdit(reg)} />
+              )}
+              {onOpenAddOn && open && <ToolButton icon={Plus} label="Add-on" title="Add an add-on the client asks for" onClick={() => onOpenAddOn(reg)} />}
+              {onOpenCounterPrice && reg.status !== 'cancelled' && !unpriced && counterItems(reg).length > 0 && (
+                <ToolButton icon={Tag} label="Frame" title="Change the price or note of the item priced at the counter" onClick={() => onOpenCounterPrice(reg)} />
+              )}
+              {reg.job_order_no && <ToolButton icon={Printer} label="Print" title="Print the job order or a receipt" onClick={() => onOpenPrint(reg)} />}
+              {canRelease && !releaseReady && (
+                <ToolButton icon={PackageCheck} label="Release" muted onClick={() => onOpenRelease(reg)}
+                  title={reg.balance > 0 ? 'Release blocked: there is a balance' : releaseBlocker(reg) ?? 'Release package to client'} />
+              )}
+              {onOpenDelete && deletableIds.has(reg.id) && (
+                <ToolButton icon={Trash2} label="Delete" danger title={`Delete the unpaid registration of ${formatClientName(reg)}`} onClick={() => onOpenDelete(reg)} />
+              )}
+            </div>
+          </div>
+        );
+      },
     },
   ];
 
@@ -279,5 +240,41 @@ export function CashierTable({
           onOpenNotify={pickupMode ? onOpenNotify : undefined} onOpenPriority={onOpenPriority} />
       )}
     />
+  );
+}
+
+const mainTones = {
+  gold: 'bg-gold text-on-gold border-line',
+  red: 'bg-red-600 text-white border-red-700 hover:bg-red-700',
+  green: 'bg-emerald-600 text-white border-emerald-500 hover:bg-emerald-500',
+  amber: 'bg-amber-50 text-amber-900 border-amber-500 hover:bg-amber-100',
+  redOutline: 'bg-canvas text-red-700 border-red-600 hover:bg-red-50',
+};
+
+/** The row's main action: what the cashier does next with this client. */
+function MainButton({ tone, icon: Icon, onClick, title, children }: {
+  tone: keyof typeof mainTones; icon: LucideIcon; onClick: () => void; title?: string; children: React.ReactNode;
+}) {
+  return (
+    <button type="button" onClick={onClick} title={title}
+      className={`btn-tactile inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap border px-3.5 text-[11px] font-black uppercase tracking-wider cursor-pointer ${mainTones[tone]}`}>
+      <Icon className="size-3.5 shrink-0" aria-hidden="true" /> {children}
+    </button>
+  );
+}
+
+/** A smaller action under the main one: an icon with its name. */
+function ToolButton({ icon: Icon, label, title, onClick, disabled, danger, muted }: {
+  icon: LucideIcon; label: string; title: string; onClick: () => void; disabled?: boolean; danger?: boolean; muted?: boolean;
+}) {
+  return (
+    <button type="button" onClick={onClick} disabled={disabled} title={title} aria-label={title}
+      className={`btn-tactile inline-flex h-11 min-w-[50px] flex-col items-center justify-center gap-0.5 border bg-panel px-1.5 text-[9px] font-black uppercase tracking-wider cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${
+        danger ? 'border-red-600 text-red-700 enabled:hover:bg-red-50'
+          : muted ? 'border-neutral-300 text-neutral-500 enabled:hover:border-gold'
+            : 'border-line text-gold-soft enabled:hover:border-gold enabled:hover:bg-gold-wash'}`}>
+      <Icon className="size-4" aria-hidden="true" />
+      {label}
+    </button>
   );
 }

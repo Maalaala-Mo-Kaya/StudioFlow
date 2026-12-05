@@ -97,7 +97,7 @@ export const CashierPage: React.FC = () => {
         searching={Boolean(cashier.searchQuery.trim())}
         filtered={cashier.clientGroup !== ALL_CLIENTS || Object.values(cashier.filters).some((values) => values.length > 0)}
         onOpenPayment={cashier.openPaymentModal}
-        onOpenEdit={cashier.activeTab === 'pending' ? (reg) => setEditId(reg.id) : undefined}
+        onOpenEdit={(reg) => setEditId(reg.id)}
         editableIds={cashier.editableIds}
         onOpenDelete={cashier.activeTab === 'pending' ? cashier.openDeleteModal : undefined}
         deletableIds={cashier.deletableIds}
