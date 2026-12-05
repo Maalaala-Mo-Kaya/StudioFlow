@@ -13,19 +13,28 @@ interface Emptied { removed: string[]; failed: string[]; bytes: number }
 
 /**
  * Admin → Storage: the _CLEANUP folder that Clean up moves files into, one folder per day
- * (pb_hooks/studio_storage_cleanup.js). The admin empties the days older than N days for good, with
+ * (pb_hooks/studio_storage_cleanup.js). The admin ticks the days to delete (today's too; "Tick" ticks
+ * those at least N days old) and deletes them for good with
  * their password; copying a day to an external drive first is up to them.
  */
 export const CleanupArchivePanel: React.FC = () => {
   const { toast } = useToast();
   const { data, loading, error, refresh } = useWorkflowData<Archive>('/storage-cleanup/archive', 60_000, true);
   const [olderThan, setOlderThan] = useState('7');
+  const [ticked, setTicked] = useState<Set<string>>(() => new Set());
   const [asking, setAsking] = useState(false);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const days = Number(olderThan);
   const valid = /^\d+$/.test(olderThan) && days <= 3650;
-  const picked = valid && data ? data.days.filter((item) => item.age >= days) : [];
+  // The days ticked (today's too); days no longer in the folder drop out.
+  const picked = data ? data.days.filter((item) => ticked.has(item.day)) : [];
+  const toggle = (day: string) => setTicked((current) => {
+    const next = new Set(current);
+    if (next.has(day)) next.delete(day); else next.add(day);
+    return next;
+  });
+  const tickOlder = () => { if (valid && data) setTicked(new Set(data.days.filter((item) => item.age >= days).map((item) => item.day))); };
   const pickedBytes = picked.reduce((sum, item) => sum + item.bytes, 0);
 
   const close = () => { setAsking(false); setPassword(''); };
@@ -33,12 +42,13 @@ export const CleanupArchivePanel: React.FC = () => {
     setBusy(true);
     try {
       const result = await pb.send<Emptied>(`${workflowApi}/storage-cleanup/archive/empty`, {
-        method: 'POST', body: { olderThan: days, password }, requestKey: null,
+        method: 'POST', body: { days: picked.map((item) => item.day), password }, requestKey: null,
       });
       if (result.removed.length) toast.success(`Deleted ${result.removed.length} day folder${result.removed.length === 1 ? '' : 's'} (${formatBytes(result.bytes)} freed).`);
       if (result.failed.length) toast.error(`Could not delete ${result.failed.join(', ')} (a file may be open). Close it and try again.`);
       if (!result.removed.length && !result.failed.length) toast.success('Nothing that old to delete.');
       close();
+      setTicked(new Set());
       refresh();
     } catch (err) {
       toast.error(workflowError(err));
@@ -68,26 +78,36 @@ export const CleanupArchivePanel: React.FC = () => {
         : <>
           <ul className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
             {data.days.map((item) => (
-              <li key={item.day} className={`flex items-center justify-between gap-2 border px-3 py-2 text-xs ${
-                valid && item.age >= days ? 'border-red-400 bg-red-50' : 'border-line bg-canvas'}`}>
-                <span className="font-mono font-bold text-ink">{item.day}</span>
-                <span className="text-neutral-600">{item.age === 0 ? 'today' : `${item.age} day${item.age === 1 ? '' : 's'} ago`}</span>
-                <span className="font-mono">{formatBytes(item.bytes)}</span>
+              <li key={item.day}>
+                <label className={`flex cursor-pointer items-center justify-between gap-2 border px-3 py-2 text-xs ${
+                  ticked.has(item.day) ? 'border-red-400 bg-red-50' : 'border-line bg-canvas hover:border-gold'}`}>
+                  <span className="flex items-center gap-2">
+                    <input type="checkbox" checked={ticked.has(item.day)} onChange={() => toggle(item.day)} className="size-4 accent-red-600" />
+                    <span className="font-mono font-bold text-ink">{item.day}</span>
+                  </span>
+                  <span className="text-neutral-600">{item.age === 0 ? 'today' : `${item.age} day${item.age === 1 ? '' : 's'} ago`}</span>
+                  <span className="font-mono">{formatBytes(item.bytes)}</span>
+                </label>
               </li>
             ))}
           </ul>
           <div className="flex flex-wrap items-end justify-end gap-3">
             <label className="block">
-              <span className="mb-1 block text-[11px] font-black uppercase tracking-wider text-ink">Delete days at least this old</span>
+              <span className="mb-1 block text-[11px] font-black uppercase tracking-wider text-ink">Tick days at least this old</span>
               <span className="flex items-center gap-2">
                 <input value={olderThan} inputMode="numeric" onChange={(event) => setOlderThan(event.target.value.replace(/[^\d]/g, ''))}
-                  className="min-h-[42px] w-24 border border-neutral-400 bg-canvas px-3 font-mono text-sm" />
-                <span className="text-xs text-neutral-600">days (0 = all, today too)</span>
+                  className="min-h-[42px] w-20 border border-neutral-400 bg-canvas px-3 font-mono text-sm" />
+                <span className="text-xs text-neutral-600">days</span>
+                <button type="button" disabled={!valid} onClick={tickOlder}
+                  className="btn-tactile min-h-[42px] border border-line bg-canvas px-3 text-[11px] font-black uppercase tracking-wider text-ink cursor-pointer disabled:opacity-50">Tick</button>
+                <button type="button" onClick={() => setTicked(new Set(data.days.map((item) => item.day)))}
+                  className="btn-tactile min-h-[42px] border border-line bg-canvas px-3 text-[11px] font-black uppercase tracking-wider text-ink cursor-pointer">All</button>
               </span>
             </label>
             <button type="button" disabled={!picked.length} onClick={() => setAsking(true)}
               className="btn-tactile inline-flex min-h-[46px] items-center gap-2 border-2 border-red-600 bg-canvas px-5 text-xs font-black uppercase tracking-wider text-red-700 cursor-pointer disabled:opacity-50">
-              <Trash2 className="size-4" aria-hidden="true" /> Delete {picked.length || ''} {picked.length === 1 ? 'day' : 'days'} · {formatBytes(pickedBytes)}
+              <Trash2 className="size-4" aria-hidden="true" />
+              {picked.length ? `Delete ${picked.length} ${picked.length === 1 ? 'day' : 'days'} · ${formatBytes(pickedBytes)}` : 'Tick the days to delete'}
             </button>
           </div>
         </>)}

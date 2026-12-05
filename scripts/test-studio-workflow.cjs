@@ -1610,6 +1610,10 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.deepEqual([emptied.removed, emptied.failed], [['2000-01-01'], []]);
   assert.deepEqual((await readdir(join(photos, '_CLEANUP'))).sort(), [cleanDay, 'KEEP ME'].sort(),
     'Only day folders that old are deleted; a recent day and anything else stay.');
+  // Or the days ticked, today's too.
+  await emptyArchive({ days: ['KEEP ME'], password: 'password123' }, admin, 400);
+  assert.deepEqual((await emptyArchive({ days: [cleanDay], password: 'password123' })).removed, [cleanDay]);
+  assert.deepEqual(await readdir(join(photos, '_CLEANUP')), ['KEEP ME']);
   // ... until the Chooser says the client is not done after all (back on the floor).
   assert.deepEqual((await send(doneRoute, { method: 'POST', token: chooser.token, body: { done: false } })).payload, { done: false });
   pairRecord = (await send(records('registrations', pair.id), { token: admin })).payload;

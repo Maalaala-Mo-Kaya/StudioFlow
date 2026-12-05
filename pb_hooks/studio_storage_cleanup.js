@@ -231,17 +231,28 @@ function archive(app, auth) {
   };
 }
 
-/** Erases the _CLEANUP day folders at least `olderThan` days old (0 = every day, today too). Admin password. */
-function emptyArchive(app, auth, rawOlderThan, password) {
+/**
+ * Erases _CLEANUP day folders for good (admin password): the `days` picked (YYYY-MM-DD), or else every
+ * day at least `olderThan` days old (0 = every day, today too).
+ */
+function emptyArchive(app, auth, rawOlderThan, password, rawDays) {
   const account = workflow.staff(app, auth, ["admin"]);
   if (!password || !account.validatePassword(password)) throw new BadRequestError("Wrong admin password. Nothing was deleted.");
-  const olderThan = Number(rawOlderThan);
-  if (!Number.isInteger(olderThan) || olderThan < 0 || olderThan > 3650) throw new BadRequestError("Enter a number of days (0 or more).");
-  const cutoff = daysBefore(require(__hooks + "/studio_numbering.js").manilaDay(), olderThan);
+  let wanted;
+  if (Array.isArray(rawDays)) {
+    const days = rawDays.map(String);
+    if (!days.length || days.some((day) => !dayFolder.test(day))) throw new BadRequestError("Pick the days to delete.");
+    wanted = (entry) => days.includes(entry.day);
+  } else {
+    const olderThan = Number(rawOlderThan);
+    if (!Number.isInteger(olderThan) || olderThan < 0 || olderThan > 3650) throw new BadRequestError("Enter a number of days (0 or more).");
+    const cutoff = daysBefore(require(__hooks + "/studio_numbering.js").manilaDay(), olderThan);
+    wanted = (entry) => entry.day <= cutoff;
+  }
   const removed = [];
   const failed = [];
   let bytes = 0;
-  for (const item of archiveDays().filter((entry) => entry.day <= cutoff)) {
+  for (const item of archiveDays().filter(wanted)) {
     try {
       $os.removeAll($filepath.join(archiveRoot(), item.day));
       removed.push(item.day);
