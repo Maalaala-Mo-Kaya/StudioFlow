@@ -72,7 +72,11 @@ export function useCashierState() {
   // School / walk-in picker next to the search box.
   const [clientGroup, setClientGroup] = useState(ALL_CLIENTS);
   // Clients registered today (studio day) by default; All days or one day on demand.
-  const [day, setDay] = useState<DayChoice>('today');
+  // Two day settings, so the filter shown is always the one in use: New and Paid start on today's
+  // clients; Balances, Ready for Pickup and a search start on every day (the client at the counter
+  // may have registered before) and can be narrowed too.
+  const [newDay, setNewDay] = useState<DayChoice>('today');
+  const [wideDay, setWideDay] = useState<DayChoice>('all');
   // Advanced Filters panel (funnel button) and the columns shown, kept per device.
   const [filters, setFilters] = useState<CashierFilters>(emptyCashierFilters);
   const [visibleColumns, setVisibleColumns] = useState<CashierColumnId[]>(readCashierColumns);
@@ -381,11 +385,13 @@ export function useCashierState() {
     () => registrations.filter((r) => matchesClientGroup(r, clientGroup) && matchesCashierFilters(r, filters)),
     [registrations, clientGroup, filters]
   );
-  // The day filter (registered that studio day); the tab counts follow it.
-  const inGroup = useMemo(() => {
-    const wanted = dayOf(day);
-    return wanted ? inGroupAllDays.filter((r) => studioDayOf(r.created) === wanted) : inGroupAllDays;
-  }, [inGroupAllDays, day]);
+  // The day filters (registered that studio day); each tab's count follows its own.
+  const onDay = useCallback((list: Registration[], choice: DayChoice) => {
+    const wanted = dayOf(choice);
+    return wanted ? list.filter((r) => studioDayOf(r.created) === wanted) : list;
+  }, []);
+  const inGroup = useMemo(() => onDay(inGroupAllDays, newDay), [onDay, inGroupAllDays, newDay]);
+  const inGroupWide = useMemo(() => onDay(inGroupAllDays, wideDay), [onDay, inGroupAllDays, wideDay]);
   const filterOptions = useMemo(() => cashierFilterOptions(registrations), [registrations]);
 
   const pendingCount = useMemo(
@@ -399,14 +405,14 @@ export function useCashierState() {
   );
 
   // Balances and Ready for Pickup are about older orders (a client back to pay the rest or to pick up):
-  // they list every day, whatever the day filter says.
+  // they use the every-day setting (All days unless the cashier narrows it).
   const balanceCount = useMemo(
     // Cancelled orders owe nothing, so they are not in Balances.
-    () => inGroupAllDays.filter((r) => r.balance > 0 && r.status !== 'cancelled').length,
-    [inGroupAllDays]
+    () => inGroupWide.filter((r) => r.balance > 0 && r.status !== 'cancelled').length,
+    [inGroupWide]
   );
 
-  const readyCount = useMemo(() => inGroupAllDays.filter(isWaitingForPickup).length, [inGroupAllDays]);
+  const readyCount = useMemo(() => inGroupWide.filter(isWaitingForPickup).length, [inGroupWide]);
 
   // Pickup notice: the modal shows the text message; "Mark as notified" records it on the server.
   const [notifyReg, setNotifyReg] = useState<Registration | null>(null);
@@ -440,13 +446,16 @@ export function useCashierState() {
       }
       return true;
     }), [searchQuery, activeTab]);
-  // The day filter applies to New and Paid; Balances, Ready for Pickup and a search look at every day
-  // (a name typed is looked for on every day: the client in front of the cashier may have registered before).
+  // Which day setting is in use: New and Paid's own, or the every-day one (Balances, Ready for Pickup,
+  // and a search: a name typed is looked for on every day unless the cashier narrows it).
   const everyDay = activeTab === 'balances' || activeTab === 'ready' || !!searchQuery.trim();
-  const filteredRegistrations = useMemo(() => inTab(everyDay ? inGroupAllDays : inGroup), [inTab, everyDay, inGroup, inGroupAllDays]);
+  const day = everyDay ? wideDay : newDay;
+  const setDay = everyDay ? setWideDay : setNewDay;
+  const shownGroup = everyDay ? inGroupWide : inGroup;
+  const filteredRegistrations = useMemo(() => inTab(shownGroup), [inTab, shownGroup]);
   // Matches on other days, left out by the day filter (the page offers "Show all days").
-  const hiddenByDay = useMemo(() => (everyDay || inGroup === inGroupAllDays ? 0 : inTab(inGroupAllDays).length - filteredRegistrations.length),
-    [inTab, everyDay, inGroup, inGroupAllDays, filteredRegistrations]);
+  const hiddenByDay = useMemo(() => (shownGroup === inGroupAllDays ? 0 : inTab(inGroupAllDays).length - filteredRegistrations.length),
+    [inTab, shownGroup, inGroupAllDays, filteredRegistrations]);
 
   return {
     registrations,
@@ -474,6 +483,8 @@ export function useCashierState() {
     setClientGroup,
     day,
     setDay,
+    /** The day setting shown is the every-day one (Balances, Ready for Pickup, a search). */
+    everyDay,
     hiddenByDay,
     filters,
     filterOptions,
