@@ -20,6 +20,8 @@ routerAdd("POST", "/api/studioflow/devcon/chooser-override", (e) => {
   settings.set("chooser_unlimited", on);
   e.app.save(settings);
   e.app.logger().info("DEV CON: chooser photo limit override " + (on ? "ON" : "OFF"), "by", account.getString("username"));
+  require(__hooks + "/studio_admin_events.js").record(e.app, account, "devcon_switch", "Chooser photo limit override " + (on ? "ON" : "OFF"),
+    on ? "Clients may choose any number of photos." : "The package photo limits apply again.");
   require(__hooks + "/studio_station_events.js").notify(e.app);
   return e.json(200, { chooserUnlimited: on });
 }, $apis.requireAuth("users"));
@@ -32,6 +34,8 @@ routerAdd("POST", "/api/studioflow/devcon/mua-station", (e) => {
   if (typeof off !== "boolean") throw new BadRequestError("Send off: true or false.");
   const released = require(__hooks + "/studio_mua_station.js").setStationOff(e.app, off);
   e.app.logger().info("DEV CON: MUA station " + (off ? "OFF" : "ON"), "by", account.getString("username"), "released", released);
+  require(__hooks + "/studio_admin_events.js").record(e.app, account, "devcon_switch", "MUA station " + (off ? "OFF" : "ON"),
+    off ? "Clients with makeup skip the MUA queue" + (released ? " (" + released + " released from it)" : "") + "." : "The MUA queue is used again.");
   require(__hooks + "/studio_station_events.js").notify(e.app);
   return e.json(200, { muaStationOff: off, released });
 }, $apis.requireAuth("users"));
@@ -43,9 +47,11 @@ routerAdd("POST", "/api/studioflow/devcon/wipe-clients", (e) => {
   const password = typeof body.password === "string" ? body.password : "";
   if (!password || !account.validatePassword(password)) {
     e.app.logger().warn("DEV CON: wrong admin password", "by", account.getString("username"));
+    require(__hooks + "/studio_admin_events.js").record(e.app, account, "devcon_wipe_refused", "Delete all client records refused", "Wrong admin password. Nothing was deleted.");
     throw new BadRequestError("Wrong admin password. Nothing was deleted.");
   }
   if (String(body.confirm || "").trim() !== devcon.confirmPhrase) {
+    require(__hooks + "/studio_admin_events.js").record(e.app, account, "devcon_wipe_refused", "Delete all client records refused", "The confirmation phrase was not typed. Nothing was deleted.");
     throw new BadRequestError('Type "' + devcon.confirmPhrase + '" to confirm. Nothing was deleted.');
   }
   return e.json(200, devcon.wipe(e, { photos: body.photos === true }));

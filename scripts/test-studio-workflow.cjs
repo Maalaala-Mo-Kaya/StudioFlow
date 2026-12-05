@@ -4220,6 +4220,20 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
       assert.equal(db.prepare('SELECT COUNT(*) AS n FROM studio_number_sequences').get().n, 0);
       assert.equal(db.prepare("SELECT COUNT(*) AS n FROM camera_stations WHERE active_registration != ''").get().n, 0);
     } finally { db.close(); }
+    // On record for good: the wipe and the two refused attempts, in Admin → Activity log (System), which the
+    // wipe itself leaves alone; no API can list, change or delete them directly.
+    const wipeDay = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+    const systemLog = (await send(`${api}/activity?from=${wipeDay}&to=${wipeDay}&kind=system`, { token: admin })).payload.events;
+    const wiped = systemLog.find((event) => event.title === 'All client records deleted (DEV CON)');
+    assert.ok(wiped && wiped.detail.includes(done.backup) && wiped.detail.includes(before.clients.registrations + ' registrations'), JSON.stringify(systemLog));
+    assert.equal(systemLog.filter((event) => event.title === 'Delete all client records refused').length, 2);
+    assert.ok(systemLog.every((event) => event.kind === 'system' && event.by));
+    await send(records('admin_events'), { token: admin, status: 403 });
+    const eventDb = new DatabaseSync(join(data, 'data.db'), { readOnly: true });
+    let eventId;
+    try { eventId = eventDb.prepare('SELECT id FROM admin_events LIMIT 1').get().id; } finally { eventDb.close(); }
+    await send(records('admin_events', eventId), { token: admin, method: 'DELETE', status: 403 });
+    await send(records('admin_events', eventId), { token: admin, method: 'PATCH', body: { title: 'x' }, status: 403 });
     await rm(done.photos.movedTo, { recursive: true, force: true });
   });
 

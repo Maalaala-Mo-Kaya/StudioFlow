@@ -5,8 +5,10 @@ import { useWorkflowData } from '../../../hooks/useWorkflowData';
 import { clampDay, useStudioCalendar } from '../../../hooks/useStudioCalendar';
 import { studioDate } from '../../../utils/studioDay';
 import { formatCurrency, formatJobOrderNo } from '../../../utils/formatters';
+import { usePagedList } from '../../../hooks/usePagedList';
+import { ListPager } from '../../../components/common/ListPager';
 
-type Kind = 'money' | 'order' | 'expense';
+type Kind = 'money' | 'order' | 'expense' | 'system';
 interface ActivityEvent {
   at: string; kind: Kind; title: string; detail: string; by: string; amount?: number;
   registration?: string; jobOrder?: string; client?: string;
@@ -15,9 +17,11 @@ interface Activity { from: string; to: string; total: number; events: ActivityEv
 
 const kinds: { id: '' | Kind; label: string }[] = [
   { id: '', label: 'Everything' }, { id: 'money', label: 'Money' }, { id: 'order', label: 'Orders' }, { id: 'expense', label: 'Expenses' },
+  { id: 'system', label: 'System (DEV CON, storage)' },
 ];
 const kindStyle: Record<Kind, string> = {
   money: 'border-emerald-500 text-emerald-800', order: 'border-gold text-gold-soft', expense: 'border-red-400 text-red-700',
+  system: 'border-red-700 bg-red-50 text-red-800',
 };
 
 const timeOf = (at: string) => new Date(at).toLocaleString('en-PH', {
@@ -43,13 +47,14 @@ export const AdminActivityTab: React.FC = () => {
   const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const events = (shown?.events ?? []).filter((event) => !words.length
     || words.every((word) => [event.title, event.detail, event.by, event.client, event.jobOrder].join(' ').toLowerCase().includes(word)));
+  const pager = usePagedList(events, { pageSize: 25 });
   const moneyIn = events.filter((event) => event.kind === 'money' && (event.amount ?? 0) > 0).reduce((sum, event) => sum + (event.amount ?? 0), 0);
   const moneyOut = events.filter((event) => (event.kind === 'money' || event.kind === 'expense') && (event.amount ?? 0) < 0)
     .reduce((sum, event) => sum - (event.amount ?? 0), 0);
 
   const quick = (days: number) => {
     const start = new Date(Date.parse(today + 'T00:00:00Z') - (days - 1) * 86400000).toISOString().slice(0, 10);
-    setFrom(clampDay(start, calendar.start)); setTo(today);
+    setFrom(clampDay(start, calendar.start)); setTo(today); pager.setPage(1);
   };
 
   return (
@@ -62,12 +67,12 @@ export const AdminActivityTab: React.FC = () => {
         </div>
         <label className="block text-[11px] font-black uppercase tracking-wider text-ink">From
           <input type="date" value={from} min={calendar.start || undefined} max={to}
-            onChange={(event) => { if (event.target.value) setFrom(clampDay(event.target.value, calendar.start, to)); }}
+            onChange={(event) => { if (event.target.value) { setFrom(clampDay(event.target.value, calendar.start, to)); pager.setPage(1); } }}
             className="mt-1 block min-h-[42px] border border-neutral-400 bg-canvas px-3 text-sm font-normal" />
         </label>
         <label className="block text-[11px] font-black uppercase tracking-wider text-ink">To
           <input type="date" value={to} min={from} max={today}
-            onChange={(event) => { if (event.target.value) setTo(clampDay(event.target.value, from, today)); }}
+            onChange={(event) => { if (event.target.value) { setTo(clampDay(event.target.value, from, today)); pager.setPage(1); } }}
             className="mt-1 block min-h-[42px] border border-neutral-400 bg-canvas px-3 text-sm font-normal" />
         </label>
         <div className="flex gap-1.5">
@@ -80,12 +85,12 @@ export const AdminActivityTab: React.FC = () => {
 
       <div className="flex flex-wrap items-center gap-2">
         {kinds.map((item) => (
-          <button key={item.id || 'all'} type="button" aria-pressed={kind === item.id} onClick={() => setKind(item.id)}
+          <button key={item.id || 'all'} type="button" aria-pressed={kind === item.id} onClick={() => { setKind(item.id); pager.setPage(1); }}
             className={`btn-tactile min-h-10 border px-3 text-[11px] font-black uppercase tracking-wider cursor-pointer ${kind === item.id ? 'border-line bg-obsidian text-gold' : 'border-neutral-300 bg-canvas text-neutral-700'}`}>
             {item.label}
           </button>
         ))}
-        <input type="search" value={search} onChange={(event) => setSearch(event.target.value)}
+        <input type="search" value={search} onChange={(event) => { setSearch(event.target.value); pager.setPage(1); }}
           placeholder="Search client, JO, staff, receipt no., reason…"
           className="min-h-10 min-w-[16rem] flex-1 border border-neutral-400 bg-canvas px-3 text-sm" />
       </div>
@@ -110,7 +115,7 @@ export const AdminActivityTab: React.FC = () => {
               </thead>
               <tbody>
                 {events.length === 0 && <tr><td colSpan={6} className="p-4 text-center text-neutral-600">Nothing happened in these days{words.length ? ' that matches the search' : ''}.</td></tr>}
-                {events.map((event, index) => (
+                {pager.items.map((event, index) => (
                   <tr key={`${event.at}-${index}`} className="border-b border-line align-top">
                     <td className="whitespace-nowrap p-2 font-mono">{timeOf(event.at)}</td>
                     <td className="p-2"><span className={`inline-block whitespace-nowrap border px-1.5 py-0.5 text-[10px] font-black uppercase ${kindStyle[event.kind]}`}>{event.title}</span></td>
@@ -127,6 +132,7 @@ export const AdminActivityTab: React.FC = () => {
               </tbody>
             </table>
           </div>
+          <ListPager pager={pager} noun="events" />
         </>
       )}
     </section>

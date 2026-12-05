@@ -115,6 +115,12 @@ function wipe(e, options) {
   require(__hooks + "/studio_station_events.js").notify(app);
   app.logger().warn("DEV CON: client records deleted", "by", e.auth.getString("username"), "backup", backup,
     "registrations", before.clients.registrations);
+  // Kept for good in admin_events (not client data, so this wipe never removes it).
+  const counted = Object.entries(before.clients).filter(([, n]) => n > 0).map(([name, n]) => n + " " + name.replace(/_/g, " "));
+  require(__hooks + "/studio_admin_events.js").record(app, e.auth, "devcon_wipe", "All client records deleted (DEV CON)",
+    [counted.length ? "Deleted " + counted.join(", ") : "Nothing to delete", "Backup " + backup,
+      photos ? (photos.moved ? photos.moved + " photo folders moved to " + photos.movedTo : "No photo folders to move") : "Photos left in place"].join(" · "),
+    { deleted: before.clients, backup, photos });
   return { deleted: before.clients, backup, photos, fileErrors: fileErrors.slice(0, 5), after: summary(app) };
 }
 

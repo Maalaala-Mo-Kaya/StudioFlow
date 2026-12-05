@@ -47,6 +47,8 @@ routerAdd("POST", "/api/studioflow/day-close/blind", (e) => {
   if (typeof on !== "boolean") throw new BadRequestError("Send on: true or false.");
   require(__hooks + "/studio_day_close.js").setBlind(e.app, on);
   e.app.logger().info("Day close blind count " + (on ? "ON" : "OFF"), "by", account.getString("username"));
+  require(__hooks + "/studio_admin_events.js").record(e.app, account, "settings_switch", "Blind count " + (on ? "ON" : "OFF"),
+    on ? "Cashiers count their drawer without seeing the expected figures." : "Cashiers see the expected figures when they count.");
   require(__hooks + "/studio_station_events.js").notify(e.app);
   return e.json(200, { blind: on });
 }, $apis.requireAuth("users"));

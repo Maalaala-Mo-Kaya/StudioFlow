@@ -1,6 +1,6 @@
 /// <reference path="../pb_data/types.d.ts" />
 
-// Admin → Activity log (rules in studio_activity.js): GET ?from=YYYY-MM-DD&to=YYYY-MM-DD&kind=money|order|expense
+// Admin → Activity log (rules in studio_activity.js): GET ?from=YYYY-MM-DD&to=YYYY-MM-DD&kind=money|order|expense|system
 // (Manila days). Reads existing records only; nothing is stored for it.
 routerAdd("GET", "/api/studioflow/activity", (e) => {
   const query = e.request.url.query();

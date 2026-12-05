@@ -195,6 +195,12 @@ function clean(app, auth, day, wanted, password) {
     if (result) results.push(result);
   }
   app.logger().info("Storage cleanup", "day", day, "kinds", chosenKinds.join(","), "clients", results.length, "by", account.getString("username"));
+  const movedBytes = results.reduce((sum, item) => sum + (item.bytes || 0), 0);
+  if (results.length) {
+    require(__hooks + "/studio_admin_events.js").record(app, account, "storage_cleanup", "Storage cleanup",
+      "Clients done on " + day + " · " + results.length + " client" + (results.length === 1 ? "" : "s") + " · " + chosenKinds.join(", ")
+        + " · " + Math.round(movedBytes / 1048576 * 10) / 10 + " MB moved to _CLEANUP", { day, kinds: chosenKinds, clients: results.length, bytes: movedBytes });
+  }
   return { day, clients: results, bytes: results.reduce((sum, item) => sum + (item.bytes || 0), 0), archive: $filepath.join(archiveRoot(), day) };
 }
 
@@ -263,6 +269,10 @@ function emptyArchive(app, auth, rawOlderThan, password, rawDays) {
     }
   }
   app.logger().info("Cleanup folders emptied", "by", account.id, "days", removed.join(","), "bytes", bytes);
+  if (removed.length) {
+    require(__hooks + "/studio_admin_events.js").record(app, account, "storage_emptied", "Cleanup days deleted for good",
+      removed.join(", ") + " · " + Math.round(bytes / 1048576 * 10) / 10 + " MB" + (failed.length ? " · not deleted: " + failed.join(", ") : ""), { removed, failed, bytes });
+  }
   return { removed, failed, bytes };
 }
 

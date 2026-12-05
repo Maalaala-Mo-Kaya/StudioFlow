@@ -122,11 +122,29 @@ function activity(app, auth, from, to, kind) {
       }
     }
   }
+  // The Edit popup's own log ([{ field, before, after }]): who changed which fields. Money fields read
+  // as pesos; long values are cut. (Item and discount changes are also in the order history above.)
+  const label = (field) => String(field).replace(/_/g, " ");
+  const shown = (field, value) => {
+    if (value === null || value === undefined || value === "") return "—";
+    if (["total_amount", "balance", "paid_amount", "other_fees"].includes(field) && typeof value === "number") return peso(value);
+    const text = typeof value === "object" ? JSON.stringify(value) : String(value);
+    return text.length > 40 ? text.slice(0, 40) + "…" : text;
+  };
   for (const edit of list(app, "cashier_registration_edits", "created >= {:a} && created < {:b}", range)) {
     const changes = workflow.json(edit, "changes");
-    const fields = changes && typeof changes === "object" ? Object.keys(changes).filter((key) => !/version/.test(key)) : [];
-    push({ at: iso(edit.getString("created")), kind: "order", title: "Client edited by cashier",
-      detail: fields.length ? "Changed: " + fields.slice(0, 12).join(", ") : "", by: edit.getString("actor_name"), ...client(regOf(edit.getString("registration"))) });
+    const lines = (Array.isArray(changes) ? changes : []).filter((change) => change && change.field)
+      .map((change) => label(change.field) + " " + shown(change.field, change.before) + " → " + shown(change.field, change.after));
+    push({ at: iso(edit.getString("created")), kind: "order",
+      title: edit.getString("role") === "admin" ? "Client edited (admin)" : "Client edited (cashier)",
+      detail: lines.slice(0, 10).join(" · ") + (lines.length > 10 ? " · +" + (lines.length - 10) + " more" : ""),
+      by: edit.getString("actor_name"), ...client(regOf(edit.getString("registration"))) });
+  }
+
+  // The admin's actions on the system (admin_events): DEV CON wipes and switches, storage cleanups.
+  for (const event of list(app, "admin_events", "created >= {:a} && created < {:b}", range)) {
+    push({ at: iso(event.getString("created")), kind: "system", title: event.getString("title"), detail: event.getString("detail"),
+      by: event.getString("by") });
   }
 
   // Expenses and day closes.
@@ -146,7 +164,7 @@ function activity(app, auth, from, to, kind) {
       by: c.getString("cashier_name") });
   }
 
-  const wanted = ["money", "order", "expense"].includes(kind) ? events.filter((event) => event.kind === kind) : events;
+  const wanted = ["money", "order", "expense", "system"].includes(kind) ? events.filter((event) => event.kind === kind) : events;
   wanted.sort((x, y) => (x.at < y.at ? 1 : x.at > y.at ? -1 : 0));
   return { from, to, total: wanted.length, events: wanted.slice(0, maxEvents), truncated: wanted.length > maxEvents };
 }
