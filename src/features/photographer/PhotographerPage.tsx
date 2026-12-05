@@ -307,7 +307,20 @@ export const PhotographerPage: React.FC = () => {
         {onSetOpen && selected && (
           // The on-set popup is for the shots: a slim toolbar, then the gallery across the full width.
           // What the client bought is on the Selected card (Show what was bought).
-          <Modal title={formatClientName(selected)} icon={Camera} size="full"
+          <Modal icon={Camera} size="full"
+            // The package beside the name, so the photographer knows at a glance what to shoot (the name
+            // it was sold under; the catalog's if older orders have no snapshot).
+            title={<span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              {formatClientName(selected)}
+              {(selected.package_snapshot?.name || selected.expand?.package?.name) && (
+                <span className="inline-flex items-center gap-2 border-2 border-gold bg-gold px-2.5 py-1 font-sans text-sm font-black uppercase tracking-wide text-on-gold shadow-lux-gold">
+                  {(selected.package_snapshot?.code || selected.expand?.package?.code) && (
+                    <span className="border border-on-gold/40 px-1.5 font-mono text-[11px]">{selected.package_snapshot?.code || selected.expand?.package?.code}</span>
+                  )}
+                  {selected.package_snapshot?.name || selected.expand?.package?.name}
+                </span>
+              )}
+            </span>}
             onClose={() => setOnSetOpenId('')}
             subtitle={<>On set · {formatJobOrderNo(selected.job_order_no)} · {formatQueueNumber(selected.queue_number)}
               {clientDetail(selected, true) && <> · <strong className="text-gold">{clientDetail(selected)}</strong>{clientDetail(selected, true) !== clientDetail(selected) && ` (${clientDetail(selected, true)})`}</>}</>}>
