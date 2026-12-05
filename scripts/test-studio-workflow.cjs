@@ -1553,7 +1553,9 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     body: { host: 'Photo Floor page', source: 'EOS', waiting: 0, ...body } });
   assert.equal((await pairBeat({ unsent: { [pair.id]: 2 } })).status, 200);
   await pairApi(pairCameras[0], 'end', { registration: pair.id }, admin);
-  await send(doneRoute, { method: 'POST', token: photographer, body: { done: true }, status: 403 });
+  // The photographer may mark a client done (Mark done), with the same checks; putting one back is not theirs.
+  assert.match((await send(doneRoute, { method: 'POST', token: photographer, body: { done: true }, status: 409 })).payload.message, /still on Pair 1/);
+  await send(doneRoute, { method: 'POST', token: photographer, body: { done: false }, status: 403 });
   await send(doneRoute, { method: 'POST', token: chooser.token, body: {}, status: 400 });
   const stillThere = (await send(doneRoute, { method: 'POST', token: chooser.token, body: { done: true }, status: 409 })).payload;
   assert.match(stillThere.message, /2 shots of this client are still on Pair 1.*laptop/);

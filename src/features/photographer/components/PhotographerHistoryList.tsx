@@ -27,12 +27,15 @@ interface PhotographerHistoryListProps {
   busy?: boolean;
   /** Admin: opens the paid retake popup for a client who has already chosen. */
   onPaidRetake?: (reg: Registration) => void;
+  /** Back to the queue for a re-shoot (before the client starts choosing). */
+  onReshoot?: (reg: Registration) => void;
   admin?: boolean;
 }
 
 export const PhotographerHistoryList: React.FC<PhotographerHistoryListProps> = ({
   recentlyDone,
   onPaidRetake,
+  onReshoot,
   busy = false,
   admin = false,
 }) => {
@@ -81,6 +84,13 @@ export const PhotographerHistoryList: React.FC<PhotographerHistoryListProps> = (
                 <span className="inline-flex items-center gap-1 font-mono text-[10px] font-black uppercase tracking-wider text-ink bg-gold-wash px-2.5 py-1 border border-gold">
                   <CheckCircle2 className="w-3.5 h-3.5 text-gold-soft" /> Done Shooting
                 </span>
+                {!chooserStarted(reg) && onReshoot && (
+                  <button type="button" disabled={busy} onClick={() => onReshoot(reg)}
+                    title="Put the client back in the queue to shoot them again (free, before they start choosing)"
+                    className="btn-tactile inline-flex min-h-9 items-center gap-1 border border-line bg-canvas px-2.5 text-[11px] font-black text-ink hover:border-gold cursor-pointer disabled:opacity-50">
+                    <RotateCcw className="w-3.5 h-3.5 text-gold" /> Re-shoot
+                  </button>
+                )}
                 {chooserStarted(reg) && (admin && onPaidRetake
                   ? <button type="button" disabled={busy} onClick={() => onPaidRetake(reg)}
                     title="The client chose already: start a paid retake (admin)"

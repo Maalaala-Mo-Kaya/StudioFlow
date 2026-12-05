@@ -126,36 +126,46 @@ export const PhotographerQueueCard: React.FC<PhotographerQueueCardProps> = ({
   ));
 
   if (compact) {
+    // The whole card selects the client: one real button stretched over it (after:inset-0), so it
+    // stays a single, keyboard-reachable control; only Details sits above it (z-10).
+    const blocked = busy || !!lockedBy || !onSelect;
     return (
-      <article className={`card-interactive min-w-0 border-2 p-3.5 flex flex-col gap-3 bg-panel text-ink border-line ${nextUp ? 'shadow-lux-gold' : 'shadow-lux'} ${lockedBy ? 'opacity-70' : ''}`}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-              <span className="font-mono text-sm font-black px-2 py-0.5 bg-obsidian text-gold">{formatQueueNumber(reg.queue_number)}</span>
-              {nextUp && (
-                <span className="bg-gold-wash text-gold-soft font-mono text-[9px] font-black uppercase tracking-widest px-1.5 py-0.5 border border-gold">
-                  Next up
-                </span>
-              )}
-          </div>
-          <button type="button" onClick={() => setFullView(true)} aria-label={`Full view of ${formatClientName(reg)}`}
-            className="btn-tactile ml-auto shrink-0 inline-flex items-center gap-1 border border-line bg-canvas px-2 py-1 text-[10px] font-black uppercase tracking-wider text-ink hover:border-gold cursor-pointer">
-            <Maximize2 className="w-3 h-3 text-gold" /> Full view
+      <article className={`card-interactive relative min-w-0 border-2 p-3 flex flex-col gap-2 bg-panel text-ink ${
+        nextUp ? 'border-gold shadow-lux-gold' : 'border-line shadow-lux'} ${lockedBy ? 'opacity-60' : 'has-[button[data-select]:enabled]:hover:border-gold'}`}>
+        <div className="flex items-center gap-1.5">
+          <span className="font-mono text-sm font-black px-2 py-0.5 bg-obsidian text-gold">{formatQueueNumber(reg.queue_number)}</span>
+          {nextUp && (
+            <span className="border border-gold bg-gold-wash px-1.5 py-0.5 text-[10px] font-black text-gold-soft">Next up</span>
+          )}
+          {shotHere && (
+            <span className="inline-flex items-center gap-1 border border-emerald-500 px-1.5 py-0.5 text-[10px] font-black text-emerald-700">
+              <Check className="size-3" aria-hidden="true" /> Shot here
+            </span>
+          )}
+          <button type="button" onClick={() => setFullView(true)} aria-label={`Details of ${formatClientName(reg)}`} title="Details"
+            className="btn-tactile relative z-10 ml-auto inline-flex size-8 shrink-0 items-center justify-center border border-line bg-canvas text-gold hover:border-gold cursor-pointer">
+            <Maximize2 className="size-3.5" aria-hidden="true" />
           </button>
         </div>
         <div className="min-w-0">
-          <h3 className="text-base font-black uppercase tracking-tight leading-snug text-ink wrap-anywhere">{formatClientName(reg)}</h3>
+          <h3 className="m-0 text-[15px] font-black uppercase leading-tight text-ink wrap-anywhere">{formatClientName(reg)}</h3>
           <p className="m-0 font-mono text-xs font-black text-red-500">{formatJobOrderNo(reg.job_order_no)}</p>
-          {shotHere && <p className="m-0 mt-1 text-[10px] font-black uppercase tracking-wider text-neutral-500">Already shot on this camera</p>}
         </div>
         <CourseBadge registration={reg} compact />
-        <div className="mt-auto text-[10px] font-mono">
-          <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1 text-neutral-500"><Folder className="w-3 h-3 text-gold" /> Folder</span>
-            <CopyPathButton registrationId={reg.id} />
-          </div>
-        </div>
-        <FloorVisits registration={reg} />
-        {actions}
+        {lockedBy && (
+          <p role="status" className="m-0 flex items-center gap-1.5 border border-amber-500 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-900">
+            <Camera className="size-3.5 shrink-0" aria-hidden="true" /> Being shot · {lockedBy}
+          </p>
+        )}
+        {onSelect && (
+          <button type="button" data-select disabled={blocked}
+            title={lockedBy ? 'Another camera is on this client. Wait until they are done.' : undefined}
+            onClick={() => onSelect(reg)}
+            className="mt-auto flex min-h-10 w-full cursor-pointer items-center justify-center gap-1.5 border border-line bg-obsidian text-xs font-black uppercase tracking-wider text-white after:absolute after:inset-0 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold disabled:cursor-default disabled:opacity-50">
+            <MousePointer2 className="size-4 shrink-0 text-gold" aria-hidden="true" />
+            {lockedBy ? 'On another camera' : shotHere ? 'Shoot again' : 'Select'}
+          </button>
+        )}
         {fullView && (
           <Modal title={formatClientName(reg)} icon={Camera} size="md" onClose={() => setFullView(false)}
             subtitle={<>{formatJobOrderNo(reg.job_order_no)} · {formatQueueNumber(reg.queue_number)}</>}>

@@ -5,19 +5,22 @@ import { ClientGroupFilter } from '../../../components/common/ClientGroupFilter'
 import { matchesClientGroup } from '../../../utils/clientGroup';
 import { emptyQueueFilters, levelKey, queueFiltersActive, type QueueFilterValue } from '../queueFilters';
 
-const control = 'min-h-11 border border-neutral-400 bg-panel px-2 text-sm font-bold';
+// Every control alike: one height, one border, one surface, one type size (inline: the tab bar's row).
+const control = 'h-12 border-2 border-line bg-panel px-3 text-sm font-bold text-ink hover:border-gold focus-visible:border-gold focus-visible:outline-2 focus-visible:outline-gold';
 
 /**
  * Search (name, job order, priority #, student ID, school, course, section…) plus school / walk-in,
  * level and course pickers for the Photo Floor lists. Options come from the clients listed.
  */
-export function QueueFilters({ registrations, value, onChange, shown, total }: {
+export function QueueFilters({ registrations, value, onChange, shown, total, inline = false }: {
   registrations: Registration[];
   value: QueueFilterValue;
   onChange: (value: QueueFilterValue) => void;
   /** Clients matching, of `total`: shown while a filter is on. */
   shown: number;
   total: number;
+  /** One row without its own box, beside the tabs (the Photo Floor's tab bar). */
+  inline?: boolean;
 }) {
   const id = useId();
   const levels = useMemo(() => {
@@ -42,40 +45,41 @@ export function QueueFilters({ registrations, value, onChange, shown, total }: {
   const set = (change: Partial<QueueFilterValue>) => onChange({ ...value, ...change });
 
   return (
-    <div className="mb-4 space-y-2 border-2 border-line bg-panel p-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <label htmlFor={`${id}-search`} className="relative min-w-0 flex-[1_1_16rem]">
+    <div className={inline ? 'min-w-0 flex-1' : 'mb-4 space-y-2 border-2 border-line bg-panel p-3'}>
+      <div className={`flex flex-wrap items-center gap-2 ${inline ? 'justify-end' : ''}`}>
+        <label htmlFor={`${id}-search`} className={`relative min-w-0 ${inline ? 'flex-[1_1_18rem] max-w-2xl' : 'flex-[1_1_16rem]'}`}>
           <span className="sr-only">Find a client</span>
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-500" aria-hidden="true" />
+          {/* The search is what photographers reach for first: gold, larger, readable placeholder. */}
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 size-5 -translate-y-1/2 text-gold" aria-hidden="true" />
           <input id={`${id}-search`} type="search" value={value.search} autoComplete="off"
             onChange={(event) => set({ search: event.target.value })}
             placeholder="Find: name, job order, priority #, course, section…"
-            className="min-h-11 w-full border border-neutral-400 bg-canvas pl-9 pr-3 text-sm font-bold focus:bg-panel" />
+            className="h-12 w-full border-2 border-gold bg-panel pl-11 pr-3 text-base font-semibold text-ink placeholder:font-normal placeholder:text-neutral-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-gold" />
         </label>
-        <div className="w-full sm:w-64">
+        <div className={inline ? 'w-full sm:w-56' : 'w-full sm:w-64'}>
           <ClientGroupFilter id={`${id}-group`} value={value.group} registrations={registrations}
-            onChange={(group) => set({ group, level: '', course: '' })} />
+            onChange={(group) => set({ group, level: '', course: '' })} className="h-12 text-sm hover:border-gold" />
         </div>
         <label htmlFor={`${id}-level`} className="sr-only">Level</label>
         <select id={`${id}-level`} value={value.level} onChange={(event) => set({ level: event.target.value, course: '' })}
-          disabled={!levels.length} className={`${control} disabled:opacity-50`}>
+          disabled={!levels.length} className={`${control} w-40 disabled:opacity-50`}>
           <option value="">All levels</option>
           {levels.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
         </select>
         <label htmlFor={`${id}-course`} className="sr-only">Course or strand</label>
         <select id={`${id}-course`} value={value.course} onChange={(event) => set({ course: event.target.value })}
-          disabled={!courses.length} className={`${control} max-w-[16rem] disabled:opacity-50`}>
+          disabled={!courses.length} className={`${control} w-52 disabled:opacity-50`}>
           <option value="">All courses / strands</option>
           {courses.map(([courseId, label]) => <option key={courseId} value={courseId}>{label}</option>)}
         </select>
         {active && (
           <button type="button" onClick={() => onChange(emptyQueueFilters)}
-            className="btn-tactile inline-flex min-h-11 items-center gap-1 border border-line px-3 text-[11px] font-black uppercase tracking-wider cursor-pointer">
-            <X className="size-3.5" aria-hidden="true" /> Clear
+            className="btn-tactile inline-flex h-12 items-center gap-1.5 border-2 border-gold bg-gold-wash px-4 text-sm font-black text-ink cursor-pointer">
+            <X className="size-3.5" aria-hidden="true" /> Clear{inline && ` · ${shown} of ${total}`}
           </button>
         )}
       </div>
-      {active && (
+      {active && !inline && (
         <p role="status" className="m-0 font-mono text-[11px] text-neutral-600">
           {shown} of {total} client{total === 1 ? '' : 's'} match
         </p>

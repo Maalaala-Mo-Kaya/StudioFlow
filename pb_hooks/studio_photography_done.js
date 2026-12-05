@@ -69,7 +69,10 @@ function cameraName(app, station) {
 }
 
 function setDone(app, id, auth, done, force = false) {
-  const account = workflow.staff(app, auth, ["admin", "chooser"]);
+  // The photographer may mark a client done (Mark done on the Photo Floor, after their camera moved
+  // off them); putting one back on the floor stays with the Chooser and the admin (a photographer
+  // re-shoots through the re-shoot route instead).
+  const account = workflow.staff(app, auth, done ? ["admin", "chooser", "photographer"] : ["admin", "chooser"]);
   const name = account.getString("name") || account.getString("username");
   const result = workflow.withRegistration(app, id, (tx, record) => {
     const status = record.getString("status");

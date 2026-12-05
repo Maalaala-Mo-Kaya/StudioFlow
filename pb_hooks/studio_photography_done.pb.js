@@ -1,7 +1,7 @@
 /// <reference path="../pb_data/types.d.ts" />
 
 // The Chooser closes a client's photography ({ done: true }), or puts them back on the Photo Floor
-// ({ done: false }). Admin or chooser. `force: true` closes even though an offline laptop may still
+// ({ done: false }). Admin or chooser; a photographer may mark one done (Mark done). `force: true` closes even though an offline laptop may still
 // hold shots of the client (they are kept on the server when they arrive). Rules in studio_photography_done.js.
 routerAdd("POST", "/api/studioflow/photography-done/{id}", (e) => {
   const body = e.requestInfo().body || {};

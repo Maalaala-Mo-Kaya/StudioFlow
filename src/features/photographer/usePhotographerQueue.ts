@@ -15,8 +15,8 @@ export function usePhotographerQueue() {
   const [loading, setLoading] = useState(true);
   const [ready, setReady] = useState(false);
   const [loadError, setLoadError] = useState('');
-  // Waiting Queue, Shot here (this camera shot them; still on the floor), Completed Today (the Chooser closed them).
-  const [activeTab, setActiveTab] = useState<'queue' | 'shot' | 'history'>('queue');
+  // Queue (everyone still on the floor; ones this camera shot are marked) and Completed Today (marked done).
+  const [activeTab, setActiveTab] = useState<'queue' | 'history'>('queue');
   const queueRequest = useRef(0);
 
   const fetchLiveQueue = useCallback(async () => {
