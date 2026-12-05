@@ -25,7 +25,7 @@ import { getRegistrationAddOns, sumAddOnAmounts } from '../../../utils/registrat
 import { isWalkIn } from '../../../utils/clientInfo';
 import { useStudioSettings } from '../../../hooks/useStudioSettings';
 import { MAKEUP_LOOKS, MAKEUP_LOOK_NOTE_MAX } from '../../../constants/makeupLook';
-import { canEditOrderDiscount, discountCents, discountRate, isRateDiscount, refitDiscount, retakeFeeCents, revenueTerms } from '../../../utils/revenue';
+import { discountCents, discountRate, isRateDiscount, refitDiscount, retakeFeeCents, revenueTerms } from '../../../utils/revenue';
 import { PackageOptionsPicker } from '../../../components/common/PackageOptionsPicker';
 import { PhotographyProgress } from '../../photographer/components/PhotographyProgress';
 import { CashierEditHistory } from './CashierEditHistory';
@@ -155,7 +155,10 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   };
   // Released orders are closed; cancelled ones owe nothing (Restore first). The server enforces both.
   const canEditAddOns = !isCancelled && (reg.status !== 'released' || fixing);
-  const canEditDiscount = canEditOrderDiscount(reg);
+  // A discount can be set or changed on any open order, also after payment (the client then owes the
+  // difference or is due a refund); released and cancelled orders keep theirs. The server enforces it.
+  const canEditDiscount = !isCancelled && reg.status !== 'released';
+  const paidSoFar = (reg.paid_amount || 0) > 0;
   // Makeup can be added until the shoot is done: during the shoot the client goes back to the MUA queue.
   const inShoot = reg.status === 'shooting';
   const photosDone = !['pending_payment', 'paid', 'shooting'].includes(reg.status);
@@ -359,7 +362,12 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
                 <input className="block w-full border border-line p-2" required minLength={3} maxLength={500}
                   value={discountReason} onChange={(event) => setDiscountReason(event.target.value)} />
               </label>}
-              {priceChanged && <p>New total {formatCurrency(currentTotal, { exact: true })} · Balance {formatCurrency(currentBalance, { exact: true })}</p>}
+              {paidSoFar && <p className="text-[11px] text-neutral-600">
+                The client has paid {formatCurrency(reg.paid_amount, { exact: true })}. A bigger discount leaves a refund due; a smaller one, a balance to collect.
+              </p>}
+              {priceChanged && <p>New total {formatCurrency(currentTotal, { exact: true })} · {currentTotal < (reg.paid_amount || 0)
+                ? <b className="text-amber-700">Refund due {formatCurrency((reg.paid_amount || 0) - currentTotal, { exact: true })}</b>
+                : <>Balance {formatCurrency(currentBalance, { exact: true })}</>}</p>}
             </>}
           </fieldset>}
           {/* Row 1: Name Fields */}

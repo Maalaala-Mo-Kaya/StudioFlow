@@ -219,6 +219,22 @@ onRecordUpdateRequest((e) => {
     // Balance and payment status from the receipts and refunds (a cancelled order still owes nothing).
     const ledgerRules = require(__hooks + "/studio_ledger.js");
     ledgerRules.applyTotals(e.record, ledgerRules.ledger(e.app, e.record));
+    // A discount set or changed on its own (Edit, also after payment): in the order's history.
+    if (!itemsChanged && "order_discount" in body) {
+      const workflow = require(__hooks + "/studio_workflow.js");
+      const creditOf = (discount) => ((discount?.studio || 0) + (discount?.mua || 0)) / 100;
+      const from = creditOf(workflow.json(original, "revenue_discount"));
+      const after = workflow.json(e.record, "revenue_discount");
+      const to = creditOf(after);
+      if (from !== to) {
+        const history = workflow.json(original, "order_changes");
+        e.record.set("order_changes", [...(Array.isArray(history) ? history : []), {
+          at: new Date().toISOString(), by: e.auth ? ledgerRules.actorName(e.auth) : "Superuser", kind: "discount",
+          reason: after?.reason || "", added: [], removed: [], discount: { from, to },
+          total_before: original.getFloat("total_amount"), total_after: e.record.getFloat("total_amount"),
+        }]);
+      }
+    }
   } else {
     e.record.set("total_amount", original.getFloat("total_amount"));
     for (const field of ["revenue_terms", "revenue_review", "revenue_discount"]) e.record.set(field, original.get(field));

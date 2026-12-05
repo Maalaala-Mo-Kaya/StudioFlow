@@ -21,6 +21,9 @@ routerAdd("POST", "/api/studioflow/registrations/{id}/discount", (e) => {
     const reason = body.percentage === 0 ? "Discount removed" : ledger.readReason(body.reason);
     if ((!previous && body.percentage === 0) ||
       (previous?.percentage === body.percentage && previous.reason === reason)) return reg;
+    // This quick cashier discount is for an unpaid order (a retry of the same one replays above);
+    // after payment a discount is changed through Edit.
+    ledger.assertDiscountEditable(reg);
     const subtotal = ledger.cents(reg.getFloat("total_amount")) + (previous?.studio || 0) + (previous?.mua || 0);
     const total = require(__hooks + "/studio_revenue.js").changes(e, reg, subtotal, false, reg,
       { order_discount: { percentage: body.percentage, reason } });

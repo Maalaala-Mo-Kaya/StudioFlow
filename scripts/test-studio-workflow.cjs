@@ -2594,7 +2594,6 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     await send(records('add_ons', groomingAddOn.id), { token: admin, method: 'DELETE', status: 409 }); // sold on `mixed`
     assert.deepEqual((await auditFor(mixed)).totals.revenue, settled.totals.revenue);
     await registrations(mixed, cashier, { order_discount: { studio: 0, mua: 50, reason: 'staff discount' } }, 403);
-    await registrations(mixed, admin, { order_discount: { studio: 50, mua: 0, reason: 'Staff discount' } }, 409);
     await registrations(discountJob, admin, { order_discount: { studio: 50, mua: 0, reason: '' } }, 400);
     assert.match((await registrations(discountJob, admin, { order_discount: { studio: 0, mua: 150, reason: 'Complimentary grooming' } }, 400))
       .payload.message, /MUA services can't be discounted/);
@@ -2610,6 +2609,15 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.deepEqual(orderDiscountCell(discounted), { label: 'Discount (fixed amount)', value: '-₱150.00 · Complimentary grooming' });
     assert.equal(discounted.revenue_discount.fixed, true);
     assert.deepEqual((await auditFor(discountJob)).totals.revenue, { studio: 1350, mua: 450, unallocated: 0 });
+    // After payment, Edit may still change a discount: the client owes the difference or is due a refund.
+    const later = await registerAtCounter(studio);
+    await pay(later, later.total_amount);
+    let relaxed = (await registrations(later, admin, { order_discount: { studio: 300, mua: 0, reason: 'Late SSC discount' } })).payload;
+    assert.deepEqual([relaxed.total_amount, relaxed.balance, relaxed.paid_amount], [later.total_amount - 300, 0, later.total_amount]);
+    assert.deepEqual([relaxed.order_changes.at(-1).kind, relaxed.order_changes.at(-1).discount, relaxed.order_changes.at(-1).reason],
+      ['discount', { from: 0, to: 300 }, 'Late SSC discount']);
+    relaxed = (await registrations(later, admin, { order_discount: { studio: 0, mua: 0, reason: '' } })).payload;
+    assert.deepEqual([relaxed.total_amount, relaxed.revenue_discount, relaxed.order_changes.at(-1).discount], [later.total_amount, null, { from: 300, to: 0 }]);
 
     const discountReport = (await send(api + '/student-excel', { token: admin })).payload;
     const exportRow = discountReport.rows.find((row) => row.jobOrder === discounted.job_order_no);

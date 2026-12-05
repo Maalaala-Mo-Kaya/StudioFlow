@@ -1,6 +1,6 @@
 const { addOnCents, cents, savedAddOns } = require(__hooks + "/studio_pricing.js");
 const { json } = require(__hooks + "/studio_workflow.js");
-const { actorName, assertDiscountEditable, readReason } = require(__hooks + "/studio_ledger.js");
+const { actorName, assertDiscountChangeable, readReason } = require(__hooks + "/studio_ledger.js");
 
 function terms(record, subtotal) {
   const packageLine = json(record, "package_snapshot");
@@ -62,7 +62,7 @@ function changes(e, original, subtotal, itemsChanged, record = e.record, body = 
   const admin = e.hasSuperuserAuth() || e.auth?.getString("role") === "admin" || require(__hooks + "/studio_cashier_edits.js").isCashierEdit(e);
   if (hasReview && !admin) throw new ForbiddenError("Only administrators can review revenue.");
   if (hasDiscount && !admin && e.auth?.getString("role") !== "cashier") throw new ForbiddenError("Only cashiers and administrators can grant discounts.");
-  if (hasDiscount) assertDiscountEditable(original);
+  if (hasDiscount) assertDiscountChangeable(original);
   let review = itemsChanged ? null : json(original, "revenue_review");
   let charges = terms(record, subtotal);
   const savedTerms = json(original, "revenue_terms");

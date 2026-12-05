@@ -17,6 +17,17 @@ function assertDiscountEditable(registration) {
   }
 }
 
+/**
+ * Edit (admin, or the cashier's Edit) may change a discount on any open order, paid or not: the
+ * total follows, so the client owes the difference or is due a refund. Released and cancelled
+ * orders keep theirs. (The payment popup still offers it only at the first collection.)
+ */
+function assertDiscountChangeable(registration) {
+  const status = registration.getString("status");
+  if (status === "released") throw new ApiError(409, "This order was already released: its discount can't change.");
+  if (status === "cancelled") throw new ApiError(409, "This order is cancelled. Restore it before changing its discount.");
+}
+
 /** Totals for one job order, in centavos. */
 function ledger(app, registration) {
   const id = registration.id;
@@ -107,4 +118,4 @@ function mismatches(app) {
   return { checked: rows.length, mismatches };
 }
 
-module.exports = { actorName, applyTotals, mismatches, assertDiscountEditable, canEditDiscount, cents, ledger, nextNumber, readReason, refundable };
+module.exports = { actorName, applyTotals, mismatches, assertDiscountChangeable, assertDiscountEditable, canEditDiscount, cents, ledger, nextNumber, readReason, refundable };

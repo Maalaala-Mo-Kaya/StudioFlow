@@ -395,7 +395,7 @@ export interface OrderChange {
   total_before: number;
   total_after: number;
   /** "retake_fee": a paid retake added its fee (in `fees`); "mua_billing_fix": the MUA fix; "counter_price": the cashier priced a frame. */
-  kind?: 'retake_fee' | 'mua_billing_fix' | 'counter_price';
+  kind?: 'retake_fee' | 'mua_billing_fix' | 'counter_price' | 'discount';
   reason?: string;
 }
 
