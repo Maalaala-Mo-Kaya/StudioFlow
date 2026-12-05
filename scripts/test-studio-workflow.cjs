@@ -2618,6 +2618,11 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
       ['discount', { from: 0, to: 300 }, 'Late SSC discount']);
     relaxed = (await registrations(later, admin, { order_discount: { studio: 0, mua: 0, reason: '' } })).payload;
     assert.deepEqual([relaxed.total_amount, relaxed.revenue_discount, relaxed.order_changes.at(-1).discount], [later.total_amount, null, { from: 300, to: 0 }]);
+    // Edit may give it as a percentage: it stays a rate (not a fixed amount), worked out on the Studio charges.
+    relaxed = (await registrations(later, admin, { order_discount: { percentage: 10, reason: 'SSC officer' } })).payload;
+    assert.deepEqual([relaxed.revenue_discount.percentage, !!relaxed.revenue_discount.fixed], [10, false]);
+    assert.ok(relaxed.revenue_discount.studio > 0);
+    assert.equal(relaxed.total_amount, later.total_amount - relaxed.revenue_discount.studio / 100);
 
     const discountReport = (await send(api + '/student-excel', { token: admin })).payload;
     const exportRow = discountReport.rows.find((row) => row.jobOrder === discounted.job_order_no);

@@ -43,7 +43,8 @@ export type RegistrationEdits = Omit<Partial<Registration>, 'add_ons' | 'package
   mua_billing_reason?: string;
   review_mua_amount?: number;
   review_revenue_reason?: string;
-  order_discount?: { studio: number; mua: number; reason: string };
+  /** A percentage (worked out by the server) or a fixed peso amount off the Studio charges. */
+  order_discount?: { percentage: number; reason: string } | { studio: number; mua: number; reason: string };
   /** Add-on choices only: the server prices them from the catalog (ones already on the order keep their price). */
   add_ons?: Array<{ id?: string; code?: string; name?: string }>;
 };
@@ -114,6 +115,11 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   const [reviewAmount, setReviewAmount] = useState('');
   const [reviewReason, setReviewReason] = useState('');
   const [studioDiscount, setStudioDiscount] = useState((reg.revenue_discount?.studio ?? 0) / 100);
+  // A discount given as a rate stays a rate when edited (a peso amount only when chosen).
+  const [discountKind, setDiscountKind] = useState<'percent' | 'amount'>(
+    reg.revenue_discount && !isRateDiscount(reg.revenue_discount) ? 'amount' : 'percent');
+  const [discountPercent, setDiscountPercent] = useState(
+    reg.revenue_discount && isRateDiscount(reg.revenue_discount) ? String(reg.revenue_discount.percentage ?? 0) : '0');
   const [discountReason, setDiscountReason] = useState(reg.revenue_discount?.reason ?? '');
 
   // Add-ons: the ones on the order keep the price they were sold at; new ones show today's catalog price.
@@ -206,31 +212,53 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
     : addOns;
   const addsMakeup = addOns.some((item) => !savedIds.has(item.id ?? '')
     && addOnCatalog.find((entry) => entry.id === item.id)?.requires_mua);
-  const discountChanged = canEditDiscount && (studioDiscount !== (reg.revenue_discount?.studio ?? 0) / 100
-    || (studioDiscount > 0 && discountReason.trim() !== (reg.revenue_discount?.reason ?? '')));
   const itemsChanged = packageChanged || addOnsChanged;
-  const priceChanged = itemsChanged || discountChanged;
   // Same rule as the server: a new package is priced from the catalog; otherwise only the add-ons are swapped.
   const subtotal = packageChanged && selectedPkg
     ? cents(selectedPkg.amount) + cents(sumAddOnAmounts(pricedAddOns)) + cents(reg.other_fees)
     : cents(reg.total_amount) + discountCents(reg) - cents(sumAddOnAmounts(savedAddOns)) + cents(sumAddOnAmounts(pricedAddOns));
-  // A discount follows a change of items as on the server (refitDiscount): a rate is worked out
-  // again on the new Studio charges, a fixed amount is lowered to them when they are now less.
   const savedCredit = discountCents(reg);
-  const refitCredit = (() => {
-    if (!itemsChanged || discountChanged || !reg.revenue_discount) return savedCredit;
+  // The order's charges by revenue type before any discount, as they will be after this edit.
+  const charges = (() => {
+    if (!itemsChanged) {
+      const terms = revenueTerms(reg);
+      return { studio: terms.studio + (reg.revenue_discount?.studio ?? 0), mua: terms.mua + (reg.revenue_discount?.mua ?? 0), unallocated: terms.unallocated };
+    }
     const categoryOf = (item: RegistrationAddOn) => item.revenue_category || addOnCatalog.find((entry) => entry.id === item.id)?.revenue_category || '';
     const lines: [string | undefined, number][] = [
       [packageChanged && selectedPkg ? selectedPkg.revenue_category : reg.package_snapshot?.revenue_category,
         subtotal - cents(sumAddOnAmounts(pricedAddOns)) - cents(reg.other_fees)],
       ...pricedAddOns.map((item): [string, number] => [categoryOf(item), cents(item.amount)]),
     ];
-    const charges = { studio: cents(reg.other_fees), mua: 0, unallocated: 0 };
-    for (const [category, amount] of lines) charges[category === 'studio' || category === 'mua' ? category : 'unallocated'] += amount;
-    return refitDiscount(reg.revenue_discount, Object.values(charges).some((value) => value < 0)
-      ? { studio: 0, mua: 0, unallocated: subtotal } : charges, retakeFeeCents(reg));
+    const split = { studio: cents(reg.other_fees), mua: 0, unallocated: 0 };
+    for (const [category, amount] of lines) split[category === 'studio' || category === 'mua' ? category : 'unallocated'] += amount;
+    return Object.values(split).some((value) => value < 0) ? { studio: 0, mua: 0, unallocated: subtotal } : split;
   })();
-  const totalCents = subtotal - (discountChanged ? cents(studioDiscount) : refitCredit);
+  // What a discount is worked out on: the Studio charges without retake fees (never discounted).
+  const discountBase = Math.max(0, charges.studio - retakeFeeCents(reg));
+  // The discount as edited: a percentage (worked out on that base, rounded to the peso, as on the
+  // server) or a fixed peso amount; it keeps the kind it was given with.
+  const savedPercent = reg.revenue_discount && isRateDiscount(reg.revenue_discount) ? reg.revenue_discount.percentage ?? 0 : null;
+  const percentValue = Number(discountPercent) || 0;
+  const editedCredit = discountKind === 'percent'
+    ? Math.round(discountBase * percentValue / 10000) * 100
+    : cents(studioDiscount);
+  const editedReason = discountReason.trim();
+  const discountChanged = canEditDiscount && (discountKind === 'percent'
+    ? percentValue !== (savedPercent ?? (reg.revenue_discount ? -1 : 0))
+    : savedPercent !== null ? editedCredit > 0 || savedCredit > 0 : editedCredit !== savedCredit)
+    || (canEditDiscount && editedCredit > 0 && editedReason !== (reg.revenue_discount?.reason ?? ''));
+  const priceChanged = itemsChanged || discountChanged;
+  // A discount follows a change of items as on the server (refitDiscount): a rate is worked out
+  // again on the new Studio charges, a fixed amount is lowered to them when they are now less.
+  const refitCredit = !itemsChanged || discountChanged || !reg.revenue_discount
+    ? savedCredit : refitDiscount(reg.revenue_discount, charges, retakeFeeCents(reg));
+  const percentProblem = discountKind === 'percent' && (!/^\d+$/.test(discountPercent.trim() || '0') || percentValue > 100)
+    ? 'A whole percentage from 0 to 100.'
+    : discountKind === 'percent' && percentValue > 0 && charges.unallocated > 0 ? 'This order has charges with no revenue type: give a fixed amount instead.' : '';
+  const amountProblem = discountKind === 'amount' && editedCredit > discountBase
+    ? `At most the Studio charges (${formatCurrency(discountBase / 100, { exact: true })}).` : '';
+  const totalCents = subtotal - (discountChanged ? editedCredit : refitCredit);
   const currentTotal = totalCents / 100;
   const paid = reg.paid_amount || 0;
   const currentBalance = !priceChanged ? reg.balance : isCancelled ? 0 : Math.max(0, currentTotal - paid);
@@ -269,6 +297,14 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
     e.preventDefault();
     if (optionsProblem) return;
     setSaveError('');
+    if (discountChanged && (percentProblem || amountProblem)) {
+      setSaveError(`Discount: ${percentProblem || amountProblem}`);
+      return;
+    }
+    if (discountChanged && editedCredit > 0 && editedReason.length < 3) {
+      setSaveError('Give the discount a reason (at least 3 characters).');
+      return;
+    }
     if (fixing && muaFixReason.trim().length < 3) {
       setSaveError('Say why the MUA services are being fixed (for example: the cashier charged the wrong service).');
       return;
@@ -316,7 +352,9 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
         package: packageId,
         ...(sendOptions ? { package_options: picksPayload(validPicks) } : {}),
         ...(!itemsChanged && reviewAmount !== '' ? { review_mua_amount: Number(reviewAmount), review_revenue_reason: reviewReason.trim() } : {}),
-        ...(discountChanged ? { order_discount: { studio: studioDiscount, mua: 0, reason: discountReason.trim() } } : {}),
+        ...(discountChanged ? { order_discount: discountKind === 'percent'
+          ? { percentage: percentValue, reason: editedReason }
+          : { studio: studioDiscount, mua: 0, reason: editedReason } } : {}),
         ...(addOnsChanged ? { add_ons: addOns.map((item) => (item.id ? { id: item.id } : { code: item.code, name: item.name })) } : {}),
         ...(fixing ? { mua_billing_fix: true, mua_billing_reason: muaFixReason.trim() } : {}),
         ...(!cashierCatalog ? {
@@ -355,10 +393,32 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
               </div>
             </>}
             {canEditDiscount && <>
-              <label className="block">Discount (₱, off the Studio charges; MUA services are never discounted)
-                <input className="block w-full border border-line p-2" type="number" min="0" step="1"
-                  value={studioDiscount} onChange={(event) => setStudioDiscount(Number(event.target.value))} /></label>
-              {studioDiscount > 0 && <label className="block">Discount reason
+              <div role="radiogroup" aria-label="Discount kind" className="flex gap-2">
+                {([['percent', 'Percent (%)'], ['amount', 'Fixed amount (₱)']] as const).map(([kind, label]) => (
+                  <button key={kind} type="button" role="radio" aria-checked={discountKind === kind}
+                    onClick={() => { setDiscountKind(kind); setDirty(true); }}
+                    className={`min-h-9 border px-3 text-[11px] font-black uppercase cursor-pointer ${discountKind === kind ? 'border-gold bg-gold-wash text-ink' : 'border-line bg-canvas text-neutral-600'}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {discountKind === 'percent' ? (
+                <label className="block">Discount (% of the Studio charges; MUA services and retake fees are never discounted)
+                  <input className="block w-full border border-line p-2" inputMode="numeric"
+                    value={discountPercent} onChange={(event) => setDiscountPercent(event.target.value.replace(/\D/g, ''))} />
+                  <span className="text-[11px] text-neutral-600">
+                    = {formatCurrency(editedCredit / 100, { exact: true })} off {formatCurrency(discountBase / 100, { exact: true })} (rounded to the peso). Kept as a percentage: it follows later price changes.
+                  </span>
+                  {percentProblem && <span className="block text-[11px] font-bold text-red-600">{percentProblem}</span>}
+                </label>
+              ) : (
+                <label className="block">Discount (₱, off the Studio charges; MUA services and retake fees are never discounted)
+                  <input className="block w-full border border-line p-2" type="number" min="0" step="1"
+                    value={studioDiscount} onChange={(event) => setStudioDiscount(Number(event.target.value))} />
+                  {amountProblem && <span className="block text-[11px] font-bold text-red-600">{amountProblem}</span>}
+                </label>
+              )}
+              {editedCredit > 0 && <label className="block">Discount reason
                 <input className="block w-full border border-line p-2" required minLength={3} maxLength={500}
                   value={discountReason} onChange={(event) => setDiscountReason(event.target.value)} />
               </label>}
