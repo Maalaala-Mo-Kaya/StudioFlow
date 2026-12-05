@@ -4,12 +4,16 @@ import { KeyRound, X, Loader2, Eye, EyeOff } from 'lucide-react';
 
 interface ResetPasswordModalProps {
   username: string;
-  onSubmit: (password: string) => Promise<void>;
+  /** `current`: the password now, when `own` (the admin changing their own). */
+  onSubmit: (password: string, current: string) => Promise<void>;
   onClose: () => void;
+  /** The signed-in admin's own account: asks for the current password first. */
+  own?: boolean;
 }
 
-/** Admin sets a new password for another staff account. Mount only while open. */
-export const ResetPasswordModal: React.FC<ResetPasswordModalProps> = ({ username, onSubmit, onClose }) => {
+/** Admin sets a new password for another staff account, or changes their own. Mount only while open. */
+export const ResetPasswordModal: React.FC<ResetPasswordModalProps> = ({ username, onSubmit, onClose, own = false }) => {
+  const [current, setCurrent] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [show, setShow] = useState(false);
@@ -17,14 +21,14 @@ export const ResetPasswordModal: React.FC<ResetPasswordModalProps> = ({ username
 
   const tooShort = password.length > 0 && password.length < 8;
   const mismatch = confirm.length > 0 && password !== confirm;
-  const valid = password.length >= 8 && password === confirm;
+  const valid = password.length >= 8 && password === confirm && (!own || current.length > 0);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!valid || saving) return;
     setSaving(true);
     try {
-      await onSubmit(password);
+      await onSubmit(password, current);
       onClose();
     } catch {
       // The handler already showed the error; keep the dialog open to retry.
@@ -44,7 +48,7 @@ export const ResetPasswordModal: React.FC<ResetPasswordModalProps> = ({ username
           <div className="flex items-center gap-2">
             <KeyRound className="w-5 h-5 text-gold shrink-0" />
             <h3 id="reset-password-title" className="text-xs sm:text-sm font-black uppercase tracking-wider text-ink">
-              Reset Password: @{username}
+              {own ? 'Change my password' : `Reset Password: @${username}`}
             </h3>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" disabled={saving}
@@ -54,16 +58,29 @@ export const ResetPasswordModal: React.FC<ResetPasswordModalProps> = ({ username
         </div>
 
         <p className="text-neutral-700 leading-relaxed text-xs sm:text-[13px]">
-          Set a new password for this account. Anyone signed in as @{username} will be signed out
-          and must log in again with the new password.
+          {own
+            ? <>Change the password of your own account (@{username}). Other devices signed in as you are signed out; this one stays signed in.</>
+            : <>Set a new password for this account. Anyone signed in as @{username} will be signed out
+              and must log in again with the new password.</>}
         </p>
+
+        {own && (
+          <div>
+            <label htmlFor="reset-password-current" className="block text-[11px] font-black text-ink uppercase tracking-wider mb-1.5">
+              Current Password
+            </label>
+            <input id="reset-password-current" type={show ? 'text' : 'password'} autoFocus required
+              maxLength={71} autoComplete="current-password" spellCheck={false} autoCapitalize="off"
+              value={current} onChange={(e) => setCurrent(e.target.value)} className={inputClass} />
+          </div>
+        )}
 
         <div>
           <label htmlFor="reset-password-new" className="block text-[11px] font-black text-ink uppercase tracking-wider mb-1.5">
             New Password (Min 8 characters)
           </label>
           <div className="relative">
-            <input id="reset-password-new" type={show ? 'text' : 'password'} autoFocus required
+            <input id="reset-password-new" type={show ? 'text' : 'password'} autoFocus={!own} required
               minLength={8} maxLength={71} autoComplete="new-password" spellCheck={false} autoCapitalize="off"
               value={password} onChange={(e) => setPassword(e.target.value)} className={inputClass} />
             <button type="button" onClick={() => setShow((v) => !v)}

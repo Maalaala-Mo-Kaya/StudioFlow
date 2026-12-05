@@ -7,6 +7,8 @@ import type { StaffUser, StaffRole } from '../../../types';
 import { PROTECTED_SYSTEM_USERNAMES } from '../../../constants/studio';
 import { ConfirmModal } from '../../../components/common/ConfirmModal';
 import { useAuth } from '../../../context/AuthContext';
+import { useToast } from '../../../context/ToastContext';
+import { changeOwnPassword } from './changeOwnPassword';
 import { tableActions, DataTable, tableFilterControl, type DataTableColumn } from '../../../components/common/DataTable';
 
 const roles: Record<StaffRole, string> = {
@@ -70,7 +72,8 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({
   onUpdateStaff,
   onResetStaffPassword,
 }) => {
-  const { user } = useAuth();
+  const { user, login } = useAuth();
+  const { toast } = useToast();
   const [updating, setUpdating] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [resetTarget, setResetTarget] = useState<StaffUser | null>(null);
@@ -122,12 +125,10 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({
         className={actionButton}>
         {account.disabled ? 'Enable' : 'Disable'}
       </button>
-      {!isSelf(account) && (
-        <button type="button" disabled={!!updating} onClick={() => setResetTarget(account)}
-          title={'Reset password for @' + account.username} className={actionButton}>
-          <KeyRound className="size-3.5" aria-hidden="true" /> Reset password
-        </button>
-      )}
+      <button type="button" disabled={!!updating} onClick={() => setResetTarget(account)}
+        title={isSelf(account) ? 'Change your own password' : 'Reset password for @' + account.username} className={actionButton}>
+        <KeyRound className="size-3.5" aria-hidden="true" /> {isSelf(account) ? 'Change my password' : 'Reset password'}
+      </button>
       {!isSelf(account) && !PROTECTED_SYSTEM_USERNAMES.includes(account.username) && (
         <RecordActionButton variant="delete" recordName={`staff account ${account.username}`} onClick={() => setDeleteTarget(account)} />
       )}
@@ -283,7 +284,17 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({
       {resetTarget && (
         <ResetPasswordModal
           username={resetTarget.username}
-          onSubmit={(password) => onResetStaffPassword(resetTarget.id, resetTarget.username, password)}
+          own={isSelf(resetTarget)}
+          onSubmit={async (password, current) => {
+            if (!isSelf(resetTarget)) return onResetStaffPassword(resetTarget.id, resetTarget.username, password);
+            try {
+              await changeOwnPassword(resetTarget.id, resetTarget.username, current, password, login);
+              toast.success('Your password was changed. Use the new one next time you sign in.');
+            } catch (error) {
+              toast.error(error instanceof Error ? error.message : 'The password could not be changed.');
+              throw error;
+            }
+          }}
           onClose={() => setResetTarget(null)}
         />
       )}
