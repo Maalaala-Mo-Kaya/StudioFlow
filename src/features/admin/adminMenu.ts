@@ -1,6 +1,6 @@
 import type React from 'react';
 import {
-  Aperture, BookOpenCheck, Building, FolderOutput, Frame, Globe, HardDrive, LayoutDashboard, ListChecks,
+  Aperture, BookOpenCheck, Building, FolderOutput, Frame, Globe, HardDrive, History, LayoutDashboard, ListChecks,
   Package as PackageIcon, QrCode, Receipt, ScanText, Settings, ShieldCheck, Shapes, TrendingUp, TriangleAlert,
   UploadCloud, Users,
 } from 'lucide-react';
@@ -31,6 +31,7 @@ export const ADMIN_GROUPS: AdminGroup[] = [
       { id: 'metrics', label: 'Analytics & Overview', icon: TrendingUp },
       { id: 'ledger', label: 'Settlement & Ledger', icon: BookOpenCheck },
       { id: 'expenses', label: 'Expenses', icon: Receipt },
+      { id: 'activity', label: 'Activity Log', icon: History },
     ],
   },
   {

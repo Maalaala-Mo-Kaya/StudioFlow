@@ -27,7 +27,8 @@ function setPrice(app, id, auth, body) {
   if (detail.length > maxDetail) throw new BadRequestError(`Keep the note under ${maxDetail} characters.`);
   const amount = Number(body?.amount);
   if (!Number.isInteger(amount) || amount < 0 || amount > maxPrice) {
-    throw new BadRequestError("Enter the price in whole pesos (₱0 to ₱" + maxPrice.toLocaleString("en-US") + ").");
+    // (The server's JavaScript has no locale formatting: toLocaleString("en-US") throws.)
+    throw new BadRequestError("Enter the price in whole pesos (₱0 to ₱1,000,000).");
   }
   const result = workflow.withRegistration(app, id, (tx, record) => {
     const account = workflow.staff(tx, auth, ["cashier", "admin"]);

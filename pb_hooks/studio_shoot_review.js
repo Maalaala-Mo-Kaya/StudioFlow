@@ -465,7 +465,8 @@ function retake(app, id, auth, rawReason, rawPaid, rawFee) {
   const paid = rawPaid !== false;
   const fee = paid ? Number(rawFee) : 0;
   if (paid && (!Number.isInteger(fee) || fee < 1 || fee > maxRetakeFee)) {
-    throw new BadRequestError("Enter the retake fee in whole pesos (₱1 to ₱" + maxRetakeFee.toLocaleString("en-US") + "), or choose a free retake.");
+    // (The server's JavaScript has no locale formatting: toLocaleString("en-US") throws.)
+    throw new BadRequestError("Enter the retake fee in whole pesos (₱1 to ₱100,000), or choose a free retake.");
   }
   const photography = require(__hooks + "/studio_photography.js");
   const result = workflow.withRegistration(app, id, (tx, record) => {

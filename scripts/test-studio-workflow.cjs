@@ -892,7 +892,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   const beforeRetake = (await send(records('registrations', galleryStudent.id), { token: admin })).payload;
   // A paid retake needs its fee in whole pesos; it is added to the job order in the same step.
   await retakeGallery({ reason: 'Wants another look', paid: true }, 400);
-  await retakeGallery({ reason: 'Wants another look', paid: true, fee: 12.5 }, 400);
+  assert.ok((await retakeGallery({ reason: 'Wants another look', paid: true, fee: 12.5 }, 400)).message.includes("whole pesos (₱1 to ₱100,000)"));
   await retakeGallery({ reason: 'Wants another look', paid: true, fee: 0 }, 400);
   const charged = await retakeGallery({ reason: 'Wants another look', paid: true, fee: 300 });
   assert.deepEqual([charged.status, charged.paid, charged.fee, charged.total, charged.balance],
@@ -1403,7 +1403,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   const counterPrice = (body, token = cashier, status = 200) => send(`${api}/registrations/${framed.id}/counter-price`, { method: 'POST', token, status, body })
     .then((r) => r.payload);
   await counterPrice({ addOn: bigFrame.id, amount: 1500 }, photographer, 403);
-  await counterPrice({ addOn: bigFrame.id, amount: 12.5 }, cashier, 400);
+  assert.ok((await counterPrice({ addOn: bigFrame.id, amount: 12.5 }, cashier, 400)).message.includes("whole pesos (₱0 to ₱1,000,000)"));
   await counterPrice({ addOn: makeup.id, amount: 100 }, cashier, 404);
   assert.deepEqual(await counterPrice({ addOn: bigFrame.id, amount: 1500, detail: '  20x24   gold ' }), { changed: true, total: 2500, balance: 2500 });
   let framedNow = (await registrations(framed)).payload;
@@ -2622,6 +2622,18 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     relaxed = (await registrations(later, admin, { order_discount: { percentage: 10, reason: 'SSC officer' } })).payload;
     assert.deepEqual([relaxed.revenue_discount.percentage, !!relaxed.revenue_discount.fixed], [10, false]);
     assert.ok(relaxed.revenue_discount.studio > 0);
+    // Admin → Activity log: read from the records kept anyway (payments, order history…), admin only.
+    const activityDay = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+    const activityApi = `${api}/activity?from=${activityDay}&to=${activityDay}`;
+    await send(activityApi, { token: cashier, status: 403 });
+    await send(`${api}/activity?from=${activityDay}&to=2000-01-01`, { token: admin, status: 400 });
+    const activityLog = (await send(activityApi, { token: admin })).payload;
+    const forLater = activityLog.events.filter((event) => event.registration === later.id);
+    assert.ok(forLater.some((event) => event.title === 'Payment received' && event.amount === later.total_amount), JSON.stringify(forLater));
+    assert.deepEqual(forLater.filter((event) => event.title === 'Discount changed').length, 3);
+    assert.ok(forLater.every((event, index) => index === 0 || forLater[index - 1].at >= event.at), 'Newest first.');
+    const moneyOnly = (await send(activityApi + '&kind=money', { token: admin })).payload;
+    assert.ok(moneyOnly.events.length > 0 && moneyOnly.events.every((event) => event.kind === 'money'));
     assert.equal(relaxed.total_amount, later.total_amount - relaxed.revenue_discount.studio / 100);
 
     const discountReport = (await send(api + '/student-excel', { token: admin })).payload;

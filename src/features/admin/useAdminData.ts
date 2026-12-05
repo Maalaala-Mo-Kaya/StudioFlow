@@ -51,7 +51,7 @@ export interface RefundRequest {
   clientKey: string;
 }
 
-export type AdminTab = 'metrics' | 'orgs' | 'packages' | 'roster' | 'staff' | 'framing' | 'students' | 'workflow' | 'camera' | 'clients' | 'catalog-import' | 'ledger' | 'expenses' | 'qr-codes' | 'owner' | 'devcon' | 'edits' | 'storage';
+export type AdminTab = 'metrics' | 'orgs' | 'packages' | 'roster' | 'staff' | 'framing' | 'students' | 'workflow' | 'camera' | 'clients' | 'catalog-import' | 'ledger' | 'expenses' | 'qr-codes' | 'owner' | 'devcon' | 'edits' | 'storage' | 'activity';
 
 const excelUnavailable = 'The connected PocketBase server did not return an Excel report. Restart it with the latest StudioFlow hooks and migrations, then try again.';
 

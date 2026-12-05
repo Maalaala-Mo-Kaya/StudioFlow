@@ -24,6 +24,7 @@ import { AdminDevConTab } from './components/AdminDevConTab';
 import { AdminStorageTab } from './components/AdminStorageTab';
 import { AdminOwnerTab } from './components/AdminOwnerTab';
 import { AdminExpensesTab } from '../expenses/ExpensesPanel';
+import { AdminActivityTab } from './components/AdminActivityTab';
 import { levelKindsOf } from '../../utils/levelKinds';
 
 export const AdminPage: React.FC = () => {
@@ -218,6 +219,7 @@ export const AdminPage: React.FC = () => {
             </Suspense>
           )}
           {admin.activeTab === 'expenses' && <AdminExpensesTab />}
+          {admin.activeTab === 'activity' && <AdminActivityTab />}
           {admin.activeTab === 'owner' && <AdminOwnerTab />}
           {admin.activeTab === 'storage' && <AdminStorageTab />}
           {admin.activeTab === 'devcon' && <AdminDevConTab />}

@@ -119,7 +119,7 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   const [discountKind, setDiscountKind] = useState<'percent' | 'amount'>(
     reg.revenue_discount && !isRateDiscount(reg.revenue_discount) ? 'amount' : 'percent');
   const [discountPercent, setDiscountPercent] = useState(
-    reg.revenue_discount && isRateDiscount(reg.revenue_discount) ? String(reg.revenue_discount.percentage ?? 0) : '0');
+    reg.revenue_discount && isRateDiscount(reg.revenue_discount) ? String(reg.revenue_discount.percentage ?? '') : '');
   const [discountReason, setDiscountReason] = useState(reg.revenue_discount?.reason ?? '');
 
   // Add-ons: the ones on the order keep the price they were sold at; new ones show today's catalog price.
@@ -404,8 +404,10 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
               </div>
               {discountKind === 'percent' ? (
                 <label className="block">Discount (% of the Studio charges; MUA services and retake fees are never discounted)
-                  <input className="block w-full border border-line p-2" inputMode="numeric"
-                    value={discountPercent} onChange={(event) => setDiscountPercent(event.target.value.replace(/\D/g, ''))} />
+                  {/* Empty when there is none (a "0" in the box turned a typed 10 into 100); no leading zeros. */}
+                  <input className="block w-full border border-line p-2" inputMode="numeric" placeholder="e.g. 10"
+                    value={discountPercent} onFocus={(event) => event.target.select()}
+                    onChange={(event) => setDiscountPercent(event.target.value.replace(/\D/g, '').replace(/^0+(?=\d)/, ''))} />
                   <span className="text-[11px] text-neutral-600">
                     = {formatCurrency(editedCredit / 100, { exact: true })} off {formatCurrency(discountBase / 100, { exact: true })} (rounded to the peso). Kept as a percentage: it follows later price changes.
                   </span>
@@ -413,10 +415,16 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
                 </label>
               ) : (
                 <label className="block">Discount (₱, off the Studio charges; MUA services and retake fees are never discounted)
-                  <input className="block w-full border border-line p-2" type="number" min="0" step="1"
-                    value={studioDiscount} onChange={(event) => setStudioDiscount(Number(event.target.value))} />
+                  <input className="block w-full border border-line p-2" type="number" min="0" step="1" placeholder="e.g. 500"
+                    value={studioDiscount || ''} onFocus={(event) => event.target.select()}
+                    onChange={(event) => setStudioDiscount(Number(event.target.value) || 0)} />
                   {amountProblem && <span className="block text-[11px] font-bold text-red-600">{amountProblem}</span>}
                 </label>
+              )}
+              {discountChanged && discountBase > 0 && editedCredit * 2 >= discountBase && !percentProblem && !amountProblem && (
+                <p role="alert" className="m-0 border border-amber-500 bg-amber-50 p-2 text-[11px] font-bold text-amber-900">
+                  Check this: {formatCurrency(editedCredit / 100, { exact: true })} is {Math.round(editedCredit * 100 / discountBase)}% off the Studio charges.
+                </p>
               )}
               {editedCredit > 0 && <label className="block">Discount reason
                 <input className="block w-full border border-line p-2" required minLength={3} maxLength={500}
