@@ -84,7 +84,7 @@ export const FloorVisits: React.FC<{ registration: Registration; dark?: boolean 
           className={`inline-flex items-center gap-1 border px-1.5 py-0.5 font-mono text-[10px] font-bold ${dark
             ? 'border-emerald-700 text-emerald-400' : 'border-emerald-400 bg-emerald-50 text-emerald-800'}`}>
           <Check className="size-3 shrink-0" aria-hidden="true" />
-          {visit.cameraName}{visit.photographerName && ` · ${visit.photographerName}`} · {visit.shots} shot{visit.shots === 1 ? '' : 's'}
+          {visit.cameraName}{visit.photographerName && ` · ${visit.photographerName}`} · {visit.kept === 0 ? 'all shots deleted' : `${visit.kept ?? visit.shots} shot${(visit.kept ?? visit.shots) === 1 ? '' : 's'}`}
         </li>
       ))}
     </ul>

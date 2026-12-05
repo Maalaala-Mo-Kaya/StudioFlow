@@ -417,6 +417,8 @@ export interface FloorVisit {
   photographer: string;
   photographerName: string;
   shots: number;
+  /** Of this camera's photos of the client, how many are still kept (not deleted); missing on older visits. */
+  kept?: number;
   at: string;
 }
 

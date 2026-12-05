@@ -577,6 +577,46 @@ function endSession(app, id, registrationId) {
 
 // registrations.floor_visits: one entry per camera and photographer that shot this client, so the
 // Photo Floor shows where a client has already been (solo, group...) and in any order.
+/**
+ * How many of the client's photos from each camera are still kept (not in _DELETED), from
+ * shot_origins: { <camera id or "card">: count }. Null when the folder can't be read.
+ */
+function keptByCamera(app, record) {
+  let root = null;
+  try { root = storage.openStudent(storage.photoFolder(app, record), false); } catch (_) { return null; }
+  if (!root) return null;
+  const counts = {};
+  try {
+    for (const origin of app.findRecordsByFilter("shot_origins", "registration = {:reg} && kind != 'raw'", "", 0, 0, { reg: record.id })) {
+      const file = origin.getString("file");
+      if (!file || storage.statEntry(root, "_DELETED/" + file)) continue;
+      const camera = origin.getString("camera");
+      counts[camera] = (counts[camera] || 0) + 1;
+    }
+  } finally { root.close(); }
+  return counts;
+}
+
+/**
+ * Sets each floor visit's `kept` (its camera's photos not deleted): a camera whose shots were all
+ * deleted no longer counts as having shot the client, so its Photo Floor shows them in the Waiting
+ * Queue again instead of Shot here. Returns whether anything changed (the caller saves).
+ */
+function refreshKept(app, record) {
+  const saved = workflow.json(record, "floor_visits");
+  const visits = Array.isArray(saved) ? saved : [];
+  if (!visits.length) return false;
+  const counts = keptByCamera(app, record);
+  if (!counts) return false;
+  let changed = false;
+  for (const visit of visits) {
+    const kept = counts[visit.camera] || 0;
+    if (visit.kept !== kept) { visit.kept = kept; changed = true; }
+  }
+  if (changed) record.set("floor_visits", visits);
+  return changed;
+}
+
 function recordVisit(app, registrationId, source, photographerId, shots) {
   if (!(shots > 0)) return;
   let photographerName = "";
@@ -593,6 +633,8 @@ function recordVisit(app, registrationId, source, photographerId, shots) {
       if (same) Object.assign(same, { cameraName: source.name, photographerName, shots: (same.shots || 0) + shots, at });
       else visits.push({ camera: source.id, cameraName: source.name, photographer: photographerId, photographerName, shots, at });
       record.set("floor_visits", visits.slice(-20));
+      // Shots deleted during the session don't count: kept per camera.
+      refreshKept(tx, record);
       tx.save(record);
     });
   } catch (error) {
@@ -1081,5 +1123,5 @@ function resolveParked(app, stationId, registrationId, name, action) {
 module.exports = {
   photographerName, sender, linkSpanFor,
   setShotType, browse, claimWaiting, clientAt, createFolder, endSession, fileUpload, findStation, listParked, logLink, parkedCount,
-  rawFormats, recordVisit, resolveParked, scan, scanAll, sessionFields, startSession, status, typeAt, validateWatchFolder, linkTask,
+  rawFormats, recordVisit, refreshKept, resolveParked, scan, scanAll, sessionFields, startSession, status, typeAt, validateWatchFolder, linkTask,
 };

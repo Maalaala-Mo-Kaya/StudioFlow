@@ -100,7 +100,9 @@ export const PhotographerPage: React.FC = () => {
   const selected = queue.find((reg) => reg.id === selectedId);
   const selectedUnchecked = selected ? uncheckedOf(selected.id) : 0;
   // Clients this device's camera already shot go to Shot here; another camera's client can't be selected.
-  const shotHere = (reg: Registration) => !!station && (reg.floor_visits ?? []).some((visit) => visit.camera === station.id);
+  // A camera whose shots of the client were all deleted didn't really shoot them: Waiting Queue again.
+  const shotHere = (reg: Registration) => !!station && (reg.floor_visits ?? [])
+    .some((visit) => visit.camera === station.id && (visit.kept ?? visit.shots) > 0);
   const lockedClients = new Map(camera.stations
     .filter((entry) => entry.enabled && entry.client && entry.id !== station?.id)
     .map((entry) => [entry.client!.id, `${entry.photographerName || 'another photographer'} · ${entry.name}`]));

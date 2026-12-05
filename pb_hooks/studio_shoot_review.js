@@ -273,6 +273,9 @@ function change(app, id, auth, photos, restore) {
         app.logger().warn("Shoot review move failed", "registration", record.id, "error", String(error));
         throw new ApiError(503, "Some photos could not be moved (" + moved.length + " of " + checked.length + " done). Try again.");
       }
+      // A camera whose shots of this client are now all deleted (or restored) moves them between the
+      // Waiting Queue and Shot here on its Photo Floor (floor_visits[].kept).
+      if (require(__hooks + "/studio_camera_import.js").refreshKept(tx, record)) tx.save(record);
       return { moved, ...shots(root, folder, require(__hooks + "/studio_shot_types.js").origins(tx, record.id)), canEdit: true, reason: "" };
     });
   });

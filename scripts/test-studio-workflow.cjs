@@ -1518,6 +1518,17 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.equal(pairRecord.status, 'shooting');
   assert.deepEqual(pairRecord.floor_visits.map((visit) => [visit.cameraName, visit.shots]), [['Pair 1', 1]]);
   await send(records('registrations', pair.id), { token: photographer, method: 'PATCH', body: { floor_visits: [] }, status: 403 });
+  assert.equal(pairRecord.floor_visits[0].kept, 1);
+  // Every shot from Pair 1 deleted: Pair 1 no longer counts as having shot them (its Waiting Queue
+  // again, kept 0); restored, Shot here again.
+  const pairShots = (await send(`${api}/shoot/${pair.id}/photos`, { token: photographer })).payload.photos;
+  const solo = pairShots.find((shot) => shot.name === 'SOLO_001.jpg');
+  const keptNow = async () => (await send(records('registrations', pair.id), { token: admin })).payload.floor_visits[0].kept;
+  await send(`${api}/shoot/${pair.id}/delete`, { method: 'POST', token: photographer, body: { photos: [{ id: solo.id, name: solo.name }] } });
+  assert.equal(await keptNow(), 0);
+  const deletedSolo = (await send(`${api}/shoot/${pair.id}/photos`, { token: photographer })).payload.deleted.find((shot) => shot.name === 'SOLO_001.jpg');
+  await send(`${api}/shoot/${pair.id}/restore`, { method: 'POST', token: photographer, body: { photos: [{ id: deletedSolo.id, name: deletedSolo.name }] } });
+  assert.equal(await keptNow(), 1);
   const pairSecond = await pairApi(pairCameras[1], 'start', { registration: pair.id }, nextShift.token);
   assert.equal(pairSecond.photographerName, 'nextshift', 'The camera shows who linked it.');
   await pairShot(pairDirs[1], 'GROUP_001.jpg');
@@ -1586,7 +1597,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   const cleaned = (await send(`${api}/storage-cleanup`, { method: 'POST', token: admin, body: { ...cleanBody, password: 'password123' } })).payload;
   assert.ok(cleaned.bytes > 0);
   const archived = join(photos, '_CLEANUP', cleanDay, basename(pairDir));
-  assert.deepEqual(await readdir(join(archived, '_DELETED')), ['OOPS.jpg']);
+  assert.deepEqual((await readdir(join(archived, '_DELETED'))).filter((name) => name !== 'RAW'), ['OOPS.jpg']); // (RAW: the delete's own, empty)
   assert.deepEqual(await readdir(join(archived, 'PREVIEWS')), ['group_001.jpg']);
   assert.ok((await readdir(join(archived, 'UNPICKED'))).some((name) => name.startsWith('SOLO_001')), 'The photo not chosen was moved.');
   assert.deepEqual((await send(`${api}/chooser/${pair.id}`, { token: chooser.token })).payload.photos.map((photo) => photo.name), [groupShot.name],
