@@ -10,7 +10,7 @@ import { addOnOfferedTo } from '../../../utils/levelKinds';
 import { getRegistrationAddOns } from '../../../utils/registrationAddOns';
 import { isPhotographed } from '../../../utils/releaseReadiness';
 import { isWalkIn } from '../../../utils/clientInfo';
-import { discountCents, discountRate, refitDiscount, revenueTerms, toCentavos } from '../../../utils/revenue';
+import { discountCents, discountRate, refitDiscount, retakeFeeCents, revenueTerms, toCentavos } from '../../../utils/revenue';
 
 /**
  * The cashier adds add-ons the client asks for at the counter (catalog price). Only additions:
@@ -60,7 +60,7 @@ export const CashierAddOnModal: React.FC<{
     .reduce((sum, add) => sum + toCentavos(add.amount), 0);
   const creditAfter = reg.revenue_discount && chosen.length ? refitDiscount(reg.revenue_discount, {
     studio: terms.studio + credit + addedOf('studio'), mua: terms.mua + addedOf('mua'), unallocated: terms.unallocated + addedOf(''),
-  }) : credit;
+  }, retakeFeeCents(reg)) : credit;
   const extra = chosen.reduce((sum, add) => sum + (add.amount || 0), 0) - (creditAfter - credit) / 100;
   const toggle = (id: string) => setPicked((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]));
 

@@ -34,9 +34,18 @@ export const isRateDiscount = (discount: SavedDiscount) => !discount.fixed && Nu
  * studio_revenue.js): a rate is that rate of the new Studio charges, rounded to the whole peso; a fixed
  * amount stays, at most the new Studio charges.
  */
-export function refitDiscount(discount: SavedDiscount, charges: RevenueSplit): number {
-  if (isRateDiscount(discount) && !charges.unallocated) return Math.round(charges.studio * (discount.percentage ?? 0) / 10000) * 100;
-  return Math.min(discount.studio ?? 0, Math.max(0, charges.studio));
+export function refitDiscount(discount: SavedDiscount, charges: RevenueSplit, exempt = 0): number {
+  // `exempt`: the order's retake fees (retakeFeeCents), never discounted.
+  const base = Math.max(0, charges.studio - exempt);
+  if (isRateDiscount(discount) && !charges.unallocated) return Math.round(base * (discount.percentage ?? 0) / 10000) * 100;
+  return Math.min(discount.studio ?? 0, base);
+}
+
+/** What paid retakes added to the order (centavos), at most its other fees: never discounted (pb_hooks/studio_revenue.js retakeCents). */
+export function retakeFeeCents(reg: Pick<Registration, 'order_changes' | 'other_fees'>): number {
+  const total = (Array.isArray(reg.order_changes) ? reg.order_changes : []).reduce((sum, change) => change.kind === 'retake_fee' && change.fees
+    ? sum + Math.max(0, toCentavos(change.fees.to) - toCentavos(change.fees.from)) : sum, 0);
+  return Math.min(total, toCentavos(reg.other_fees ?? 0));
 }
 
 export function revenueTerms(reg?: Registration): RevenueSplit {

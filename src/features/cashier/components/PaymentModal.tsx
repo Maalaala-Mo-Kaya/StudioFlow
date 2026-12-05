@@ -5,7 +5,7 @@ import type { Registration } from '../../../types';
 import { DISCOUNT_REASONS, PAYMENT_METHOD_OPTIONS } from '../../../constants/studio';
 import { formatClientName, formatCurrency, formatJobOrderNo, formatQueueNumber } from '../../../utils/formatters';
 import { canUseCollectionMode, type CollectionMode } from '../useCashierState';
-import { canEditOrderDiscount, discountCents, revenueTerms, toCentavos } from '../../../utils/revenue';
+import { canEditOrderDiscount, discountCents, retakeFeeCents, revenueTerms, toCentavos } from '../../../utils/revenue';
 import { CashierOrderSummary } from './CashierOrderSummary';
 import { unpricedItems } from '../../../utils/counterPrice';
 import { usePriorityCheck } from '../../../hooks/usePriorityCheck';
@@ -151,7 +151,8 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
     setReason(savedDiscount?.reason ?? '');
   };
   const terms = revenueTerms(selectedReg);
-  const eligibleBaseCents = terms.studio + (savedDiscount?.studio ?? 0);
+  // Retake fees are never discounted (as on the server).
+  const eligibleBaseCents = Math.max(0, terms.studio + (savedDiscount?.studio ?? 0) - retakeFeeCents(selectedReg));
   const paidCents = toCentavos(selectedReg.paid_amount);
   const reasonText = reason.trim().replace(/\s+/g, ' ');
   // Compared the way the server saves it: an empty box against a discount saved without a reason is no change.

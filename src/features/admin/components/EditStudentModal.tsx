@@ -25,7 +25,7 @@ import { getRegistrationAddOns, sumAddOnAmounts } from '../../../utils/registrat
 import { isWalkIn } from '../../../utils/clientInfo';
 import { useStudioSettings } from '../../../hooks/useStudioSettings';
 import { MAKEUP_LOOKS, MAKEUP_LOOK_NOTE_MAX } from '../../../constants/makeupLook';
-import { canEditOrderDiscount, discountCents, discountRate, isRateDiscount, refitDiscount, revenueTerms } from '../../../utils/revenue';
+import { canEditOrderDiscount, discountCents, discountRate, isRateDiscount, refitDiscount, retakeFeeCents, revenueTerms } from '../../../utils/revenue';
 import { PackageOptionsPicker } from '../../../components/common/PackageOptionsPicker';
 import { PhotographyProgress } from '../../photographer/components/PhotographyProgress';
 import { CashierEditHistory } from './CashierEditHistory';
@@ -225,7 +225,7 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
     const charges = { studio: cents(reg.other_fees), mua: 0, unallocated: 0 };
     for (const [category, amount] of lines) charges[category === 'studio' || category === 'mua' ? category : 'unallocated'] += amount;
     return refitDiscount(reg.revenue_discount, Object.values(charges).some((value) => value < 0)
-      ? { studio: 0, mua: 0, unallocated: subtotal } : charges);
+      ? { studio: 0, mua: 0, unallocated: subtotal } : charges, retakeFeeCents(reg));
   })();
   const totalCents = subtotal - (discountChanged ? cents(studioDiscount) : refitCredit);
   const currentTotal = totalCents / 100;

@@ -3173,6 +3173,18 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
       body: { ...request(sameStub, 'pos-same-stub', 750, null, 750), queueNumber: draft.queueNumber } });
     assert.match(taken.payload.message, new RegExp(`Priority number ${draft.queueNumber} is already given to`));
     assert.equal(retry.paymentId, first.paymentId);
+    // A paid retake's fee is never discounted: a 10% discount stays 10% of the rest.
+    const retaken = await load(await register(studio));
+    await confirm(retaken, request(retaken, 'pos-retake', 675, 10, 675));
+    await shoot(retaken, 'shooting');
+    await shoot(retaken, 'done_shooting');
+    const charged = (await send(`${api}/shoot/${retaken.id}/retake`, { method: 'POST', token: admin, body: { reason: 'New look', paid: true, fee: 100 } })).payload;
+    assert.deepEqual([charged.total, charged.balance], [775, 100], 'The ₱100 retake fee is charged in full.');
+    const afterRetake = await load(retaken);
+    assert.equal(afterRetake.revenue_discount.studio, 7500, 'The discount did not grow with the retake fee.');
+    // Repricing the order later keeps the fee out of the discount too.
+    const repriced = (await registrations(retaken, admin, { other_fees: 150 })).payload;
+    assert.deepEqual([repriced.revenue_discount.studio, repriced.total_amount], [8000, 820], '10% of ₱750 + the ₱50 admin fee; the ₱100 retake fee stays full.');
     await confirm(mixed, { ...draft, discount: { percentage: 50, reason: 'Changed request' } }, 409);
     const [payment] = await entries('payments', mixed);
     assert.equal((await entries('payments', mixed)).length, 1);

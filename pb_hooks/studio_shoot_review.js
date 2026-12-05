@@ -430,6 +430,14 @@ function chargeRetake(tx, record, auth, account, fee, reason) {
   const discount = workflow.json(original, "revenue_discount");
   const subtotal = cents(original.getFloat("total_amount")) + (discount?.studio || 0) + (discount?.mua || 0) + fee * 100;
   // The same rules as an admin's Edit of other fees (no request body: no discount or review change).
+  // Logged first: a retake fee is never discounted (studio_revenue.retakeCents reads this entry).
+  const history = workflow.json(original, "order_changes");
+  const change = {
+    at: new Date().toISOString(), by: ledger.actorName(account), kind: "retake_fee", reason,
+    added: [], removed: [], fees: { from: before / 100, to: before / 100 + fee },
+    total_before: original.getFloat("total_amount"), total_after: 0,
+  };
+  record.set("order_changes", [...(Array.isArray(history) ? history : []), change]);
   const event = { record, auth, app: tx, hasSuperuserAuth: () => false, requestInfo: () => ({ body: {} }) };
   const total = require(__hooks + "/studio_revenue.js").changes(event, original, subtotal, true);
   record.set("total_amount", total / 100);
@@ -437,13 +445,9 @@ function chargeRetake(tx, record, auth, account, fee, reason) {
   const creditOf = (value) => ((value?.studio || 0) + (value?.mua || 0)) / 100;
   const creditBefore = creditOf(discount);
   const creditAfter = creditOf(workflow.json(record, "revenue_discount"));
-  const history = workflow.json(original, "order_changes");
-  record.set("order_changes", [...(Array.isArray(history) ? history : []), {
-    at: new Date().toISOString(), by: ledger.actorName(account), kind: "retake_fee", reason,
-    added: [], removed: [], fees: { from: before / 100, to: before / 100 + fee },
-    ...(creditBefore !== creditAfter ? { discount: { from: creditBefore, to: creditAfter } } : {}),
-    total_before: original.getFloat("total_amount"), total_after: record.getFloat("total_amount"),
-  }]);
+  change.total_after = record.getFloat("total_amount");
+  if (creditBefore !== creditAfter) change.discount = { from: creditBefore, to: creditAfter };
+  record.set("order_changes", [...(Array.isArray(history) ? history : []), change]);
 }
 
 // Retake (admin only): after the Chooser has picked (or production started), the client goes back

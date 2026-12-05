@@ -5,7 +5,7 @@ import { formatCurrency } from '../../../utils/formatters';
 import { chosenOptionLines } from '../../../utils/packageOptions';
 import { getRegistrationAddOns } from '../../../utils/registrationAddOns';
 import { toCentavos } from '../../../utils/revenue';
-import { soldPackagePrice } from '../../receipts/receiptData';
+import { feeLines, soldPackagePrice } from '../../receipts/receiptData';
 
 interface CashierOrderSummaryProps {
   registration: Registration;
@@ -45,9 +45,9 @@ export function CashierOrderSummary({
         addOnsClassName="max-h-40 overflow-y-auto overscroll-contain pr-1"
       />
       <dl className="space-y-1.5 border-t border-neutral-800 pt-3">
-        {!!registration.other_fees && (
-          <SummaryLine label="Other fees" amount={formatCurrency(registration.other_fees, { exact: true })} />
-        )}
+        {feeLines(registration).map(([label, amount]) => (
+          <SummaryLine key={label} label={label} amount={formatCurrency(amount, { exact: true })} />
+        ))}
         {hasDiscount && (
           <>
             <SummaryLine label="Original job amount" amount={peso(originalCents)} />

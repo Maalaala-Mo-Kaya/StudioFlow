@@ -122,7 +122,25 @@ export function orderExtras(reg: Registration): [string, number][] {
   return [
     // A frame priced at the counter prints with the cashier's note ("Big frame (20x24 gold, wood)").
     ...addOns.map((item): [string, number] => [addOnLabel(item), item.amount]),
-    ...(reg.other_fees ? [['Other fees', reg.other_fees] as [string, number]] : []),
+    ...feeLines(reg),
+  ];
+}
+
+/**
+ * The order's other fees, with what paid retakes added named "Retake fee" (order_changes kind
+ * "retake_fee"); the rest, set by an admin, stays "Other fees".
+ */
+export function feeLines(reg: Registration): [string, number][] {
+  const fees = reg.other_fees || 0;
+  if (!fees) return [];
+  const changes = Array.isArray(reg.order_changes) ? reg.order_changes : [];
+  const retakes = changes.reduce((sum, change) => change.kind === 'retake_fee' && change.fees
+    ? sum + Math.max(0, change.fees.to - change.fees.from) : sum, 0);
+  const retake = Math.min(fees, Math.round(retakes * 100) / 100);
+  const other = Math.round((fees - retake) * 100) / 100;
+  return [
+    ...(retake > 0 ? [['Retake fee', retake] as [string, number]] : []),
+    ...(other > 0 ? [['Other fees', other] as [string, number]] : []),
   ];
 }
 
