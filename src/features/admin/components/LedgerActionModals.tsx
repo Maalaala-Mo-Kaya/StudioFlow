@@ -33,7 +33,7 @@ interface VoidPaymentModalProps {
   onVoid: (paymentId: string, reason: string) => Promise<void>;
 }
 
-/** Void: the payment was recorded by mistake (the money was not really received). Permanent. */
+/** Void: the payment was recorded by mistake (the money was not really received). */
 export const VoidPaymentModal: React.FC<VoidPaymentModalProps> = ({ payment, registration, onClose, onVoid }) => {
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
@@ -57,7 +57,7 @@ export const VoidPaymentModal: React.FC<VoidPaymentModalProps> = ({ payment, reg
     </div>
     <div className="p-3 border-2 border-red-600 bg-red-50 text-red-900 space-y-1 leading-relaxed">
       <p className="font-black uppercase">Void only a payment recorded by mistake</p>
-      <p>Use Void when the money was never really received (wrong amount, wrong client, test entry). The receipt stays on record marked VOIDED, and the balance goes back up. <strong>A void can&apos;t be undone.</strong></p>
+      <p>Use Void when the money was never really received (wrong amount, wrong client, test entry). The receipt stays on record marked VOIDED, and the balance goes back up. If you void the wrong one, an admin can <strong>Unvoid</strong> it.</p>
       <p>If the client paid and is now getting money back, use <strong>Refund</strong> instead.</p>
     </div>
     <label className="block">
@@ -72,6 +72,70 @@ export const VoidPaymentModal: React.FC<VoidPaymentModalProps> = ({ payment, reg
       <button type="button" onClick={() => void submit()} disabled={saving || reason.trim().length < 3}
         className="flex-1 py-2.5 font-black uppercase bg-red-600 text-white border-2 border-red-600 btn-tactile cursor-pointer disabled:opacity-40">
         {saving ? 'Voiding…' : 'Void Payment'}
+      </button>
+    </div>
+  </>);
+};
+
+interface UnvoidPaymentModalProps {
+  payment: PaymentRecord;
+  registration: Registration;
+  onClose: () => void;
+  /** Payments recorded after the void: possibly the same money taken down again. */
+  later: PaymentRecord[];
+  onUnvoid: (paymentId: string, reason: string, confirm: boolean) => Promise<void>;
+}
+
+/** Unvoid: the void was the mistake (the money was received), so the payment counts again. */
+export const UnvoidPaymentModal: React.FC<UnvoidPaymentModalProps> = ({ payment, registration, later, onClose, onUnvoid }) => {
+  const [reason, setReason] = useState('');
+  const [confirmed, setConfirmed] = useState(false);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const submit = async () => {
+    setSaving(true);
+    setError('');
+    try {
+      await onUnvoid(payment.id, reason.trim(), confirmed);
+      onClose();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return shell('Unvoid Payment', <Undo2 className="w-4 h-4 text-emerald-700" />, onClose, <>
+    <div className="p-3 bg-panel border border-line space-y-1">
+      <div className="font-black uppercase text-ink">{formatClientName(registration)} · JO {registration.job_order_no}</div>
+      <div>Receipt <strong>{payment.receipt_no || '—'}</strong> · {formatCurrency(payment.amount, { exact: true })} · {payment.payment_method?.toUpperCase()}</div>
+      <div className="text-neutral-600">Voided by {payment.voided_by || '—'}: {payment.void_reason || '—'}</div>
+    </div>
+    <div className="p-3 border-2 border-line bg-panel space-y-1 leading-relaxed">
+      <p className="font-black uppercase">Unvoid only if the money was really received</p>
+      <p>The same receipt counts again and the balance goes down. The void and this unvoid both stay on record.</p>
+      <p>If the payment was already recorded again, don&apos;t unvoid: the same money would count twice.</p>
+    </div>
+    {later.length > 0 && (
+      <label className="flex items-start gap-2 p-3 border-2 border-red-600 bg-red-50 text-red-900 leading-relaxed cursor-pointer">
+        <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-0.5" />
+        <span>
+          Recorded after this void: <strong>{later.map((one) => `${one.receipt_no} (${formatCurrency(one.amount, { exact: true })})`).join(', ')}</strong>.
+          The client really paid this one as well.
+        </span>
+      </label>
+    )}
+    <label className="block">
+      <span className="block font-black uppercase text-ink mb-1">Reason <span className="text-red-600">*</span></span>
+      <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500}
+        placeholder="e.g. Voided the wrong receipt"
+        className="w-full p-2 bg-panel border border-line text-ink font-sans" />
+    </label>
+    {error && <p role="alert" className="p-2 border border-red-600 text-red-700 font-bold">{error}</p>}
+    <div className="flex gap-3 pt-2 border-t-2 border-line">
+      <button type="button" onClick={onClose} className="flex-1 py-2.5 font-bold uppercase bg-panel border-2 border-line btn-tactile cursor-pointer">Cancel</button>
+      <button type="button" onClick={() => void submit()} disabled={saving || reason.trim().length < 3 || (later.length > 0 && !confirmed)}
+        className="flex-1 py-2.5 font-black uppercase bg-gold text-on-gold border-2 border-line btn-tactile cursor-pointer disabled:opacity-40">
+        {saving ? 'Saving…' : 'Unvoid Payment'}
       </button>
     </div>
   </>);

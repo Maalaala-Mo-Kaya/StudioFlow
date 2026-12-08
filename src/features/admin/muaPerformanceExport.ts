@@ -58,18 +58,18 @@ function addAnalyticsSheet(workbook: Workbook, report: MuaPerformanceReport, tab
 function addEarningsAudit(workbook: Workbook, report: MuaPerformanceReport) {
   const audit = workbook.addWorksheet('Earnings Audit', { views: [{ state: 'frozen', ySplit: 1 }] });
   const labels = ['Job Order', 'MUA Name', 'Service', 'Quantity', 'Unit Price', 'Original Earnings', 'Net Earnings',
-    'Entry', 'Amount', 'Reference', 'Reason', 'Recorded By', 'Recorded At'];
+    'Entry', 'Amount', 'Reference', 'Reason', 'Recorded By', 'Recorded At', 'Studio Share'];
   audit.columns = labels.map((name, index) => ({
     header: name,
     width: index === 10 ? 54 : Math.max(18, name.length + 2),
-    style: [4, 5, 6, 8].includes(index) ? { numFmt: '"₱"#,##0.00' } : {},
+    style: [4, 5, 6, 8, 13].includes(index) ? { numFmt: '"₱"#,##0.00' } : {},
   }));
   audit.getRow(1).font = { bold: true };
   for (const artist of report.rows) for (const item of artist.details) {
     const { basis, adjustments } = item;
     const summary = [item.jobOrder, item.artistName, item.serviceName, basis.quantity,
       basis.unit === undefined ? null : basis.unit / 100, basis.earned / 100, item.earned / 100];
-    audit.addRow([...summary, 'Completion', null, '', item.reviewReason ?? '', item.actorName, item.completedAt]);
+    audit.addRow([...summary, 'Completion', null, '', item.reviewReason ?? '', item.actorName, item.completedAt, (basis.share ?? 0) / 100]);
     if (basis.discount) audit.addRow([...summary, 'Discount at completion', -basis.discount.amount / 100,
       '', basis.discount.reason, basis.discount.by, basis.discount.at]);
     for (const adjustment of adjustments) audit.addRow([...summary, adjustment.kind,

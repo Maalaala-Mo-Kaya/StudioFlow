@@ -109,8 +109,8 @@ function changes(e, original, subtotal, itemsChanged, record = e.record, body = 
     if (!values || !Number.isFinite(values.studio) || values.studio < 0) {
       throw new BadRequestError("Enter a nonnegative whole-peso Studio discount.");
     }
-    // MUA services are never discounted: the studio pays the artists their full price,
-    // so a discount always comes out of the Studio charges.
+    // MUA services are never discounted: the artists are paid from the full price (less the
+    // studio share), so a discount always comes out of the Studio charges.
     if (values.mua !== undefined && values.mua !== null && values.mua !== 0) {
       throw new BadRequestError("MUA services can't be discounted. Give the discount on the Studio charges.");
     }
@@ -125,6 +125,12 @@ function changes(e, original, subtotal, itemsChanged, record = e.record, body = 
   }
   if ((discount?.studio || 0) > charges.studio || (discount?.mua || 0) > charges.mua) {
     throw new BadRequestError("Each discount must fit the verified charges in its category. Review or adjust the discount first.");
+  }
+  // Changing the discount of an order that already has money on it can lead to cash being given back.
+  if (hasDiscount && e.auth?.getString("role") === "cashier"
+    && cents(original.getFloat("paid_amount")) + cents(original.getFloat("refunded_amount")) > 0
+    && (discount?.studio || 0) !== (previousDiscount?.studio || 0)) {
+    require(__hooks + "/studio_money_rights.js").assertAllowed(e.app, e.auth, "change the discount of a paid order");
   }
   record.set("revenue_review", review);
   record.set("revenue_discount", discount);

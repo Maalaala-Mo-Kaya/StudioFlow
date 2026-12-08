@@ -611,7 +611,7 @@ export function buildOwnerMasterWorkbook(
   if (credits.length) artistSheet.autoFilter = { from: { row: detailHead.number, column: 1 }, to: { row: artistSheet.rowCount, column: 11 } };
   artistSheet.views = [{ state: 'frozen', ySplit: 4 }];
   artistSheet.addRow([]);
-  artistSheet.addRow({ who: 'BILLED: the price on the job order. MUA Payouts pay artists from their own records (with any adjustments made in MUA Performance). MUA team (shared): wardrobe, or makeup while the MUA station was off, split by the team. Not done yet: no artist has finished it at the MUA station.' })
+  artistSheet.addRow({ who: 'BILLED: the price on the job order. MUA Payouts pay artists the price less the studio share, from their own records (with any adjustments made in MUA Performance). MUA team (shared): wardrobe, or makeup while the MUA station was off, split by the team. Not done yet: no artist has finished it at the MUA station.' })
     .font = { italic: true };
   artistSheet.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
   artistSheet.headerFooter.oddFooter = `&L${STUDIO_INFO.name} · MUA by artist · ${period}&RPage &P of &N`;

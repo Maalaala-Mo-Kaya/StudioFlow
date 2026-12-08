@@ -83,6 +83,7 @@ export const AdminPage: React.FC = () => {
               payments={admin.payments}
               refunds={admin.refunds}
               onVoidPayment={admin.handleVoidPayment}
+              onUnvoidPayment={admin.handleUnvoidPayment}
               onRefund={admin.handleRefund}
               accounts={admin.accounts}
               savedMismatches={admin.savedMismatches}

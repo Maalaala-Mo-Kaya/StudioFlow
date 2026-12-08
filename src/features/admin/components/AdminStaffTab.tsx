@@ -1,3 +1,4 @@
+import { CashierMoneyRights } from './CashierMoneyRights';
 import type { DataRequestState } from '../../../components/common/DataFeedback';
 import React, { useState } from 'react';
 import { UserPlus, Eye, EyeOff, KeyRound, Search, ShieldCheck } from 'lucide-react';
@@ -155,6 +156,7 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({
 
   return (
     <div className="space-y-6 animate-enter">
+      <CashierMoneyRights />
       {/* Summary: who has which role, plus search and role filter for the list */}
       <section aria-label="Staff by role" className="min-w-0 border-2 border-line bg-panel p-4 shadow-lux sm:p-5">
         <div className="flex flex-wrap items-end justify-between gap-3">

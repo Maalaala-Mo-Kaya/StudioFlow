@@ -17,8 +17,10 @@ interface EditData {
 
 const expand = 'organization,level,course,package,session_type';
 
-export function CashierRegistrationEditor({ id, sessionTypes, onClose, onSaved }: {
+export function CashierRegistrationEditor({ id, sessionTypes, mayGiveBack, onClose, onSaved }: {
   id: string;
+  /** False: this cashier may not change a paid order's discount. */
+  mayGiveBack: boolean;
   sessionTypes: SessionType[];
   onClose: () => void;
   /** The saved job order, and how it was before (to offer the updated job order and the new balance). */
@@ -70,6 +72,7 @@ export function CashierRegistrationEditor({ id, sessionTypes, onClose, onSaved }
   return (
     <EditStudentModal registration={data.registration} organizations={data.organizations} courses={data.courses}
       packages={data.packages} addOnCatalog={data.addOns} cashierCatalog={{ ...data, sessionTypes }} onClose={onClose}
+      discountLocked={!mayGiveBack}
       onSave={async (registrationId, changes) => {
         const saved = await pb.collection('registrations').update<Registration>(
           registrationId, { ...changes, cashier_edit_version: data.registration.updated }, { expand },

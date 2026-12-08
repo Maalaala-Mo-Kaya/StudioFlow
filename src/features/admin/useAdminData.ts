@@ -734,6 +734,11 @@ export function useAdminData() {
     refreshDocuments(voided.registration);
     await loadAllData();
   };
+  const handleUnvoidPayment = async (paymentId: string, reason: string, confirm: boolean) => {
+    const restored = await pb.send<PaymentRecord>(`/api/studioflow/payments/${paymentId}/unvoid`, { method: 'POST', body: { reason, confirm } });
+    refreshDocuments(restored.registration);
+    await loadAllData();
+  };
   const handleRefund = async (refund: RefundRequest) => {
     const saved = await pb.send<RefundRecord>('/api/studioflow/refunds', { method: 'POST', body: refund });
     refreshDocuments(saved.registration);
@@ -887,6 +892,7 @@ export function useAdminData() {
     handleRestoreRegistration,
     handleRetakeStarted,
     handleVoidPayment,
+    handleUnvoidPayment,
     handleRefund,
     refunds,
     // Report Export

@@ -52,14 +52,29 @@ function defaultAddOns(app, clientKind, levelKind) {
     .sort((a, b) => levels.packageLevels(b).length - levels.packageLevels(a).length);
 }
 
+/**
+ * The studio's share of a sold MUA add-on line in centavos: the share it was sold with, or, for orders
+ * sold before shares were kept on them, the catalog's share now. Never more than the line.
+ */
+function studioShareCents(app, item) {
+  if (item?.revenue_category !== "mua") return 0;
+  const quantity = Number.isSafeInteger(item.quantity) && item.quantity > 0 ? item.quantity : 1;
+  let share = item.studio_share;
+  if (!Number.isFinite(share)) {
+    const [found] = app.findRecordsByFilter("add_ons", "id = {:id}", "", 1, 0, { id: item.id || "" });
+    share = found ? found.getFloat("studio_share") : 0;
+  }
+  return Math.max(0, Math.min(cents(share || 0) * quantity, cents(item.amount) * quantity));
+}
+
 function snapshotAddOn(item) {
   const snapshot = {
     id: item.id, code: item.getString("code"), name: item.getString("name"), amount: item.getFloat("amount"),
     revenue_category: item.getString("revenue_category"),
   };
-  // The studio's share of an MUA add-on, as it was when sold (the Owner master list's MUA & SHARES page).
-  const share = item.getFloat("studio_share");
-  if (snapshot.revenue_category === "mua" && share > 0) snapshot.studio_share = share;
+  // The studio's share of an MUA add-on, as it was when sold (0 included, so a later change in the
+  // catalog never moves money on this order). Artists are paid the price minus it.
+  if (snapshot.revenue_category === "mua") snapshot.studio_share = item.getFloat("studio_share") || 0;
   // Priced by the cashier for this client (studio_counter_price.js): ₱0 and unpriced until then.
   if (item.getBool("counter_priced")) Object.assign(snapshot, { amount: 0, counter_priced: true, priced: false, detail: "" });
   return snapshot;
@@ -200,4 +215,4 @@ function applyAutoAddOn(app, record, clientKind) {
   return kept;
 }
 
-module.exports = { addOnCents, applyAutoAddOn, cents, cleanInclusions, clientLevelKind, defaultAddOns, offeredTo, packageInclusions, packageInclusionTree, readList, priceAddOns, savedAddOns, snapshotAddOn, snapshotPackage };
+module.exports = { studioShareCents, addOnCents, applyAutoAddOn, cents, cleanInclusions, clientLevelKind, defaultAddOns, offeredTo, packageInclusions, packageInclusionTree, readList, priceAddOns, savedAddOns, snapshotAddOn, snapshotPackage };

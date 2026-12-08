@@ -37,6 +37,8 @@ export interface MuaCompletion {
     kind: 'price' | 'review' | 'historical';
     quantity: number;
     unit?: number;
+    /** The studio's share of the sold price (centavos); earned = unit × quantity − share. */
+    share?: number;
     earned: number;
     discount?: { amount: number; reason: string; by: string; at: string };
   };

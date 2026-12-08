@@ -55,6 +55,8 @@ interface EditStudentModalProps {
   courses: Course[];
   packages: Package[];
   cashierCatalog?: { levels: Level[]; schoolCourses: SchoolCourse[]; sessionTypes: SessionType[] };
+  /** The cashier may not change the discount of an order that has money on it (the admin's switch). */
+  discountLocked?: boolean;
   /** Admin: the schools' levels and courses, so the client's level can be changed (with its add-ons). */
   academicCatalog?: { levels: Level[]; schoolCourses: SchoolCourse[] };
   /** Add-on catalog: active items can be added to the order. */
@@ -69,6 +71,7 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   courses,
   packages,
   cashierCatalog,
+  discountLocked = false,
   academicCatalog,
   addOnCatalog = [],
   onClose,
@@ -163,7 +166,8 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   const canEditAddOns = !isCancelled && (reg.status !== 'released' || fixing);
   // A discount can be set or changed on any open order, also after payment (the client then owes the
   // difference or is due a refund); released and cancelled orders keep theirs. The server enforces it.
-  const canEditDiscount = !isCancelled && reg.status !== 'released';
+  const canEditDiscount = !isCancelled && reg.status !== 'released'
+    && !(discountLocked && (reg.paid_amount || 0) + (reg.refunded_amount || 0) > 0);
   const paidSoFar = (reg.paid_amount || 0) > 0;
   // Makeup can be added until the shoot is done: during the shoot the client goes back to the MUA queue.
   const inShoot = reg.status === 'shooting';

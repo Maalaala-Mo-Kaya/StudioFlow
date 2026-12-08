@@ -119,9 +119,11 @@ const financialColumns = [
   { key: 'total', header: 'TOTAL PAYMENT (less refunds)' },
   { key: 'balance', header: 'BALANCE' },
   { key: 'studio', header: 'STUDIO REVENUE' },
-  // MUA is its own part of the studio: the studio collects its charges and pays the MUA team.
+  // MUA is its own part of the studio: the studio collects its charges, keeps its share and pays the MUA team the rest.
   { key: 'muaBilled', header: 'MUA SERVICES BILLED' },
-  { key: 'mua', header: 'MUA COLLECTED (pay to MUA team)' },
+  { key: 'muaShare', header: 'STUDIO SHARE OF MUA' },
+  { key: 'muaTeam', header: 'MUA TEAM SHARE (billed − studio share)' },
+  { key: 'mua', header: 'MUA COLLECTED' },
   { key: 'unallocated', header: 'UNALLOCATED CASH' },
   { key: 'credit', header: 'DISCOUNT CREDIT' },
   { key: 'operational', header: 'OPERATIONAL COLLECTED' },
@@ -400,7 +402,7 @@ export function buildStudentWorkbook(
   const muaKeys = new Set([
     ...packages.filter(isMua).map((pkg) => `package:${pkg.id}`),
     ...addOns.filter(isMua).map((item) => `addon:${item.id}`),
-    'muaBilled', 'mua',
+    'muaBilled', 'muaShare', 'muaTeam', 'mua',
   ]);
   // Orders in the date range, for the chosen scope. Cancelled orders are left off the sheets:
   // they are no longer owed; the Summary lists any money already received from them.
@@ -496,7 +498,9 @@ export function buildStudentWorkbook(
         const revenue = allocateRevenue(total, student.revenueTerms ?? { studio: 0, mua: 0, unallocated: student.due });
         const granted = student.discount ?? 0;
         const credit = Math.min(granted, Math.max(0, student.due + granted - total));
-        const amountsInRow = { ...charges, ...revenue, muaBilled: muaBilled(student), due: student.due, full, additional, down, refunded, total, balance,
+        const muaCharged = muaBilled(student);
+        const muaShare = Math.min(muaCharged, Object.values(student.shares ?? {}).reduce((sum, value) => sum + value, 0));
+        const amountsInRow = { ...charges, ...revenue, muaBilled: muaCharged, muaShare, muaTeam: muaCharged - muaShare, due: student.due, full, additional, down, refunded, total, balance,
           credit, operational: total + credit };
         for (const [column, amount] of Object.entries(amountsInRow)) {
           amounts.set(column, (amounts.get(column) ?? 0) + amount);
@@ -695,7 +699,7 @@ export function buildStudentWorkbook(
     check.getCell('name').font = { bold: true };
 
     // Studio and MUA apart: MUA charges are collected with the job order and paid out to the MUA team.
-    for (const key of ['muaBilled', 'mua']) {
+    for (const key of ['muaBilled', 'muaShare', 'muaTeam', 'mua']) {
       const cell = head.getCell(key);
       cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: MUA_FILL } };
@@ -712,7 +716,9 @@ export function buildStudentWorkbook(
     const atGrand = (key: string) => `${letterOf(key)}${grand.number}`;
     part('Studio revenue collected (studio income)', atGrand('studio'), grandOf('studio'));
     part('MUA services billed on these job orders', atGrand('muaBilled'), grandOf('muaBilled'), true);
-    part('MUA collected: money to pay out to the MUA team', atGrand('mua'), grandOf('mua'), true);
+    part('Studio share of the MUA services (kept by the studio)', atGrand('muaShare'), grandOf('muaShare'), true);
+    part('MUA team share: what the MUA team is paid (billed − studio share)', atGrand('muaTeam'), grandOf('muaTeam'), true);
+    part('MUA collected from clients', atGrand('mua'), grandOf('mua'), true);
     part('MUA still to collect from clients', `MAX(0,ROUND(${atGrand('muaBilled')}-${atGrand('mua')},2))`,
       Math.max(0, grandOf('muaBilled') - grandOf('mua')), true);
     part('Held, not yet split (charges with no revenue type, or paid above the total)',

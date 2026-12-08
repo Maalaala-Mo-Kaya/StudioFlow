@@ -1,4 +1,4 @@
-const { cents, savedAddOns } = require(__hooks + "/studio_pricing.js");
+const { cents, savedAddOns, studioShareCents } = require(__hooks + "/studio_pricing.js");
 const { json } = require(__hooks + "/studio_workflow.js");
 
 function serviceKey(source) {
@@ -7,7 +7,7 @@ function serviceKey(source) {
     : source.source;
 }
 
-function purchasedEarnings(job) {
+function purchasedEarnings(app, job) {
   const packageLine = json(job, "package_snapshot");
   const purchased = [
     ...(packageLine ? [{ ...packageLine, source: "package", quantity: 1 }] : []),
@@ -17,8 +17,8 @@ function purchasedEarnings(job) {
     const quantity = Number.isSafeInteger(item.quantity) && item.quantity > 0 ? item.quantity : 1;
     return { ...item, quantity, gross: cents(item.amount) * quantity };
   });
-  // The artist earns the full sold price: discounts come out of the Studio charges only,
-  // and the studio pays the MUA team whatever discount the client was given.
+  // The artist earns the sold price minus the studio's share of that add-on (packages have none).
+  // Discounts come out of the Studio charges only, never from the artist.
   return (source) => {
     const key = serviceKey(source);
     const line = lines.find((item) => serviceKey(item) === key);
@@ -27,7 +27,8 @@ function purchasedEarnings(job) {
       return { kind: "review", quantity, earned: 0, ...(line ? { limit: line.gross } : {}),
         reviewReason: !line ? "No verified purchased service price." : "The sold item has no separately priced MUA charge." };
     }
-    return { kind: "price", quantity, unit: cents(line.amount), earned: line.gross };
+    const share = line.source === "add_on" ? studioShareCents(app, line) : 0;
+    return { kind: "price", quantity, unit: cents(line.amount), share, earned: line.gross - share };
   };
 }
 

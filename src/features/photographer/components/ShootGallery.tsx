@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ZoomableImage } from './ZoomableImage';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, Eye, EyeOff, HardDriveUpload, Images, Maximize, RotateCcw, Tags, Trash2, X } from 'lucide-react';
 import { pb } from '../../../db/pocketbase';
@@ -699,8 +700,9 @@ function ShotViewer({ shots, index, canEdit, review, locked = '', note, extra, m
             </button>
           )}
           <div className="flex min-w-0 flex-1 items-center justify-center self-stretch">
+            {/* Zoom and pan inside the photo area only: the menu and buttons stay where they are. */}
             {image.src
-              ? <img src={image.src} alt={shot.name} className="max-h-full max-w-full object-contain" />
+              ? <ZoomableImage key={shot.id} src={image.src} alt={shot.name} onNeedFull={!full ? onToggleFull : undefined} />
               : <PhotoLoadStatus progress={image.progress} error={image.error} onRetry={image.retry} />}
           </div>
           {!review && (
@@ -713,7 +715,7 @@ function ShotViewer({ shots, index, canEdit, review, locked = '', note, extra, m
       <p className="m-0 text-center text-[11px] text-neutral-400">
         {review
           ? `Enter keeps it as it is · 1–9 another type (0 no type) · Delete · then the next new shot shows${onToggleFull ? '' : ' (sent to the client once chosen)'} · H hide menu · Esc to pause`
-          : 'Delete key to delete · 1–9 to set the type · 0 no type · F full size · H hide menu · ← → to move · Esc to close'}
+          : 'Delete key to delete · 1–9 to set the type · 0 no type · wheel or + − to zoom, drag to move · F full size · H hide menu · ← → to move · Esc to close'}
       </p>
     </div>,
     document.body,

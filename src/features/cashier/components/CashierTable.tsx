@@ -10,7 +10,7 @@ import { RegistrationStatusBadge } from '../../../components/RegistrationStatusB
 import { isReadyForRelease, releaseBlocker } from '../../../utils/releaseReadiness';
 import { formatClientName, formatCurrency, formatQueueNumber } from '../../../utils/formatters';
 import { discountRate } from '../../../utils/revenue';
-import { DataTable, tableActions } from '../../../components/common/DataTable';
+import { DataTable } from '../../../components/common/DataTable';
 import type { DataTableColumn } from '../../../components/common/DataTable';
 import { CashierMobileCard } from './CashierMobileCard';
 import { clientDetail, clientGroup, clientSummary } from '../../../utils/clientInfo';
@@ -157,9 +157,9 @@ export function CashierTable({
       cell: (reg) => <PickupNoticeInfo reg={reg} />,
     },
     {
-      // One main action on top (what the cashier does next), the rest as small labelled tools under it,
-      // so the table fits the screen without scrolling sideways.
-      id: 'actions', width: 300, header: 'Actions', align: 'right',
+      // One row: the main action (what the cashier does next) then the small labelled tools, all the
+      // same height; it wraps only on a narrow screen.
+      id: 'actions', width: 430, header: 'Actions', align: 'right',
       cell: (reg) => {
         const unpriced = unpricedItems(reg).length > 0;
         const refundable = refundableOf(reg);
@@ -167,8 +167,8 @@ export function CashierTable({
         const canRelease = reg.status !== 'pending_payment' && open;
         const releaseReady = canRelease && reg.balance <= 0 && isReadyForRelease(reg);
         return (
-          <div className="flex flex-col items-end gap-1.5">
-            <div className={tableActions + ' justify-end gap-1.5'}>
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
+            <div className="contents">
               {pickupMode && onOpenNotify && (
                 <MainButton tone="gold" icon={MessageSquare} onClick={() => onOpenNotify(reg)} title="Text the client that the order is ready">Notify</MainButton>
               )}
@@ -188,7 +188,7 @@ export function CashierTable({
                 </MainButton>
               )}
             </div>
-            <div className="flex flex-wrap justify-end gap-1">
+            <div className="contents">
               {onOpenEdit && (
                 <ToolButton icon={Pencil} label="Edit" title={editableIds.has(reg.id) ? `Edit ${formatClientName(reg)}` : 'Cancelled: restore it first'}
                   disabled={!editableIds.has(reg.id)} onClick={() => onOpenEdit(reg)} />
@@ -257,7 +257,7 @@ function MainButton({ tone, icon: Icon, onClick, title, children }: {
 }) {
   return (
     <button type="button" onClick={onClick} title={title}
-      className={`btn-tactile inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap border px-3.5 text-[11px] font-black uppercase tracking-wider cursor-pointer ${mainTones[tone]}`}>
+      className={`btn-tactile inline-flex h-11 items-center gap-1.5 whitespace-nowrap border px-3.5 text-[11px] font-black uppercase tracking-wider cursor-pointer ${mainTones[tone]}`}>
       <Icon className="size-3.5 shrink-0" aria-hidden="true" /> {children}
     </button>
   );

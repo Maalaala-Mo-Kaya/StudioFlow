@@ -71,7 +71,7 @@ export const MuaPayoutsPanel: React.FC = () => {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h3 className="flex items-center gap-2 text-sm font-black uppercase tracking-wider"><HandCoins className="w-4 h-4 text-gold" /> MUA Payouts</h3>
-          <p className="text-[11px] text-neutral-500">The client pays the studio; the studio pays the makeup artists. Services completed in the period.</p>
+          <p className="text-[11px] text-neutral-500">The client pays the studio; the studio pays the makeup artists the price less the studio share. Services completed in the period.</p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
           <label className="text-xs font-bold">

@@ -114,6 +114,7 @@ async function heartbeat() {
   }
 }
 
+
 function start(message: Extract<ToWorker, { type: 'start' }>) {
   engine = createEngine({
     folder: browserFolder(message.folder),

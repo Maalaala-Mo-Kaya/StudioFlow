@@ -4,6 +4,7 @@ import type { Registration, RefundRecord } from '../../types';
 import { RefundModal } from '../admin/components/LedgerActionModals';
 import { PrintRefundSlipModal } from '../admin/components/PrintRefundSlipModal';
 import { refundableOf } from './refund';
+import { useMayGiveBack } from './moneyRights';
 import { pb } from '../../db/pocketbase';
 import { CashierAddOnModal } from './components/CashierAddOnModal';
 import { CounterPriceModal } from './components/CounterPriceModal';
@@ -42,6 +43,8 @@ export const CashierPage: React.FC = () => {
   // Refunds at the counter (an overpaid order after a price change, or a cancelled one): the refund
   // popup, then its slip to print and have the client sign. It comes off this cashier's drawer.
   const [refundReg, setRefundReg] = useState<Registration | null>(null);
+  // The admin may limit refunds and paid-order discounts to chosen cashiers.
+  const mayGiveBack = useMayGiveBack();
   const [refundSlip, setRefundSlip] = useState<{ registration: Registration; refund: RefundRecord } | null>(null);
   const [closingDay, setClosingDay] = useState(false);
   // Correcting a priority number typed wrong (the stub the client holds).
@@ -105,7 +108,7 @@ export const CashierPage: React.FC = () => {
         onOpenRelease={cashier.openReleaseModal}
         onOpenAddOn={setAddOnReg}
         onOpenCounterPrice={(reg) => setCounter({ reg, thenPay: false })}
-        onOpenRefund={setRefundReg}
+        onOpenRefund={mayGiveBack ? setRefundReg : undefined}
         pickupMode={cashier.activeTab === 'ready'}
         onOpenNotify={cashier.openNotifyModal}
         onOpenPriority={setPriorityReg}
@@ -128,7 +131,7 @@ export const CashierPage: React.FC = () => {
       )}
 
       {editId && (
-        <CashierRegistrationEditor key={editId} id={editId} sessionTypes={sessionTypes} onClose={() => setEditId('')}
+        <CashierRegistrationEditor key={editId} id={editId} sessionTypes={sessionTypes} mayGiveBack={mayGiveBack} onClose={() => setEditId('')}
           onSaved={(saved, before) => {
             cashier.applyRegistrationEdit(saved);
             setEditId('');
@@ -148,7 +151,10 @@ export const CashierPage: React.FC = () => {
               setAfterAdd({ reg: saved, added: [...added, ...(packageChanged ? [`Package: ${saved.package_snapshot?.name ?? 'changed'}`] : [])] });
             }
             // Now overpaid (a lower total): give the difference back right away.
-            if (refundableOf(saved) > 0) setRefundReg(saved);
+            if (refundableOf(saved) > 0) {
+              if (mayGiveBack) setRefundReg(saved);
+              else toast.warning('This order is now overpaid. Ask the admin to give the refund.');
+            }
             void cashier.fetchRegistrations();
           }} />
       )}

@@ -1,6 +1,6 @@
 // MUA payouts. The client pays the studio everything; the studio pays the makeup artists.
 // - Artist lines: each logged MUA completion (studio_mua_reporting.logCompletion) with what the artist
-//   earned for it (full sold price, plus later adjustments; MUA is never discounted), whether the client
+//   earned for it (sold price minus the studio's share, plus later adjustments; MUA is never discounted), whether the client
 //   has paid the order in full, and whether the studio already paid it out (a payout, MP-000001…).
 // - Shared lines: MUA charges that are not a service (an MUA item without "MUA service", e.g. the
 //   automatic Wardrobe add-on). That money belongs to the MUA team as a whole and is split outside the
@@ -9,7 +9,7 @@
 // completion, and the client's payment status is shown beside each line.
 const workflow = require(__hooks + "/studio_workflow.js");
 const earnings = require(__hooks + "/studio_mua_earnings.js");
-const { cents, savedAddOns } = require(__hooks + "/studio_pricing.js");
+const { cents, savedAddOns, studioShareCents } = require(__hooks + "/studio_pricing.js");
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -88,14 +88,17 @@ function payoutsById(app) {
 function earned(log) {
   const basis = earnings.basisFor(log);
   const adjustments = earnings.adjustmentsFor(log);
+  const adjusted = adjustments.reduce((sum, entry) => sum + entry.amount, 0);
   return {
-    amount: basis.earned + adjustments.reduce((sum, entry) => sum + entry.amount, 0),
+    amount: basis.earned + adjusted,
+    // For the exports: sold price − studio share + adjustments = earned.
+    share: basis.share || 0, price: basis.earned + (basis.share || 0), adjusted,
     review: basis.kind === "review" ? basis.reviewReason || "Needs review" : "",
   };
 }
 
 function artistLine(log, lookups, payouts) {
-  const { amount, review } = earned(log);
+  const { amount, review, price, share, adjusted } = earned(log);
   const payout = payouts.get(log.getString("payout_id"));
   const live = payout && !payout.getString("voided_at");
   // The charges this service was for ("add_on:<id>" / "package:<id>"): the Owner master list ties each
@@ -108,7 +111,7 @@ function artistLine(log, lookups, payouts) {
     artistId: log.getString("artist_id"), artistName: log.getString("artist_name"),
     date: log.getString("local_date"), completedAt: log.getString("completed_at"),
     service: log.getString("service_name"),
-    earned: amount / 100, review,
+    price: price / 100, share: share / 100, adjusted: adjusted / 100, earned: amount / 100, review,
     payoutId: live ? payout.id : "", payoutNo: live ? payout.getString("payout_no") : "",
     paidAt: live ? payout.getString("paid_at") : "",
     ...lookups.order(log.getString("job_id")),
@@ -116,7 +119,7 @@ function artistLine(log, lookups, payouts) {
 }
 
 /** A job order's shared MUA charges (MUA items that are not a service). Cancelled orders have none. */
-function sharedLines(job, lookups) {
+function sharedLines(app, job, lookups) {
   if (job.getString("status") === "cancelled" || !job.getString("job_order_no")) return [];
   const lines = [];
   const pkg = workflow.json(job, "package_snapshot");
@@ -132,16 +135,18 @@ function sharedLines(job, lookups) {
   const skipped = job.getBool("makeup_skipped");
   const isShared = (collection, id) => (skipped || !lookups.find(collection, id)?.getBool("requires_mua"))
     && !credited.has((collection === "packages" ? "package:" : "add_on:") + id);
-  if (pkg?.revenue_category === "mua" && isShared("packages", pkg.id)) lines.push({ item: pkg.name, amount: cents(pkg.amount) });
+  if (pkg?.revenue_category === "mua" && isShared("packages", pkg.id)) lines.push({ item: pkg.name, price: cents(pkg.amount), share: 0, amount: cents(pkg.amount) });
   for (const item of savedAddOns(job)) {
     if (item.revenue_category === "mua" && isShared("add_ons", item.id)) {
       const quantity = Number.isSafeInteger(item.quantity) && item.quantity > 0 ? item.quantity : 1;
-      lines.push({ item: item.name, amount: cents(item.amount) * quantity });
+      const price = cents(item.amount) * quantity;
+      const share = studioShareCents(app, item);
+      lines.push({ item: item.name, price, share, amount: price - share });
     }
   }
   const info = lookups.order(job.id);
   const date = studioDate(job.getString("created"));
-  return lines.map((line) => ({ ...info, date, item: line.item, amount: line.amount / 100 }));
+  return lines.map((line) => ({ ...info, date, item: line.item, price: line.price / 100, share: line.share / 100, amount: line.amount / 100 }));
 }
 
 function payoutSummary(record) {
@@ -167,7 +172,7 @@ function periodReport(app, from, to) {
   return {
     from, to,
     lines: logs.map((log) => artistLine(log, lookups, payouts)),
-    shared: jobs.flatMap((job) => sharedLines(job, lookups)),
+    shared: jobs.flatMap((job) => sharedLines(app, job, lookups)),
     payouts: [...payouts.values()].filter((record) => {
       const paid = studioDate(record.getString("paid_at"));
       return paid >= from && paid <= to;
@@ -184,7 +189,7 @@ function ordersReport(app, jobIds) {
   for (const id of jobIds) {
     for (const log of lookups.completions(id)) lines.push(artistLine(log, lookups, payouts));
     const job = lookups.find("registrations", id);
-    if (job) shared.push(...sharedLines(job, lookups));
+    if (job) shared.push(...sharedLines(app, job, lookups));
   }
   return { lines, shared };
 }

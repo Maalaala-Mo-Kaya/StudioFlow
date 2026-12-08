@@ -559,6 +559,11 @@ export interface PaymentRecord {
   voided_at?: string;
   voided_by?: string;
   void_reason?: string;
+  /** Voids that were undone (unvoid): both sides of each, oldest first. */
+  void_history?: {
+    voidedAt: string; voidedBy: string; voidReason: string;
+    unvoidedAt: string; unvoidedBy: string; unvoidReason: string;
+  }[] | null;
   created: string;
 }
 

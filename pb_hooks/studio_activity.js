@@ -58,6 +58,20 @@ function activity(app, auth, from, to, kind) {
       detail: [p.getString("receipt_no"), p.getString("void_reason")].filter(Boolean).join(" · "),
       by: p.getString("voided_by"), ...client(regOf(p.getString("registration"))) });
   }
+  // Voids that were undone: the void and the unvoid, from the payment's history.
+  for (const p of list(app, "payments", "void_history != null && void_history != '[]'", {})) {
+    const about = [p.getString("receipt_no")];
+    for (const entry of workflow.json(p, "void_history") || []) {
+      if (inRange(entry.voidedAt)) {
+        push({ at: iso(entry.voidedAt), kind: "money", title: "Payment voided", amount: -p.getFloat("amount"),
+          detail: about.concat(entry.voidReason).filter(Boolean).join(" · "), by: entry.voidedBy, ...client(regOf(p.getString("registration"))) });
+      }
+      if (inRange(entry.unvoidedAt)) {
+        push({ at: iso(entry.unvoidedAt), kind: "money", title: "Payment unvoided", amount: p.getFloat("amount"),
+          detail: about.concat(entry.unvoidReason).filter(Boolean).join(" · "), by: entry.unvoidedBy, ...client(regOf(p.getString("registration"))) });
+      }
+    }
+  }
   for (const r of list(app, "refunds", "created >= {:a} && created < {:b}", range)) {
     push({ at: iso(r.getString("created")), kind: "money", title: "Refund given", amount: -r.getFloat("amount"),
       detail: [r.getString("refund_no"), r.getString("method").toUpperCase(), r.getString("reason")].filter(Boolean).join(" · "),
@@ -69,7 +83,7 @@ function activity(app, auth, from, to, kind) {
   const rows = arrayOf(new DynamicModel({ id: "" }));
   app.db().newQuery(`SELECT id FROM registrations WHERE
       (cancelled_at >= {:a} AND cancelled_at < {:b}) OR (restored_at >= {:a} AND restored_at < {:b})
-      OR (released_at >= {:a} AND released_at < {:b})
+      OR (replace(released_at, 'T', ' ') >= {:a} AND replace(released_at, 'T', ' ') < {:b})
       OR (json_valid(order_changes) AND EXISTS (SELECT 1 FROM json_each(order_changes) j
         WHERE json_extract(j.value, '$.at') >= {:ia} AND json_extract(j.value, '$.at') < {:ib}))
       OR (json_valid(photo_reshoots) AND EXISTS (SELECT 1 FROM json_each(photo_reshoots) j

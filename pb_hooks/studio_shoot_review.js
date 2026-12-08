@@ -283,6 +283,148 @@ function change(app, id, auth, photos, restore) {
   return result;
 }
 
+/**
+ * This camera's latest shots across every client, newest first (shot_origins), for finding shots that
+ * went to the wrong client fast: only photos still at the top of a client's folder (not deleted, not
+ * chosen), each with its client. Admin or photographer.
+ */
+function recentShots(app, auth, stationId, rawLimit) {
+  workflow.staff(app, auth, ["admin", "photographer"]);
+  if (!stationId) throw new BadRequestError("Choose the camera.");
+  const limit = Math.min(Math.max(Number(rawLimit) || 60, 1), 200);
+  const rows = app.findRecordsByFilter("shot_origins", "camera = {:cam} && kind != 'raw'", "-created", limit * 2, 0, { cam: stationId });
+  const byClient = new Map();
+  for (const row of rows) {
+    const id = row.getString("registration");
+    if (!byClient.has(id)) byClient.set(id, []);
+    byClient.get(id).push(row);
+  }
+  const shots = [];
+  for (const [id, list] of byClient) {
+    let record;
+    try { record = app.findRecordById("registrations", id); } catch (_) { continue; }
+    const client = {
+      registration: id, client: [record.getString("family_name"), record.getString("given_name")].filter(Boolean).join(", "),
+      jobOrder: record.getString("job_order_no"), queueNumber: record.getInt("queue_number"), canMove: !uploadBlock(record),
+    };
+    withFolder(app, record, false, (root) => {
+      if (!root) return;
+      for (const row of list) {
+        const name = row.getString("file");
+        const info = name ? storage.statEntry(root, name) : null;
+        if (!info || !info.mode().isRegular()) continue;
+        shots.push({ ...client, id: $security.sha256(name), name, size: info.size(), modified: Math.floor(info.modTime().unixMilli()),
+          byName: "", by: row.getString("photographer") });
+      }
+    });
+  }
+  shots.sort((a, b) => b.modified - a.modified);
+  return { shots: shots.slice(0, limit) };
+}
+
+// Shots filed to the wrong client (the photographer forgot to select the next client, so the camera
+// still had the previous one) moved to the client they belong to, on the Photo Floor's "Get shots
+// from another client". Each photo goes with its RAW twins and its small preview, under a name
+// reserved in the target (studio_shot_files.reserve: never overwriting), keeping its origin (camera,
+// photographer); files are renamed on the same drive, never copied or erased. The photographer who
+// took them or an admin; both clients must still take photos (uploadBlock / editBlock). Both clients'
+// floor visits follow (refreshKept on the source; the target gets the visit of each camera).
+function move(app, id, auth, photos, toId) {
+  if (!Array.isArray(photos) || !photos.length) throw new BadRequestError("Choose at least one photo.");
+  if (photos.length > maxBatch) throw new BadRequestError("Choose at most " + maxBatch + " photos at a time.");
+  const to = String(toId || "");
+  if (!to || to === id) throw new BadRequestError("Choose the client these shots belong to.");
+  const files = require(__hooks + "/studio_shot_files.js");
+  const types = require(__hooks + "/studio_shot_types.js");
+  const cameraImport = require(__hooks + "/studio_camera_import.js");
+  const visits = new Map();
+  const result = workflow.withRegistration(app, id, (tx, record) => {
+    const account = workflow.staff(tx, auth, ["admin", "photographer"]);
+    const block = editBlock(tx, record, account);
+    if (block) throw new ApiError(409, block);
+    let target;
+    try { target = tx.findRecordById("registrations", to); } catch (_) { throw new NotFoundError("That client was not found."); }
+    const targetBlock = uploadBlock(target);
+    if (targetBlock) throw new ApiError(409, "These shots can't go to that client: " + targetBlock);
+    return withFolder(tx, record, false, (root, folder) => {
+      if (!root) throw new ApiError(503, "The client's photo folder is not available.");
+      return withFolder(tx, target, true, (targetRoot, targetFolder) => {
+        if (!targetRoot) throw new ApiError(503, "The other client's photo folder is not available.");
+        const known = types.origins(tx, record.id);
+        const unique = [...new Map(photos.map((photo) => [String(photo?.id || ""), photo])).values()];
+        const checked = unique.map((photo) => resolve(root, "", photo));
+        for (const photo of checked) types.checkOwner(known, account, photo.name);
+        const fromAbs = storage.displayPath(folder);
+        const toAbs = storage.displayPath(targetFolder);
+        const absolute = (base, rel) => $filepath.join(base, ...String(rel).split("/"));
+        $os.mkdirAll($filepath.join(toAbs, "RAW"), 0o750);
+        const moved = [];
+        const place = (rel, kind, origin) => {
+          const name = rel.split("/").pop();
+          const plan = files.reserve(tx, target.id, targetRoot, targetFolder, {
+            name, kind, camera: origin.camera, photographer: origin.photographer,
+            fingerprint: files.fingerprintIn(root, rel), size: storage.statEntry(root, rel).size(),
+          });
+          // The same file is already with the target (moved before): the extra copy goes to the
+          // source's _DELETED, never erased.
+          if (plan.duplicate) moveFile(root, rel, kind === "raw" ? trashRaw : trash, name);
+          else $os.rename(absolute(fromAbs, rel), absolute(toAbs, plan.rel));
+          return plan.rel.split("/").pop();
+        };
+        try {
+          for (const photo of checked) {
+            const row = tx.findRecordsByFilter("shot_origins", "registration = {:reg} && shot = {:shot}", "", 1, 0,
+              { reg: record.id, shot: types.originKey(photo.name) })[0];
+            const origin = { camera: row ? row.getString("camera") : "", photographer: row ? row.getString("photographer") : "" };
+            const key = shotKey(photo.name);
+            const raws = rawTwins(root, "RAW", key);
+            const newName = place(photo.path, "photo", origin);
+            for (const raw of raws) place("RAW/" + raw, "raw", origin);
+            // Its small preview follows, under the new shot's key.
+            const preview = previewDir + "/" + key + ".jpg";
+            if (storage.statEntry(root, preview)) {
+              $os.mkdirAll($filepath.join(toAbs, previewDir), 0o750);
+              try { $os.rename(absolute(fromAbs, preview), absolute(toAbs, previewDir + "/" + shotKey(newName) + ".jpg")); } catch (_) { /* made again */ }
+            }
+            // The source's records of this shot (photo and RAW) go: it is the target's now.
+            if (row) {
+              const stem = row.getString("stem");
+              const rows = stem ? tx.findRecordsByFilter("shot_origins", "registration = {:reg} && stem = {:stem}", "", 0, 0, { reg: record.id, stem }) : [row];
+              for (const old of rows) tx.delete(old);
+            }
+            const visit = visits.get(origin.camera) || { photographer: origin.photographer, count: 0 };
+            visit.count++;
+            visits.set(origin.camera, visit);
+            moved.push(newName);
+          }
+        } catch (error) {
+          if (error?.status) throw error;
+          app.logger().warn("Moving shots to another client failed", "from", record.id, "to", target.id, "error", String(error));
+          throw new ApiError(503, "Some shots could not be moved (" + moved.length + " of " + checked.length + " done). Try again: nothing is lost.");
+        }
+        if (cameraImport.refreshKept(tx, record)) tx.save(record);
+        return { moved, to: target.id, toName: [target.getString("family_name"), target.getString("given_name")].filter(Boolean).join(", ") };
+      });
+    });
+  });
+  // The target's visit of each camera (its Shot here), outside the source's lock: a new visit, or, when
+  // that camera already shot them (shots moved back), only its kept count again.
+  for (const [camera, visit] of visits) {
+    if (!camera) continue;
+    const already = (workflow.json(app.findRecordById("registrations", result.to), "floor_visits") || [])
+      .some((entry) => entry && entry.camera === camera);
+    if (already) {
+      workflow.withRegistration(app, result.to, (tx, record) => { if (cameraImport.refreshKept(tx, record)) tx.save(record); });
+      continue;
+    }
+    let name = "Card upload";
+    if (camera !== "card") { try { name = app.findRecordById("camera_stations", camera).getString("name"); } catch (_) { name = "Camera"; } }
+    cameraImport.recordVisit(app, result.to, { id: camera, name }, visit.photographer, visit.count);
+  }
+  require(__hooks + "/studio_station_events.js").notifyCamera(app);
+  return result;
+}
+
 // A name free in the job folder and both selection folders (as the camera import does), so a
 // later Chooser move never meets the same name.
 function freeAcross(root, folder, name) {
@@ -665,4 +807,4 @@ function uploadDone(app, id, auth, count) {
   return { recorded: shots };
 }
 
-module.exports = { change, image, list, previewPath, reshoot, retag, retake, savePreview, shotKey, trash, upload, uploadBlock, uploadDone };
+module.exports = { change, move, recentShots, image, list, previewPath, reshoot, retag, retake, savePreview, shotKey, trash, upload, uploadBlock, uploadDone };

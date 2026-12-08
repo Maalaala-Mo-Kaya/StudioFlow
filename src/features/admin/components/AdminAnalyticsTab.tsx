@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import type { AddOn, Organization, Registration, Package, PaymentRecord, RefundRecord } from '../../../types';
 import type { RefundRequest } from '../useAdminData';
-import { RefundModal, VoidPaymentModal } from './LedgerActionModals';
+import { RefundModal, UnvoidPaymentModal, VoidPaymentModal } from './LedgerActionModals';
 import { PrintRefundSlipModal } from './PrintRefundSlipModal';
 import { formatCurrency, formatClientName } from '../../../utils/formatters';
 import { PrintReceiptModal } from '../../cashier/components/PrintReceiptModal';
@@ -80,6 +80,7 @@ interface AdminAnalyticsTabProps {
   payments: PaymentRecord[];
   refunds: RefundRecord[];
   onVoidPayment: (paymentId: string, reason: string) => Promise<void>;
+  onUnvoidPayment: (paymentId: string, reason: string, confirm: boolean) => Promise<void>;
   onRefund: (refund: RefundRequest) => Promise<RefundRecord>;
   /** Each client's account from their receipts (the same figures as the Clients Directory). */
   accounts: Map<string, AccountFigures>;
@@ -106,6 +107,7 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
   payments,
   refunds,
   onVoidPayment,
+  onUnvoidPayment,
   onRefund,
   accounts,
   savedMismatches,
@@ -132,6 +134,7 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [receiptTarget, setReceiptTarget] = useState<{ registration: Registration; paymentId: string } | null>(null);
   const [voidTarget, setVoidTarget] = useState<{ registration: Registration; payment: PaymentRecord } | null>(null);
+  const [unvoidTarget, setUnvoidTarget] = useState<{ registration: Registration; payment: PaymentRecord } | null>(null);
   const [refundTarget, setRefundTarget] = useState<{ registration: Registration; refundable: number } | null>(null);
   const [slipTarget, setSlipTarget] = useState<{ registration: Registration; refund: RefundRecord; justRecorded?: boolean } | null>(null);
   // The ledger account open in the popup (by id, so it shows the latest payments and refunds).
@@ -144,7 +147,7 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
   }, [focusAccountId, onFocusHandled]);
   const mismatchIds = useMemo(() => new Map(savedMismatches.map((one) => [one.id, one.lines])), [savedMismatches]);
   const needsLedger = view === 'ledger' || openAccountId !== null;
-  const actionOpen = Boolean(receiptTarget || voidTarget || refundTarget || slipTarget);
+  const actionOpen = Boolean(receiptTarget || voidTarget || unvoidTarget || refundTarget || slipTarget);
   useEffect(() => {
     if (!openAccountId) return;
     // Escape closes the account popup, unless a receipt / void / refund popup is open on top of it.
@@ -352,6 +355,11 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
                 {payment.voided_by ? ` by ${payment.voided_by}` : ''}{payment.void_reason ? `: ${payment.void_reason}` : ''}
               </div>
             )}
+            {payment.status !== 'voided' && payment.void_history?.length ? (
+              <div className="text-[9px] normal-case font-normal text-neutral-600">
+                Unvoided by {payment.void_history.at(-1)!.unvoidedBy}: {payment.void_history.at(-1)!.unvoidReason}
+              </div>
+            ) : null}
             {payment.status === 'refunded' && <div className="text-[9px] normal-case font-normal text-neutral-600">old method</div>}
           </div>
         ) },
@@ -366,6 +374,13 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
               title="Void a payment recorded by mistake"
               className="inline-flex items-center gap-1 border border-red-600 text-red-700 bg-panel px-2 py-1 font-black uppercase cursor-pointer">
               <Ban className="size-3" /> Void
+            </button>
+          )}
+          {payment.status === 'voided' && !released && !cancelled && (
+            <button type="button" onClick={() => setUnvoidTarget({ registration, payment })}
+              title="The void was a mistake: count this payment again"
+              className="inline-flex items-center gap-1 border border-emerald-600 text-emerald-700 bg-panel px-2 py-1 font-black uppercase cursor-pointer">
+              <Undo2 className="size-3" /> Unvoid
             </button>
           )}
         </div>
@@ -834,6 +849,16 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
           registration={voidTarget.registration}
           onClose={() => setVoidTarget(null)}
           onVoid={onVoidPayment}
+        />
+      )}
+      {unvoidTarget && (
+        <UnvoidPaymentModal
+          payment={unvoidTarget.payment}
+          registration={unvoidTarget.registration}
+          later={payments.filter((one) => one.registration === unvoidTarget.registration.id && one.status === 'completed'
+            && one.created >= (unvoidTarget.payment.void_history?.[0]?.voidedAt ?? unvoidTarget.payment.voided_at ?? ''))}
+          onClose={() => setUnvoidTarget(null)}
+          onUnvoid={onUnvoidPayment}
         />
       )}
       {refundTarget && (

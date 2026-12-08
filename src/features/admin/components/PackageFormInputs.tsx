@@ -98,7 +98,7 @@ export function DefaultAddOnInput({ checked, onChange, disabled }: {
 
 /**
  * An MUA add-on's studio share: pesos of its price the studio keeps (Hair only ₱100, share ₱20 → MUA
- * team ₱80). Shown only for MUA add-ons; listed on the Owner master list's MUA & SHARES page.
+ * team ₱80). Shown only for MUA add-ons. Artists are paid the price minus this share.
  */
 export function StudioShareInput({ value, onChange, revenue, amount }: {
   value: number; onChange: (value: number) => void; revenue: RevenueCategory | ''; amount: number;
@@ -117,7 +117,7 @@ export function StudioShareInput({ value, onChange, revenue, amount }: {
       </label>
       {tooMuch ? <p className="mt-1 text-[10px] font-bold text-red-600">The studio share can't be more than the price ({formatCurrency(amount, { exact: true })}).</p>
         : <p className="mt-1 text-[10px] text-neutral-600">
-          Of each {formatCurrency(amount, { exact: true })} sold: studio {formatCurrency(value, { exact: true })} · MUA team {formatCurrency(team, { exact: true })}. Use 0 for no share. Orders keep the share they were sold with.
+          Of each {formatCurrency(amount, { exact: true })} sold: studio {formatCurrency(value, { exact: true })} · MUA team {formatCurrency(team, { exact: true })}. The artist is paid the price minus the share. Use 0 for no share. Orders keep the share they were sold with.
         </p>}
     </fieldset>
   );

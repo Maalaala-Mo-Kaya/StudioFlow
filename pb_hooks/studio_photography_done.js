@@ -16,7 +16,10 @@ const workflow = require(__hooks + "/studio_workflow.js");
 const silentAfterS = 30;
 /** What a laptop said is kept in mind this long (the camera's link log keeps 12 h too). */
 const rememberMs = 12 * 3600 * 1000;
-/** After the camera leaves a client, its laptop gets this long to report what it still holds. */
+/**
+ * After a camera leaves a client, its laptop gets this long to report what it still holds. (Mark done
+ * on that laptop doesn't wait for it: it sends its own count, `report` in setDone.)
+ */
 const reportGraceMs = 15000;
 
 /**
@@ -29,11 +32,18 @@ const reportGraceMs = 15000;
  * offline: closing anyway is allowed (`force`), and its late shots are kept on the server.
  * Only each camera's sender status file and link log are read.
  */
-function laptopShots(app, registrationId) {
+function laptopShots(app, registrationId, report) {
   const camera = require(__hooks + "/studio_camera_import.js");
   const found = [];
   const now = Date.now();
   for (const station of app.findRecordsByFilter("camera_stations", "enabled = true", "", 0, 0)) {
+    // The laptop asking to close reported for itself just now (Mark done): its count, not its last heartbeat.
+    if (report && report.station === station.id) {
+      if (report.held > 0) {
+        found.push({ camera: cameraName(app, station), count: report.held, silent: false, minutes: 0, hard: true });
+      }
+      continue;
+    }
     const sender = camera.sender(station.getString("watch_folder"));
     if (!sender || sender.via !== "browser") continue;
     const heardAt = now - sender.seenAgo * 1000;
@@ -68,7 +78,12 @@ function cameraName(app, station) {
   return station.getString("name") + (who ? " (" + who + ")" : "");
 }
 
-function setDone(app, id, auth, done, force = false) {
+/**
+ * `report` { station, held }: Mark done on the Photo Floor, sent by the laptop of that camera right after
+ * it sent the client's last shots and moved off them: its own count of the client's shots it still holds.
+ * It stands in for that laptop's heartbeat (no waiting for the next one); 0 closes at once, more refuses.
+ */
+function setDone(app, id, auth, done, force = false, report = null) {
   // The photographer may mark a client done (Mark done on the Photo Floor, after their camera moved
   // off them); putting one back on the floor stays with the Chooser and the admin (a photographer
   // re-shoots through the re-shoot route instead).
@@ -91,7 +106,7 @@ function setDone(app, id, auth, done, force = false) {
       // Shots of this client still on a laptop (or a laptop that went offline while shooting them).
       // An offline laptop may be passed over on purpose (force): its late shots are then kept on the
       // server for the admin (Camera Import → Late shots kept on the server), never lost.
-      const waiting = laptopShots(tx, record.id).filter((item) => item.hard || !force);
+      const waiting = laptopShots(tx, record.id, report).filter((item) => item.hard || !force);
       if (waiting.length) {
         const offline = waiting.every((item) => !item.hard);
         throw new ApiError(409, laptopMessage(waiting) + (offline

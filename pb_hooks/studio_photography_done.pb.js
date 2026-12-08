@@ -6,6 +6,9 @@
 routerAdd("POST", "/api/studioflow/photography-done/{id}", (e) => {
   const body = e.requestInfo().body || {};
   if (typeof body.done !== "boolean") throw new BadRequestError("Say whether the client is done (done: true or false).");
+  // `laptop` { station, held }: Mark done's own report from the camera's laptop (see setDone).
+  const laptop = body.laptop && typeof body.laptop.station === "string" && Number.isInteger(body.laptop.held) && body.laptop.held >= 0
+    ? { station: body.laptop.station, held: body.laptop.held } : null;
   return e.json(200, require(__hooks + "/studio_photography_done.js").setDone(e.app, e.request.pathValue("id"), e.auth, body.done,
-    body.force === true));
+    body.force === true, laptop));
 }, $apis.requireAuth("users"));

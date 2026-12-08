@@ -10,7 +10,10 @@ export interface MuaPayoutLine {
   date: string;
   completedAt: string;
   service: string;
-  /** Full sold price (MUA services are never discounted), plus adjustments. */
+  /** Sold price, the studio's share of it, and later adjustments: price − share + adjusted = earned. */
+  price: number;
+  share: number;
+  adjusted: number;
   earned: number;
   /** Why the amount needs an admin's review (then it is not paid out); '' when verified. */
   review: string;
@@ -42,6 +45,9 @@ export interface MuaSharedLine {
   /** Order date (Asia/Manila). */
   date: string;
   item: string;
+  /** Sold price and the studio's share; amount (price − share) is the MUA team's. */
+  price: number;
+  share: number;
   amount: number;
 }
 
@@ -76,6 +82,9 @@ export interface MuaArtistTotals {
   artistName: string;
   clients: number;
   services: number;
+  price: number;
+  share: number;
+  adjusted: number;
   earned: number;
   paid: number;
   unpaid: number;
@@ -94,11 +103,14 @@ export function artistTotals(lines: MuaPayoutLine[]): MuaArtistTotals[] {
   const byArtist = new Map<string, MuaArtistTotals & { jobs: Set<string> }>();
   for (const line of lines) {
     const row = byArtist.get(line.artistId) ?? {
-      artistId: line.artistId, artistName: line.artistName, clients: 0, services: 0, earned: 0, paid: 0,
+      artistId: line.artistId, artistName: line.artistName, clients: 0, services: 0, price: 0, share: 0, adjusted: 0, earned: 0, paid: 0,
       unpaid: 0, payable: 0, clientPaid: 0, review: 0, lines: [], jobs: new Set<string>(),
     };
     row.jobs.add(line.jobId);
     row.services += 1;
+    row.price += line.price;
+    row.share += line.share;
+    row.adjusted += line.adjusted;
     row.earned += line.earned;
     if (line.payoutNo) row.paid += line.earned;
     else {
@@ -112,7 +124,7 @@ export function artistTotals(lines: MuaPayoutLine[]): MuaArtistTotals[] {
   }
   return [...byArtist.values()]
     .map(({ jobs, ...row }) => ({
-      ...row, clients: jobs.size, earned: round(row.earned), paid: round(row.paid), unpaid: round(row.unpaid),
+      ...row, clients: jobs.size, price: round(row.price), share: round(row.share), adjusted: round(row.adjusted), earned: round(row.earned), paid: round(row.paid), unpaid: round(row.unpaid),
       payable: round(row.payable), clientPaid: round(row.clientPaid),
     }))
     .sort((a, b) => a.artistName.localeCompare(b.artistName) || a.artistId.localeCompare(b.artistId));
@@ -123,7 +135,9 @@ export function sharedTotals(shared: MuaSharedLine[]) {
   const clientPaid = round(shared.filter((line) => line.paidInFull).reduce((sum, line) => sum + line.amount, 0));
   const byItem = new Map<string, number>();
   for (const line of shared) byItem.set(line.item, round((byItem.get(line.item) ?? 0) + line.amount));
-  return { total, clientPaid, byItem: [...byItem.entries()].sort((a, b) => a[0].localeCompare(b[0])) };
+  const price = round(shared.reduce((sum, line) => sum + line.price, 0));
+  const share = round(shared.reduce((sum, line) => sum + line.share, 0));
+  return { price, share, total, clientPaid, byItem: [...byItem.entries()].sort((a, b) => a[0].localeCompare(b[0])) };
 }
 
 /** "Nov 1 – Nov 15, 2026", or one day. */

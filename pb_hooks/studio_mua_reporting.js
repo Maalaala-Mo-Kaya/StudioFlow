@@ -31,7 +31,7 @@ function uncreditedServices(app, job, before = "") {
 }
 
 function logCompletion(app, job, artist, actor, completedAt) {
-  const basisForService = earnings.purchasedEarnings(job);
+  const basisForService = earnings.purchasedEarnings(app, job);
   const services = uncreditedServices(app, job);
   const collection = app.findCollectionByNameOrId("mua_completions");
   const pkg = workflow.json(job, "package_snapshot");

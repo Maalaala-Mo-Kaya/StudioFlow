@@ -3,6 +3,7 @@ import { Archive, QrCode } from 'lucide-react';
 import { stationButton } from '../../workflow/StationLayout';
 import { QrEditor } from './QrEditor';
 import { SavedQrCodes } from './SavedQrCodes';
+import { ServerQrCodes } from './ServerQrCodes';
 import type { SavedQr } from './qrCodes';
 
 export function AdminQrCodesTab() {
@@ -26,9 +27,14 @@ export function AdminQrCodesTab() {
             aria-pressed={showSaved} onClick={() => show(true)}><Archive size={16} /> Saved QR Codes</button>
         </div>
       </header>
-      {showSaved && !editing ? <SavedQrCodes onEdit={setEditing} />
-        : <QrEditor key={editing?.id ?? newEditor} record={editing} onCancel={() => show(true)}
-          onNew={() => setNewEditor((current) => current + 1)} />}
+      {showSaved && !editing ? <SavedQrCodes onEdit={setEditing} /> : (
+        <>
+          {!editing && <ServerQrCodes />}
+          {!editing && <h2 className="pt-2 font-black uppercase tracking-wide text-gold">Custom QR code</h2>}
+          <QrEditor key={editing?.id ?? newEditor} record={editing} onCancel={() => show(true)}
+            onNew={() => setNewEditor((current) => current + 1)} />
+        </>
+      )}
     </section>
   );
 }

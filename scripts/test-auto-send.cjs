@@ -293,15 +293,18 @@ test('a shot taken with no client linked stays on the laptop, and is held until 
   for (let n = 0; n < 3; n++) { tick(); state = await engine.round(); }
   assert.equal(server.calls.length, 1, 'Not sent again and again.');
   assert.ok(folder.files.has('A.JPG'), 'Kept on the laptop.');
+  assert.deepEqual(state.floating.map((shot) => shot.name), ['A.JPG'], 'Shown on the Photo Floor as waiting for a client.');
   link('CLIENT-2');
   folder.put('B.JPG', 1000, { age: 0 });
   for (let n = 0; n < 3; n++) { tick(); state = await engine.round(); }
   assert.deepEqual(server.calls.filter((call) => call.client).map((call) => [call.name, call.client]), [['B [TOGA CAP].JPG', 'CLIENT-2']]);
   assert.equal(state.held, 1, 'A waits for a decision: it was not taken of this client.');
+  assert.deepEqual(state.floating.map((shot) => shot.name), ['A.JPG']);
   engine.sendHeld();
   tick();
   state = await engine.round();
   assert.equal(state.held, 0);
+  assert.deepEqual(state.floating, []);
   assert.deepEqual(server.calls.at(-1).shot.forClient, 'CLIENT-2');
   assert.equal(server.calls.at(-1).client, 'CLIENT-2');
   assert.equal(folder.files.size, 0);

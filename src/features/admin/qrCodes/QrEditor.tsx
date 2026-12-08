@@ -4,9 +4,11 @@ import { makeQrImage } from '../../../utils/qrImage';
 import { stationButton, stationCard } from '../../workflow/StationLayout';
 import { ManagedQrAddress, QrPreview, type QrPreviewData } from './QrPreview';
 import {
-  destinationUrl, loadWifiPassword, managedQrUrl, qrError, qrKindLabels, qrTitle, saveQr, validateAccessPassword,
+  destinationUrl, loadWifiPassword, managedQrUrl, qrError, qrKindLabels, qrTitle, saveQr, serverWifi, validateAccessPassword,
   wifiPayload, wifiSecurityLabels, type QrKind, type SavedQr, type WifiSecurity,
 } from './qrCodes';
+import { ServerWifiPicker } from './ServerQrCodes';
+import { useServerNetwork } from './useServerNetwork';
 
 const types = [
   { kind: 'direct', icon: Link, hint: 'Open a website' },
@@ -47,6 +49,8 @@ export function QrEditor({ record, onCancel, onNew }: {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const form = useRef<HTMLFormElement>(null);
+  const server = useServerNetwork();
+  const [serverPick, setServerPick] = useState('');
   const wifiSettings = { kind: 'wifi', name, ssid, security, hiddenNetwork } as const;
   const storedWifiPassword = saved?.hasWifiPassword && saved.security === security;
 
@@ -54,6 +58,28 @@ export function QrEditor({ record, onCancel, onNew }: {
     setPreview(null);
     setError('');
     setNotice('');
+  }
+
+  async function fillFromServer(profile: string) {
+    setServerPick(profile);
+    clearPreview();
+    if (!profile) return;
+    setBusy(true);
+    try {
+      const data = await serverWifi(profile);
+      if (data.enterprise) throw new Error(`${data.ssid} signs in with a user name (Enterprise); phones can't join it from a QR code.`);
+      setSsid(data.ssid);
+      setSecurity(data.security);
+      setHiddenNetwork(data.hidden);
+      setWifiPassword(data.password);
+      setShowPassword(false);
+      if (!name.trim()) setName(`Wi-Fi: ${data.ssid}`);
+      if (!data.passwordFound) setError(`Windows has no password saved for ${data.ssid}. Type it below.`);
+    } catch (problem) {
+      setError(qrError(problem, problem instanceof Error ? problem.message : 'This network could not be read.'));
+    } finally {
+      setBusy(false);
+    }
   }
 
   function select(next: QrKind) {
@@ -174,6 +200,12 @@ export function QrEditor({ record, onCancel, onNew }: {
             </Field>
             {kind === 'wifi' ? (
               <>
+                <div className="space-y-1.5">
+                  <p className="text-sm font-bold text-ink">Fill from this server</p>
+                  <ServerWifiPicker network={server.network} value={serverPick} placeholder="Choose a network saved on this server…"
+                    disabled={server.loading} onPick={(profile) => void fillFromServer(profile)} />
+                  {server.error && <p className="text-xs text-red-600">{server.error}</p>}
+                </div>
                 <Field id="qr-ssid" title="Wi-Fi Network Name (SSID)">
                   <input id="qr-ssid" className={fieldClass} required maxLength={32} autoComplete="off" value={ssid} onChange={(event) => setSsid(event.target.value)} />
                 </Field>

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { Download, Printer, QrCode } from 'lucide-react';
 import { downloadBlob } from '../../../utils/downloadBlob';
@@ -70,7 +70,17 @@ async function exportImage({ title, image }: QrPreviewData, format: 'png' | 'svg
   }
 }
 
-export function QrPreview({ preview, children }: { preview: QrPreviewData | null; children?: ReactNode }) {
+export function QrPreview({
+  preview, children, heading = 'QR Preview', empty = 'Generate a QR code to preview it here.', scanLine,
+}: {
+  preview: QrPreviewData | null;
+  children?: ReactNode;
+  heading?: string;
+  empty?: string;
+  /** The line printed under the code, instead of the one for its kind. */
+  scanLine?: string;
+}) {
+  const headingId = useId();
   const [printing, setPrinting] = useState<QrPreviewData | null>(null);
   const [downloadError, setDownloadError] = useState('');
 
@@ -90,8 +100,8 @@ export function QrPreview({ preview, children }: { preview: QrPreviewData | null
   }
 
   return (
-    <section className={`${stationCard} min-w-0 space-y-4`} aria-labelledby="qr-preview-heading">
-      <h2 id="qr-preview-heading" className="font-black uppercase tracking-wide text-ink">QR Preview</h2>
+    <section className={`${stationCard} min-w-0 space-y-4`} aria-labelledby={headingId}>
+      <h2 id={headingId} className="font-black uppercase tracking-wide text-ink">{heading}</h2>
       {preview ? (
         <>
           <div className="bg-obsidian border border-line p-4 text-center">
@@ -110,7 +120,7 @@ export function QrPreview({ preview, children }: { preview: QrPreviewData | null
       ) : (
         <div className="grid min-h-52 place-content-center justify-items-center gap-3 border border-dashed border-line bg-canvas p-4 text-center text-sm text-neutral-700">
           <QrCode className="size-12 text-gold" aria-hidden="true" />
-          <p>Generate a QR code to preview it here.</p>
+          <p>{empty}</p>
         </div>
       )}
       {children}
@@ -122,7 +132,7 @@ export function QrPreview({ preview, children }: { preview: QrPreviewData | null
             <p style={{ overflowWrap: 'anywhere' }}>{printing.detail}</p>
             <QrGraphic image={printing.image} className="mx-auto block w-full max-w-[4in]" />
             <p style={{ fontWeight: 'bold', fontSize: '14pt' }}>
-              {printing.kind === 'wifi' ? 'SCAN TO CONNECT TO WI-FI' : 'SCAN TO OPEN THE LINK'}
+              {scanLine ?? (printing.kind === 'wifi' ? 'SCAN TO CONNECT TO WI-FI' : 'SCAN TO OPEN THE LINK')}
             </p>
           </section>
         </div>, document.body,

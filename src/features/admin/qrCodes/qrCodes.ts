@@ -116,3 +116,68 @@ export function qrError(error: unknown, fallback: string) {
   const response = (error as { response?: { message?: string } } | null)?.response;
   return response?.message || fallback;
 }
+
+/** This server PC's network (pb_hooks/studio_network.js): its LAN addresses and saved Wi-Fi. */
+export interface ServerAddress {
+  ip: string;
+  adapter: string;
+  description: string;
+  kind: 'wifi' | 'ethernet' | 'other';
+  gateway: boolean;
+}
+
+export interface ServerWifi {
+  ssid: string;
+  profile: string;
+  adapter: string;
+  security: WifiSecurity;
+  enterprise: boolean;
+}
+
+export interface ServerNetwork {
+  addresses: ServerAddress[];
+  lastIp: string;
+  wifi: { available: boolean; connected: ServerWifi[]; profiles: string[] };
+}
+
+export interface ServerWifiProfile {
+  profile: string;
+  ssid: string;
+  security: WifiSecurity;
+  enterprise: boolean;
+  hidden: boolean;
+  password: string;
+  passwordFound: boolean;
+}
+
+let network: Promise<ServerNetwork> | undefined;
+
+/** Asked once per page (the server runs PowerShell / netsh for it); `refresh` asks again. */
+export function serverNetwork(refresh = false) {
+  if (refresh || !network) {
+    network = pb.send<ServerNetwork>('/api/studioflow/network', { method: 'GET' });
+    network.catch(() => { network = undefined; });
+  }
+  return network;
+}
+
+export const serverWifi = (profile: string) => pb.send<ServerWifiProfile>(
+  '/api/studioflow/network/wifi', { method: 'POST', body: { profile } },
+);
+
+/** The address to print: the one this page is open at, else the one run.bat showed, else the first. */
+export function preferredAddress({ addresses, lastIp }: ServerNetwork) {
+  const here = typeof window === 'undefined' ? '' : window.location.hostname;
+  return addresses.find(({ ip }) => ip === here)?.ip
+    ?? addresses.find(({ ip }) => ip === lastIp)?.ip
+    ?? addresses[0]?.ip ?? '';
+}
+
+export const portUrl = (ip: string, port: string) => `http://${ip}:${port}/`;
+
+/** A saved Wi-Fi network as a QR payload, or why it can't be one. */
+export function serverWifiPayload(profile: ServerWifiProfile) {
+  if (profile.enterprise) throw new Error(`${profile.ssid} signs in with a user name (Enterprise); phones can't join it from a QR code.`);
+  if (!profile.passwordFound) throw new Error(`Windows has no password saved for ${profile.ssid}. Type it in the Wi-Fi Connection form below.`);
+  return wifiPayload({ kind: 'wifi', name: '', ssid: profile.ssid, security: profile.security, hiddenNetwork: profile.hidden }, profile.password);
+}

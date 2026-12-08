@@ -133,7 +133,7 @@ export const DayCloseModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
               <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
               <span>
                 Since your last count: {row.afterClose.payments} payment{row.afterClose.payments === 1 ? '' : 's'} recorded
-                {row.afterClose.voids ? `, ${row.afterClose.voids} voided` : ''}{row.afterClose.refunds ? `, ${row.afterClose.refunds} refund${row.afterClose.refunds === 1 ? '' : 's'}` : ''}
+                {row.afterClose.voids ? `, ${row.afterClose.voids} voided` : ''}{row.afterClose.unvoids ? `, ${row.afterClose.unvoids} unvoided` : ''}{row.afterClose.refunds ? `, ${row.afterClose.refunds} refund${row.afterClose.refunds === 1 ? '' : 's'}` : ''}
                 {row.afterClose.expenses ? `, ${row.afterClose.expenses} expense${row.afterClose.expenses === 1 ? '' : 's'}` : ''}
                 {' '}({peso(row.afterClose.amount)}). Count again so the day closes on the final figures.
               </span>

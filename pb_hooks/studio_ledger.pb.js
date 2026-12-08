@@ -1,7 +1,8 @@
 /// <reference path="../pb_data/types.d.ts" />
 
 // Voids, refunds, cancellations and restores. Admin only; each records who, when and why.
-// - Void: a payment recorded by mistake (the money was not really received). Permanent.
+// - Void: a payment recorded by mistake (the money was not really received).
+// - Unvoid: the void was the mistake (the money was received): the payment counts again.
 // - Refund: money given back, recorded on the day it is given back. The payment stays as it was.
 // - Cancel: the job order stops (no payments, no queue); money already received stays until refunded.
 // - Restore: returns a cancelled job order to the status it had before it was cancelled.
@@ -79,6 +80,58 @@ routerAdd("POST", "/api/studioflow/payments/{id}/void", (e) => {
   return e.json(200, saved);
 }, $apis.requireAuth("users"));
 
+routerAdd("POST", "/api/studioflow/payments/{id}/unvoid", (e) => {
+  const workflow = require(__hooks + "/studio_workflow.js");
+  const ledgerRules = require(__hooks + "/studio_ledger.js");
+  const body = e.requestInfo().body || {};
+  const reason = ledgerRules.readReason(body.reason);
+  const paymentId = e.request.pathValue("id");
+  let registrationId;
+  try { registrationId = e.app.findRecordById("payments", paymentId).getString("registration"); } catch (_) { throw new NotFoundError("Payment not found."); }
+  const saved = workflow.withRegistration(e.app, registrationId, (tx, reg) => {
+    const account = workflow.staff(tx, e.auth, ["admin"]);
+    const payment = tx.findRecordById("payments", paymentId);
+    if (payment.getString("status") !== "voided") throw new ApiError(409, "This payment is not voided.");
+    const status = reg.getString("status");
+    if (status === "cancelled") throw new ApiError(409, "This job order is cancelled. Restore it before undoing a void.");
+    if (status === "released") throw new ApiError(409, "This order was already released to the client. Its payments can't be changed.");
+    // Usually the payment was recorded again after the void: counting both would take the money twice.
+    if (ledgerRules.cents(payment.getFloat("amount")) > ledgerRules.ledger(tx, reg).balance) {
+      throw new ApiError(409, "This job order no longer owes this amount (it may have been paid again, or its total lowered). Void the later payment first if this is the real one.");
+    }
+    const history = workflow.json(payment, "void_history") || [];
+    // A smaller payment recorded again still fits the balance, so ask: is it the same money?
+    const since = history.length ? history[0].voidedAt : payment.getString("voided_at");
+    const later = tx.findRecordsByFilter("payments", "registration = {:reg} && status = 'completed' && created >= {:since}",
+      "created", 0, 0, { reg: reg.id, since });
+    if (later.length && body.confirm !== true) {
+      throw new ApiError(409, `${later.map((one) => one.getString("receipt_no")).join(", ")} was recorded after this void. If it is the same money, don't unvoid; confirm only if the client really paid both.`);
+    }
+    history.push({
+      voidedAt: payment.getString("voided_at"), voidedBy: payment.getString("voided_by"), voidReason: payment.getString("void_reason"),
+      unvoidedAt: new Date().toISOString().replace("T", " "), unvoidedBy: ledgerRules.actorName(account), unvoidReason: reason,
+    });
+    payment.set("void_history", history);
+    payment.set("status", "completed");
+    payment.set("voided_at", "");
+    payment.set("voided_by", "");
+    payment.set("void_reason", "");
+    // The payment's update hook puts the amount back on the job order.
+    tx.save(payment);
+    // An order that went back to Pending Payment meanwhile is paid again, like after a new payment.
+    const fresh = tx.findRecordById("registrations", reg.id);
+    if (fresh.getString("status") === "pending_payment" && workflow.paymentEligible(fresh)) {
+      const numbering = require(__hooks + "/studio_numbering.js");
+      fresh.set("status", "paid");
+      numbering.handoffToPhotography(tx, fresh);
+      tx.save(fresh);
+    }
+    return payment;
+  });
+  require(__hooks + "/studio_station_events.js").notify(e.app);
+  return e.json(200, saved);
+}, $apis.requireAuth("users"));
+
 routerAdd("POST", "/api/studioflow/refunds", (e) => {
   const workflow = require(__hooks + "/studio_workflow.js");
   const ledgerRules = require(__hooks + "/studio_ledger.js");
@@ -102,6 +155,7 @@ routerAdd("POST", "/api/studioflow/refunds", (e) => {
       const [existing] = tx.findRecordsByFilter("refunds", "client_key = {:key}", "", 1, 0, { key: clientKey });
       if (existing) { saved = existing; return; }
     }
+    require(__hooks + "/studio_money_rights.js").assertAllowed(tx, account, "give refunds");
     let reg;
     try { reg = tx.findRecordById("registrations", String(body.registrationId || "")); } catch (_) { throw new NotFoundError("Job order not found."); }
     const totals = ledgerRules.ledger(tx, reg);

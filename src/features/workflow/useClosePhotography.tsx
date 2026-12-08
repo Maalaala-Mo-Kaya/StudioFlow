@@ -13,6 +13,17 @@ function offlineLaptop(error: unknown) {
 }
 
 /**
+ * The camera just moved off the client and its laptop hasn't reported since (studio_photography_done.js
+ * "just moved off"): it will within seconds, so this refusal is only a matter of waiting.
+ */
+function justMovedOff(error: unknown) {
+  return error instanceof ClientResponseError && error.status === 409 && /just moved off this client/.test(error.message);
+}
+
+/** How long Mark done keeps asking while a laptop that just moved off reports in (it does within ~15 s). */
+const SETTLE_MS = 30_000;
+
+/**
  * "Done with photos" for a client (the Chooser and For Edits): closes their photography. When a
  * Photo Floor laptop that had them is offline (Wi-Fi down), it says so and offers to close anyway:
  * shots that arrive later are then kept on the server for the admin, never lost.
@@ -22,19 +33,35 @@ export function useClosePhotography(onClosed: () => void) {
   const [closing, setClosing] = useState(false);
   const [ask, setAsk] = useState<{ id: string; name: string; message: string } | null>(null);
 
-  const send = (id: string, force: boolean) =>
-    pb.send(`${workflowApi}/photography-done/${id}`, { method: 'POST', body: force ? { done: true, force } : { done: true }, requestKey: null });
+  /** `laptop`: this laptop's own report for its camera (Mark done), so the server needn't wait for its heartbeat. */
+  const send = (id: string, force: boolean, laptop?: { station: string; held: number }) =>
+    pb.send(`${workflowApi}/photography-done/${id}`, {
+      method: 'POST', requestKey: null, body: { done: true, ...(force ? { force } : {}), ...(laptop ? { laptop } : {}) },
+    });
 
   const done = (name: string) => {
     toast.success(`${name} is done with photos and leaves the Photo Floor.`);
     onClosed();
   };
 
-  /** Resolves true once the client is closed (false: refused, or waiting for the offline question). */
-  const close = async (id: string, name: string) => {
+  /**
+   * Resolves true once the client is closed (false: refused, or waiting for the offline question).
+   * `settle`: the camera has just moved off them (Mark done on the Photo Floor): while its laptop is
+   * still reporting in, ask again every second instead of showing the refusal.
+   */
+  const close = async (id: string, name: string, settle = false, laptop?: { station: string; held: number }) => {
     setClosing(true);
+    const started = Date.now();
     try {
-      await send(id, false);
+      for (;;) {
+        try {
+          await send(id, false, laptop);
+          break;
+        } catch (error) {
+          if (!settle || !justMovedOff(error) || Date.now() - started > SETTLE_MS) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
+      }
       done(name);
       return true;
     } catch (error) {

@@ -53,9 +53,10 @@ function movements(app, from, to) {
   const end = dayStart(addDays(to, 1));
   const payments = arrayOf(new DynamicModel({
     id: "", receipt_no: "", cashier_id: "", cashier_name: "", payment_method: "", amount: 0, status: "", created: "", voided_at: "",
+    void_history: "",
   }));
   app.db().newQuery(`SELECT id, receipt_no, cashier_id, cashier_name, payment_method, amount, COALESCE(status, '') AS status,
-      created, COALESCE(voided_at, '') AS voided_at
+      created, COALESCE(voided_at, '') AS voided_at, CAST(COALESCE(void_history, '') AS TEXT) AS void_history
     FROM payments WHERE created >= {:start} AND created < {:end} ORDER BY created`).bind({ start, end }).all(payments);
   const refunds = arrayOf(new DynamicModel({
     id: "", refund_no: "", refunded_by_id: "", refunded_by: "", method: "", amount: 0, created: "",
@@ -78,7 +79,7 @@ function movements(app, from, to) {
     payments: payments.map((row) => ({
       id: row.id, receipt: row.receipt_no, cashier: row.cashier_id, name: row.cashier_name, method: row.payment_method,
       amount: cents(row.amount), voided: (row.status || "completed") === "voided", voidedAt: row.voided_at,
-      created: row.created, day: studioDay(row.created),
+      created: row.created, day: studioDay(row.created), voidHistory: JSON.parse(row.void_history || "null") || [],
     })),
     refunds: refunds.map((row) => ({
       id: row.id, refund: row.refund_no, cashier: row.refunded_by_id, name: row.refunded_by, method: row.method,
@@ -158,14 +159,20 @@ function report(app, from, to, cashierId) {
         item.refunds.filter((refund) => later(refund.created, close.closedAt)),
         item.expenses.filter((expense) => later(expense.created, close.closedAt)),
       );
-      const voidedSince = item.payments.filter((payment) => payment.voided && payment.voidedAt && !later(payment.created, close.closedAt)
-        && later(payment.voidedAt, close.closedAt));
+      // Was the payment voided when the drawer was counted? (It may have been voided or unvoided since.)
+      const voidedAtCount = (payment) => (payment.voided && !later(payment.voidedAt, close.closedAt))
+        || payment.voidHistory.some((entry) => !later(entry.voidedAt, close.closedAt) && later(entry.unvoidedAt, close.closedAt));
+      const before = item.payments.filter((payment) => !later(payment.created, close.closedAt));
+      const voidedSince = before.filter((payment) => payment.voided && !voidedAtCount(payment));
+      const unvoidedSince = before.filter((payment) => !payment.voided && voidedAtCount(payment));
       // An expense voided after the count: that cash is back in the drawer's expected amount.
       const unspentSince = item.expenses.filter((expense) => expense.voided && expense.voidedAt && !later(expense.created, close.closedAt)
         && later(expense.voidedAt, close.closedAt));
       afterClose = {
-        payments: since.payments, refunds: since.refunds, voids: voidedSince.length, expenses: since.expenses + unspentSince.length,
+        payments: since.payments, refunds: since.refunds, voids: voidedSince.length, unvoids: unvoidedSince.length,
+        expenses: since.expenses + unspentSince.length,
         amount: pesos(sum(since.expected) - voidedSince.reduce((total, payment) => total + payment.amount, 0)
+          + unvoidedSince.reduce((total, payment) => total + payment.amount, 0)
           + unspentSince.reduce((total, expense) => total + expense.amount, 0)),
         receipts: item.payments.filter((payment) => later(payment.created, close.closedAt)).map((payment) => payment.receipt).filter(Boolean),
       };

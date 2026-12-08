@@ -35,6 +35,7 @@ onRecordCreate((e) => {
       e.record.set("voided_at", "");
       e.record.set("voided_by", "");
       e.record.set("void_reason", "");
+      e.record.set("void_history", []);
       const status = "completed";
 
       if (!regId) throw new BadRequestError("A job order is required.");
@@ -130,8 +131,9 @@ onRecordCreate((e) => {
   }
 }, "payments");
 
-// A saved payment never changes, except that it can be voided once (with who, when and why),
-// through POST /api/studioflow/payments/:id/void. A void is permanent. The row stays for the audit trail.
+// A saved payment never changes, except that it can be voided (with who, when and why) through
+// POST /api/studioflow/payments/:id/void, and a void made by mistake undone through .../unvoid, which
+// moves that void into void_history. The row stays for the audit trail.
 onRecordUpdate((e) => {
   const before = e.record.original();
   const beforeStatus = before.getString("status") || "completed";
@@ -143,9 +145,24 @@ onRecordUpdate((e) => {
       throw new BadRequestError("A saved payment can't be changed. Void it and record a new payment instead.");
     }
   }
-  if (status !== beforeStatus) {
+  const history = (record) => JSON.parse(record.getString("void_history") || "null") || [];
+  const earlier = history(before);
+  const saved = history(e.record);
+  const unvoiding = beforeStatus === "voided" && status === "completed";
+  // The history only grows, by one entry, and only when a void is undone.
+  if (JSON.stringify(saved.slice(0, earlier.length)) !== JSON.stringify(earlier)
+    || saved.length !== earlier.length + (unvoiding ? 1 : 0)) {
+    throw new BadRequestError("The void history of a payment can't be changed.");
+  }
+  if (unvoiding) {
+    const entry = saved[saved.length - 1];
+    if (!String(entry.unvoidReason || "").trim() || !String(entry.unvoidedBy || "").trim()
+      || e.record.getString("voided_at") || e.record.getString("voided_by") || e.record.getString("void_reason")) {
+      throw new BadRequestError("An unvoid needs a reason and the name of the person undoing the void.");
+    }
+  } else if (status !== beforeStatus) {
     if (beforeStatus !== "completed" || status !== "voided") {
-      throw new BadRequestError("A voided or refunded payment can't be restored. Record a new payment instead.");
+      throw new BadRequestError("This payment's status can't be changed that way.");
     }
     if (!e.record.getString("void_reason").trim() || !e.record.getString("voided_by").trim()) {
       throw new BadRequestError("A void needs a reason and the name of the person voiding.");

@@ -18,7 +18,11 @@ routerAdd("GET", "/api/studioflow/chooser", (e) => {
   // "#45" asks for priority number 45 exactly (not #145 or #450); other words search the text.
   const typed = params.get("q").trim().slice(0, 100);
   const priority = (typed.match(/(?:^|\s)#(\d{1,4})(?=\s|$)/) || [])[1] || "";
-  const q = typed.replace(/(?:^|\s)#\d{1,4}(?=\s|$)/, " ").trim();
+  const rest = typed.replace(/(?:^|\s)#\d{1,4}(?=\s|$)/, " ").trim();
+  // A number on its own (up to 5 digits) is that whole number: priority 1 or job order 00001, or a
+  // student ID starting with it; not every client whose text holds a 1 (as the stations' search does).
+  const number = /^\d{1,5}$/.test(rest) ? rest : "";
+  const q = number ? "" : rest;
   const state = params.get("selection");
   const done = ["selected", "not_selected"].includes(params.get("done")) ? params.get("done") : "";
   const school = params.get("school").trim().slice(0, 40);
@@ -49,11 +53,14 @@ routerAdd("GET", "/api/studioflow/chooser", (e) => {
         COALESCE(r.client_org,'') || ' ' || COALESCE(s.name,'') || ' ' || COALESCE(s.code,'')
       ) LIKE {:pattern} ESCAPE '\\')
     AND ({:priority} = '' OR r.queue_number = CAST({:priority} AS INTEGER))
+    AND ({:number} = '' OR r.queue_number = CAST({:number} AS INTEGER)
+      OR (r.job_order_no != '' AND CAST(r.job_order_no AS INTEGER) = CAST({:number} AS INTEGER))
+      OR r.student_id LIKE {:number} || '%')
     AND ({:school} = '' OR ({:school} = 'walkin' AND r.client_kind = 'walkin')
       OR ({:school} != 'walkin' AND r.client_kind != 'walkin' AND r.organization = {:school}))
     AND ({:course} = '' OR r.course = {:course} OR r.session_type = {:course})
     AND ({:dayFrom} = '' OR (r.created >= {:dayFrom} AND r.created < {:dayTo}))`;
-  const bind = { q, priority, pattern: escaped, school, course, dayFrom: from_, dayTo: to_ };
+  const bind = { q, priority, number, pattern: escaped, school, course, dayFrom: from_, dayTo: to_ };
   // An order can keep its previous selection and still need a review after a new shoot.
   const CHOOSER_SAVED = "COALESCE(r.photo_selection, '') NOT IN ('', 'null', '[]')"
     + " AND (CASE WHEN json_valid(r.photography) THEN COALESCE(json_extract(r.photography, '$.selectionReview'), '') ELSE '' END) = ''";

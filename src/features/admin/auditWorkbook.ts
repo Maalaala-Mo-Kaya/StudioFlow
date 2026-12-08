@@ -248,15 +248,20 @@ export function buildAuditWorkbook(audit: AuditData, period: AuditPeriod, now = 
     { key: 'services', width: 44 }, { key: 'status', width: 16 },
     { key: 'charges', width: 14, style: { numFmt: PESO } }, { key: 'discount', width: 14, style: { numFmt: PESO } },
     { key: 'billed', width: 14, style: { numFmt: PESO } }, { key: 'collected', width: 16, style: { numFmt: PESO } },
-    { key: 'due', width: 14, style: { numFmt: PESO } },
+    { key: 'due', width: 14, style: { numFmt: PESO } }, { key: 'share', width: 14, style: { numFmt: PESO } },
+    { key: 'team', width: 16, style: { numFmt: PESO } },
   ];
   muaSheet.getCell('A1').value = `${STUDIO_INFO.name} · MUA Services`;
   muaSheet.getCell('A1').font = { bold: true, size: 14 };
-  muaSheet.getCell('A2').value = `Job orders with MUA charges (makeup services and shared MUA items such as Wardrobe). The studio collects them and pays the MUA team. ${range}`;
+  muaSheet.getCell('A2').value = `Job orders with MUA charges (makeup services and shared MUA items such as Wardrobe). The studio collects them, keeps its share and pays the MUA team the rest. ${range}`;
   muaSheet.getRow(4).values = ['JO №', 'Date made', 'Client', 'School / Client', 'MUA services', 'Status',
-    'MUA charges', 'MUA discount', 'MUA billed', 'MUA collected (pay to MUA team)', 'MUA still to collect'];
+    'MUA charges', 'MUA discount', 'MUA billed', 'MUA collected', 'MUA still to collect', 'Studio share', 'MUA team share'];
   headerRowStyle(muaSheet, 4);
   const firstMua = 5;
+  /** The studio's share of an order's MUA add-ons, as they were sold (none on a cancelled order). */
+  const shareOf = (order: AuditData['orders'][number]) => (order.cancelled ? 0 : getRegistrationAddOns(order.registration.add_ons)
+    .filter((item) => item.revenue_category === 'mua')
+    .reduce((sum, item) => sum + Math.min(item.studio_share ?? 0, item.amount) * (item.quantity ?? 1), 0));
   const muaOrders = audit.orders.filter((order) => revenueTerms(order.registration).mua > 0 || order.revenue.mua !== 0);
   for (const order of muaOrders) {
     const reg = order.registration;
@@ -276,6 +281,9 @@ export function buildAuditWorkbook(audit: AuditData, period: AuditPeriod, now = 
       due: order.cancelled ? 0 : Math.max(0, Math.round((billed - order.revenue.mua) * 100) / 100),
     });
     row.getCell('billed').value = { formula: `ROUND(${row.getCell('charges').address}-${row.getCell('discount').address},2)`, result: billed };
+    const share = shareOf(order);
+    row.getCell('share').value = share;
+    row.getCell('team').value = { formula: `ROUND(${row.getCell('billed').address}-${row.getCell('share').address},2)`, result: Math.round((billed - share) * 100) / 100 };
   }
   const lastMua = firstMua + muaOrders.length - 1;
   const muaTotalRow = lastMua + 2;
@@ -288,6 +296,9 @@ export function buildAuditWorkbook(audit: AuditData, period: AuditPeriod, now = 
   muaSheet.getCell(`J${muaTotalRow}`).value = muaSum('J', muaAdd((order) => order.revenue.mua));
   muaSheet.getCell(`K${muaTotalRow}`).value = muaSum('K', muaAdd((order) => (order.cancelled ? 0
     : Math.max(0, Math.round((revenueTerms(order.registration).mua / 100 - order.revenue.mua) * 100) / 100))));
+  muaSheet.getCell(`L${muaTotalRow}`).value = muaSum('L', muaAdd(shareOf));
+  muaSheet.getCell(`M${muaTotalRow}`).value = muaSum('M', muaAdd((order) =>
+    (order.cancelled ? order.revenue.mua : revenueTerms(order.registration).mua / 100) - shareOf(order)));
   totalRowStyle(muaSheet, muaTotalRow);
   muaSheet.getCell(`A${muaTotalRow + 2}`).value = 'MUA collected counts every payment and refund ever made on these job orders. Each payment goes to the MUA charges of its order first, then to the Studio charges (see the Revenue sheet).';
   muaSheet.getCell(`A${muaTotalRow + 2}`).font = { italic: true };
@@ -302,7 +313,7 @@ export function buildAuditWorkbook(audit: AuditData, period: AuditPeriod, now = 
   ];
   revenueSheet.getCell('A1').value = 'Revenue allocation movements';
   revenueSheet.getCell('A2').value = 'Mixed partial and unverified cash stays unallocated. Settlement or refunds can move cash between categories.';
-  revenueSheet.getRow(4).values = ['Document', 'Date', 'Job Order', 'Studio', 'MUA (pay to MUA team)', 'Held, not yet split', 'Cash movement',
+  revenueSheet.getRow(4).values = ['Document', 'Date', 'Job Order', 'Studio', 'MUA', 'Held, not yet split', 'Cash movement',
     'Assigned MUA ID', 'MUA completed at'];
   headerRowStyle(revenueSheet, 4);
   for (const { payment, registration, revenue, counted } of audit.payments) {
@@ -335,7 +346,7 @@ export function buildAuditWorkbook(audit: AuditData, period: AuditPeriod, now = 
       'Payments received − Refunds given', true],
     ...([
       ['studio', 'Studio revenue (studio income)', 'D'],
-      ['mua', 'MUA collected (pay out to the MUA team)', 'E'],
+      ['mua', 'MUA collected (includes the studio share; see the MUA sheet)', 'E'],
       ['unallocated', 'Held, not yet split (unallocated cash)', 'F'],
     ] as const).map(([key, label, column]): Line => [
       key, label, { formula: lastRevenue >= 5 ? `SUM(Revenue!${column}5:${column}${lastRevenue})` : '0', result: audit.totals.revenue[key] },
@@ -462,7 +473,7 @@ export function buildAuditWorkbook(audit: AuditData, period: AuditPeriod, now = 
     summary.getCell(`A${rowNumber}`).value = title;
     summary.getCell(`A${rowNumber}`).font = { bold: true, size: 12, color: { argb: 'FF6B2D5C' } };
     rowNumber += 1;
-    summary.getRow(rowNumber).values = ['Name', 'Orders with MUA', 'MUA billed', 'MUA discount', 'MUA collected (pay to MUA team)', 'MUA still to collect'];
+    summary.getRow(rowNumber).values = ['Name', 'Orders with MUA', 'MUA billed', 'MUA discount', 'MUA collected', 'MUA still to collect'];
     headerRowStyle(summary, rowNumber);
     const first = rowNumber + 1;
     for (const group of listed) {
@@ -481,7 +492,7 @@ export function buildAuditWorkbook(audit: AuditData, period: AuditPeriod, now = 
     [3, 4, 5, 6].forEach((column) => { summary.getRow(rowNumber).getCell(column).numFmt = PESO; });
     totalRowStyle(summary, rowNumber);
   };
-  muaBreakdown('MUA by School / Client (paid out to the MUA team)', audit.bySchool);
+  muaBreakdown('MUA by School / Client', audit.bySchool);
   muaBreakdown('MUA by Package', audit.byPackage);
 
   rowNumber += 2;

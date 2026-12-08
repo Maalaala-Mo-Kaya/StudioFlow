@@ -105,7 +105,7 @@ routerAdd("POST", "/api/studioflow/mua-completions/{id}/adjustments", (e) => {
     }
     const basis = earnings.basisFor(log);
     const after = basis.earned + existing.reduce((sum, entry) => sum + entry.amount, 0) + amount;
-    const limit = basis.kind === "price" ? basis.unit * basis.quantity : basis.limit;
+    const limit = basis.kind === "price" ? basis.unit * basis.quantity - (basis.share || 0) : basis.limit;
     if (!Number.isSafeInteger(after) || after < 0 || (limit !== undefined && after > limit)) {
       throw new BadRequestError("Net earnings must be nonnegative and within the verified service price.");
     }

@@ -58,7 +58,7 @@ export function revenueTerms(reg?: Registration): RevenueSplit {
 
 /**
  * How the cash received so far splits into Studio and MUA. **MUA first:** a client's payments cover
- * the order's MUA services before its Studio charges (the studio pays the artists their full price),
+ * the order's MUA services before its Studio charges (artists are never paid from a discounted price),
  * so the MUA part counts as paid as soon as the cash covers it. What is left is Studio money. On an
  * order with charges that have no revenue type (older catalog records), that rest stays
  * unallocated, since it can't be told apart; cash above the total (overpaid) is unallocated too.

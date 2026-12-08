@@ -42,7 +42,14 @@ routerAdd("POST", "/api/studioflow/shoot/{id}/{action}", (e) => {
   const body = e.requestInfo().body || {};
   if (action === "reshoot") return e.json(200, review.reshoot(e.app, e.request.pathValue("id"), e.auth, body.reason, body.taskId));
   if (action === "retake") return e.json(200, review.retake(e.app, e.request.pathValue("id"), e.auth, body.reason, body.paid, body.fee));
+  if (action === "move") return e.json(200, review.move(e.app, e.request.pathValue("id"), e.auth, body.photos, body.to));
   if (action === "retag") return e.json(200, review.retag(e.app, e.request.pathValue("id"), e.auth, body.photo, body.code));
   if (action !== "delete" && action !== "restore") throw new NotFoundError();
   return e.json(200, review.change(e.app, e.request.pathValue("id"), e.auth, body.photos, action === "restore"));
 }, $apis.requireAuth("users"), $apis.bodyLimit(256 << 10));
+
+// This camera's latest shots across every client (finding shots that went to the wrong client).
+routerAdd("GET", "/api/studioflow/camera/{id}/recent-shots", (e) => {
+  e.response.header().set("Cache-Control", "private, no-store");
+  return e.json(200, require(__hooks + "/studio_shoot_review.js").recentShots(e.app, e.auth, e.request.pathValue("id"), e.request.url.query().get("limit")));
+}, $apis.requireAuth("users"));

@@ -1,5 +1,6 @@
-import React from 'react';
-import { Clock, CheckCircle2, Banknote, PackageCheck } from 'lucide-react';
+import React, { useState } from 'react';
+import { Clock, CheckCircle2, Banknote, PackageCheck, ChevronDown, ChevronUp, SlidersHorizontal } from 'lucide-react';
+import { ALL_CLIENTS, SCHOOL_CLIENTS, WALKIN_CLIENTS } from '../../../utils/clientGroup';
 import type { CashierTab } from '../useCashierState';
 import type { Registration } from '../../../types';
 import { ClientGroupFilter } from '../../../components/common/ClientGroupFilter';
@@ -47,6 +48,9 @@ const tabs: Array<{
   { id: 'ready', label: 'Ready for Pickup', icon: PackageCheck, active: 'bg-emerald-700 text-white border-emerald-700', idle: 'bg-canvas text-emerald-700 border-neutral-300 hover:border-emerald-700', badgeActive: 'bg-panel text-emerald-700', badgeIdle: 'bg-emerald-100 text-emerald-800' },
 ];
 
+/** Whether the cashier folded the filter rows away (this computer). */
+const hiddenKey = 'studioflow-cashier-filters-hidden';
+
 /**
  * Cashier tabs plus the same filter row as Admin → Clients Directory:
  * Advanced Filters (funnel), a type-to-search school / walk-in picker, and the search box.
@@ -57,6 +61,18 @@ export const CashierFilterBar: React.FC<CashierFilterBarProps> = ({
   filters, filterOptions, onToggleFilter, onClearFilters, visibleColumns, onToggleColumn, onResetColumns,
 }) => {
   const counts: Record<CashierTab, number> = { pending: pendingCount, paid: paidCount, balances: balanceCount, ready: readyCount };
+  // The day, school and search rows fold away (per computer); the tabs always show.
+  const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(hiddenKey) === '1'; } catch { return false; } });
+  const toggle = () => setHidden((value) => {
+    try { localStorage.setItem(hiddenKey, value ? '0' : '1'); } catch { /* per computer only */ }
+    return !value;
+  });
+  // While folded, what still narrows the list is said in one line (nothing is hidden silently).
+  const advanced = Object.values(filters).reduce((sum, values) => sum + values.length, 0);
+  const groupName = !clientGroup || clientGroup === ALL_CLIENTS ? '' : clientGroup === WALKIN_CLIENTS ? 'Walk-ins' : clientGroup === SCHOOL_CLIENTS ? 'Schools'
+    : registrations.find((reg) => reg.organization === clientGroup)?.expand?.organization?.name || 'One school';
+  const summary = [dayLabel(day), groupName, searchQuery.trim() && `search “${searchQuery.trim()}”`,
+    advanced ? `${advanced} more filter${advanced === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
   return (
     // relative z-20: the open filter lists must sit above the table, which also animates in.
     <div className="animate-enter-delay-1 relative z-20 space-y-3 bg-panel p-3 border-2 border-line mb-6">
@@ -76,8 +92,18 @@ export const CashierFilterBar: React.FC<CashierFilterBarProps> = ({
             </span>
           </button>
         ))}
+        <button type="button" onClick={toggle} aria-expanded={!hidden} aria-controls="cashier-filter-rows"
+          className="btn-tactile col-span-2 inline-flex min-h-[42px] items-center justify-center gap-1.5 border border-line bg-canvas px-3 text-[11px] font-black uppercase tracking-wider text-ink hover:border-gold cursor-pointer sm:ml-auto">
+          <SlidersHorizontal className="size-3.5" aria-hidden="true" /> {hidden ? 'Show filters' : 'Hide filters'}
+          {hidden ? <ChevronDown className="size-3.5" aria-hidden="true" /> : <ChevronUp className="size-3.5" aria-hidden="true" />}
+        </button>
       </div>
 
+      {hidden ? (
+        <p role="status" className="m-0 text-[11px] text-neutral-600">
+          Filters hidden · showing <strong className="text-ink">{summary || 'everything'}</strong>
+        </p>
+      ) : <div id="cashier-filter-rows" className="space-y-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <DayFilter id="cashier-day" value={day} onChange={onDayChange} />
         {(activeTab === 'balances' || activeTab === 'ready' || searchQuery.trim()) && day === 'all' && (
@@ -117,6 +143,7 @@ export const CashierFilterBar: React.FC<CashierFilterBarProps> = ({
         onResetColumns={onResetColumns}
       />
       </div>
+      </div>}
     </div>
   );
 };

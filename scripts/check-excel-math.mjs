@@ -235,9 +235,9 @@ async function run() {
   const { payouts } = muaExport;
   if (!payouts.lines.length) fail('MUA Payouts', 'no artist line for the completed makeup service (case D)');
   const dLine = payouts.lines.find((line) => line.jobId === d.id);
-  // The artist is paid the full price even though the client had a discount.
-  if (dLine && Math.round(dLine.earned * 100) !== 45000) {
-    fail('MUA Payouts', `case D artist earned ${dLine.earned}, expected the full ₱450`);
+  // The artist is paid the price less the studio's ₱90 share; the client's discount does not touch it.
+  if (dLine && (Math.round(dLine.earned * 100) !== 36000 || dLine.price !== 450 || dLine.share !== 90)) {
+    fail('MUA Payouts', `case D artist earned ${dLine.earned} (price ${dLine.price}, share ${dLine.share}), expected ₱450 − ₱90 = ₱360`);
   }
   for (const reg of await all('registrations')) {
     if (reg.revenue_discount?.mua) fail('MUA discount', `job order ${reg.job_order_no || reg.id} has an MUA discount`);

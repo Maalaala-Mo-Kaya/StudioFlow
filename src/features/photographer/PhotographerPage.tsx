@@ -1,6 +1,6 @@
 import { DataFeedback } from '../../components/common/DataFeedback';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Aperture, Camera, CheckCircle2, ChevronDown, ChevronUp, Images, ListChecks, Maximize2, Undo2, Volume2 } from 'lucide-react';
+import { Aperture, ArrowRightLeft, Camera, CheckCircle2, Pause, Play, ChevronDown, ChevronUp, Images, ListChecks, Maximize2, Undo2, Volume2 } from 'lucide-react';
 import { pb } from '../../db/pocketbase';
 import { workflowApi, workflowError } from '../../hooks/useWorkflowData';
 import { useClosePhotography } from '../workflow/useClosePhotography';
@@ -17,6 +17,9 @@ import { emptyQueueFilters, matchesQueueFilters, queueFiltersActive, type QueueF
 import { CameraImportPanel, ShotFlowStatus } from './components/CameraImportPanel';
 import { ShootGallery, type LocalReview } from './components/ShootGallery';
 import { ReshootModal } from './components/ReshootModal';
+import { MoveShotsModal } from './components/MoveShotsModal';
+import { FloatingShots } from './components/FloatingShots';
+import { FloatingShotsPrompt, type FloatingShot } from './components/FloatingShotsPrompt';
 import { useCameraLink } from './useCameraLink';
 import type { Registration } from '../../types';
 import { playStudioChime } from '../../utils/audio';
@@ -34,15 +37,16 @@ const onSetKey = 'studioflow-photo-floor-on-set';
 /** Whether the camera setup panel is open on this laptop. */
 const cameraOpenKey = 'studioflow-photo-floor-camera-open';
 
-function savedOnSet(): { selected: string; open: string } {
+function savedOnSet(): { selected: string; open: string; paused: string } {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(onSetKey) || '{}') as { selected?: unknown; open?: unknown };
+    const saved = JSON.parse(sessionStorage.getItem(onSetKey) || '{}') as { selected?: unknown; open?: unknown; paused?: unknown };
     return {
       selected: typeof saved.selected === 'string' ? saved.selected : '',
       open: typeof saved.open === 'string' ? saved.open : '',
+      paused: typeof saved.paused === 'string' ? saved.paused : '',
     };
   } catch {
-    return { selected: '', open: '' };
+    return { selected: '', open: '', paused: '' };
   }
 }
 
@@ -99,7 +103,11 @@ export const PhotographerPage: React.FC = () => {
   const queueActionPending = useRef(false);
   const station = camera.camera;
   const linkedId = station?.client?.id;
-  const selectedId = station?.enabled ? linkedId : selectedWithoutCamera;
+  // Sending paused: the client stays on set, the camera is linked to nobody (new shots wait on the
+  // laptop) until Resume or another client is selected.
+  const [pausedId, setPausedId] = useState(() => savedOnSet().paused);
+  const selectedId = station?.enabled ? linkedId || pausedId : selectedWithoutCamera;
+  const paused = !!station?.enabled && !linkedId && !!pausedId;
   const selected = queue.find((reg) => reg.id === selectedId);
   const selectedUnchecked = selected ? uncheckedOf(selected.id) : 0;
   // One queue (priority order). Clients this device's camera already shot (and kept photos of) are
@@ -125,9 +133,12 @@ export const PhotographerPage: React.FC = () => {
   const [onSetOpenId, setOnSetOpenId] = useState(() => savedOnSet().open);
   useEffect(() => {
     try {
-      sessionStorage.setItem(onSetKey, JSON.stringify({ selected: selectedWithoutCamera, open: onSetOpenId }));
+      sessionStorage.setItem(onSetKey, JSON.stringify({ selected: selectedWithoutCamera, open: onSetOpenId, paused: pausedId }));
     } catch { /* per-tab convenience only */ }
-  }, [selectedWithoutCamera, onSetOpenId]);
+  }, [selectedWithoutCamera, onSetOpenId, pausedId]);
+  // The camera was linked to someone (here or on another device): no longer paused.
+  // (Not the paused client still showing for a moment after the unlink: the camera's status lags.)
+  useEffect(() => { if (linkedId && linkedId !== pausedId) setPausedId(''); }, [linkedId, pausedId]);
   // A saved client who has left the floor (the Chooser marked them done) is forgotten once the
   // queue has loaded without errors; a failed load (offline) keeps them.
   useEffect(() => {
@@ -135,7 +146,8 @@ export const PhotographerPage: React.FC = () => {
     const gone = (id: string) => !!id && !queue.some((reg) => reg.id === id);
     if (gone(selectedWithoutCamera)) setSelectedWithoutCamera('');
     if (gone(onSetOpenId)) setOnSetOpenId('');
-  }, [loading, loadError, queue, selectedWithoutCamera, onSetOpenId]);
+    if (gone(pausedId)) setPausedId('');
+  }, [loading, loadError, queue, selectedWithoutCamera, onSetOpenId, pausedId]);
   const onSetOpen = !!selected && onSetOpenId === selected.id;
   const closePhotography = useClosePhotography(() => void fetchLiveQueue());
   // The camera setup is a settings panel: folded away behind its toggle unless it needs attention.
@@ -150,6 +162,14 @@ export const PhotographerPage: React.FC = () => {
   const sendingHere = !!station?.enabled && !!selected && station.client?.id === selected.id;
   const [boughtOpen, setBoughtOpen] = useState(false);
   const [retaking, setRetaking] = useState<Registration>();
+  // Shots that went to the wrong client (the next one wasn't selected): moved to the one on set.
+  const [moveOpen, setMoveOpen] = useState(false);
+  const moveCandidates = useMemo(() => {
+    const lastHere = (reg: Registration) => Math.max(0, ...(reg.floor_visits ?? [])
+      .filter((visit) => visit.camera === station?.id).map((visit) => Date.parse(visit.at) || 0));
+    return queue.filter((reg) => reg.id !== selectedId && (reg.floor_visits ?? []).some((visit) => (visit.kept ?? visit.shots) > 0))
+      .sort((a, b) => lastHere(b) - lastHere(a));
+  }, [queue, selectedId, station?.id]);
 
   const runQueueAction = async (action: () => Promise<void>) => {
     if (queueActionPending.current || camera.busy) return;
@@ -172,7 +192,7 @@ export const PhotographerPage: React.FC = () => {
   // Selecting the next client is how a client is finished here: the camera moves straight to them
   // (the server files the last shots to the previous client and records the visit).
   const selectClient = (reg: Registration) => {
-    if (reg.id === selected?.id) { setOnSetOpenId(reg.id); return; }
+    if (reg.id === selected?.id) { openShots(reg); return; }
     if (!mayLeave()) return;
     void runQueueAction(async () => {
       if (reg.status !== 'shooting' && !await startPhotography(reg)) return;
@@ -193,7 +213,77 @@ export const PhotographerPage: React.FC = () => {
       if (linkedId === reg.id && !await camera.unlinkClient(reg.id)) return;
       setSelectedWithoutCamera((id) => id === reg.id ? '' : id);
       setOnSetOpenId((id) => id === reg.id ? '' : id);
+      setPausedId((id) => id === reg.id ? '' : id);
       toast.success(`${formatClientName(reg)} is back in the queue.`);
+    });
+  };
+
+  // Pause sending: the camera sends this client's last shots and links to nobody; the client stays on
+  // set. Shots taken meanwhile wait on the laptop (shown above the On set bar) for a client to be chosen.
+  const pauseSending = (reg: Registration) => {
+    if (!mayLeave()) return;
+    void runQueueAction(async () => {
+      if (!await camera.unlinkClient(reg.id)) return;
+      setPausedId(reg.id);
+      toast.success('Sending paused: new shots wait on this laptop until you resume or select a client.');
+    });
+  };
+  const resumeSending = (reg: Registration) => void runQueueAction(async () => {
+    if (!await camera.linkClient(reg.id)) return;
+    setPausedId('');
+  });
+
+  // The shots popup is where the camera works: closing it (×, Esc, outside) pauses sending, so a shot
+  // taken with the popup closed waits on the laptop instead of landing on this client; Open shots
+  // resumes sending to them.
+  const closeShots = () => {
+    setOnSetOpenId('');
+    const reg = selected;
+    if (!reg || !sendingHere) return;
+    void runQueueAction(async () => {
+      if (await camera.unlinkClient(reg.id)) setPausedId(reg.id);
+    });
+  };
+  const openShots = (reg: Registration) => {
+    setOnSetOpenId(reg.id);
+    if (paused && pausedId === reg.id) resumeSending(reg);
+  };
+
+  // Shots with no client: still to check and taken while the camera had nobody, or (checking off)
+  // refused by the server for that reason and held. A new one opens the prompt at once.
+  const floatingReview = useMemo(() => (checking ? localShots.filter((shot) => !clientAt(shot.takenAt)) : []), [checking, localShots, clientAt]);
+  const heldList = autoSend.state?.floating;
+  const floatingShots = useMemo<FloatingShot[]>(() => [
+    ...floatingReview.map((shot) => ({ key: shot.id, path: shot.path, name: shot.name, lastModified: shot.takenAt })),
+    ...(checking ? [] : (heldList ?? []).map((shot) => ({ key: shot.path, path: shot.path, name: shot.name, lastModified: shot.lastModified }))),
+  ], [floatingReview, heldList, checking]);
+  const floatingKeys = floatingShots.map((shot) => shot.key).join('|');
+  const [promptOpen, setPromptOpen] = useState(false);
+  const seenFloating = useRef(new Set<string>());
+  useEffect(() => {
+    const keys = floatingKeys ? floatingKeys.split('|') : [];
+    const fresh = keys.some((key) => !seenFloating.current.has(key));
+    for (const key of keys) seenFloating.current.add(key);
+    if (fresh) setPromptOpen(true);
+    if (!keys.length) setPromptOpen(false);
+  }, [floatingKeys]);
+
+  // Send them to the client on set: link the camera to them first when sending is paused (a held or
+  // chosen shot goes to the camera's client now), then send.
+  const sendFloating = () => {
+    const reg = selected;
+    if (!reg) return;
+    const review = floatingReview;
+    void runQueueAction(async () => {
+      if (linkedId !== reg.id) {
+        if (!await camera.linkClient(reg.id)) return;
+        setPausedId('');
+      }
+      if (review.length) decide(review, { action: 'keep', forClient: reg.id });
+      // Held shots go once the worker knows the new link (it hears it within a moment).
+      if (!checking) window.setTimeout(() => autoSend.sendHeld(), linkedId === reg.id ? 0 : 1500);
+      setPromptOpen(false);
+      toast.success(`Sending ${floatingShots.length} shot${floatingShots.length === 1 ? '' : 's'} to ${formatClientName(reg)}.`);
     });
   };
 
@@ -204,9 +294,17 @@ export const PhotographerPage: React.FC = () => {
     if (!mayLeave()) return;
     void runQueueAction(async () => {
       if (linkedId === reg.id && !await camera.unlinkClient(reg.id)) return;
-      setSelectedWithoutCamera((id) => id === reg.id ? '' : id);
       setOnSetOpenId((id) => id === reg.id ? '' : id);
-      await closePhotography.close(reg.id, formatClientName(reg));
+      // Kept on set (sending paused) while closing: if it can't close, they don't vanish from the screen.
+      if (station?.enabled) setPausedId(reg.id);
+      // This laptop has just sent their last shots: it reports its own count for its camera, so the
+      // server closes at once instead of waiting for the next heartbeat.
+      const laptop = station?.enabled && autoSend.status === 'running' ? { station: station.id, held: autoSend.heldFor(reg.id) } : undefined;
+      const closed = await closePhotography.close(reg.id, formatClientName(reg), true, laptop);
+      if (closed) {
+        setSelectedWithoutCamera((id) => id === reg.id ? '' : id);
+        setPausedId((id) => id === reg.id ? '' : id);
+      }
     });
   };
 
@@ -306,6 +404,10 @@ export const PhotographerPage: React.FC = () => {
             )}
           </section>
 
+          {/* Shots taken with no client selected: shown, and sent on purpose to the client on set. */}
+          <FloatingShots shots={floatingShots} read={readLocal} clientName={selected ? formatClientName(selected) : ''}
+            busy={busy} onSend={sendFloating} onView={() => setPromptOpen(true)} />
+
           {/* On set: the client in front of the camera, one wide bar with everything needed now. */}
           {selected ? (
             <section aria-label={`On set: ${formatClientName(selected)}`} className="border-2 border-gold bg-obsidian p-3 text-white shadow-lux-gold sm:p-4">
@@ -325,14 +427,28 @@ export const PhotographerPage: React.FC = () => {
                   </span>
                 )}
                 <div className="ml-auto flex flex-wrap gap-2">
-                  <button type="button" onClick={() => setOnSetOpenId(selected.id)}
+                  <button type="button" onClick={() => openShots(selected)}
+                    title={paused ? 'Open the shots and resume sending to this client' : 'Open the shots'}
                     className="btn-tactile flex min-h-11 cursor-pointer items-center gap-1.5 border border-line bg-gold px-4 text-xs font-black uppercase tracking-wider text-on-gold">
                     <Maximize2 className="size-4" aria-hidden="true" /> Open shots
                   </button>
+                  {station?.enabled && (paused ? (
+                    <button type="button" disabled={busy} onClick={() => resumeSending(selected)}
+                      title="Send new shots to this client again"
+                      className="btn-tactile flex min-h-11 cursor-pointer items-center gap-1.5 border-2 border-amber-400 bg-amber-400 px-4 text-xs font-black uppercase tracking-wider text-obsidian disabled:opacity-50">
+                      <Play className="size-4" aria-hidden="true" /> Resume sending
+                    </button>
+                  ) : (
+                    <button type="button" disabled={busy} onClick={() => pauseSending(selected)}
+                      title="Stop sending new shots to anyone: they wait on this laptop until you resume or select a client"
+                      className="btn-tactile flex min-h-11 cursor-pointer items-center gap-1.5 border border-amber-500 bg-obsidian-2 px-3 text-xs font-black uppercase tracking-wider text-amber-300 hover:bg-amber-950 disabled:opacity-50">
+                      <Pause className="size-4" aria-hidden="true" /> Pause sending
+                    </button>
+                  ))}
                   <button type="button" disabled={busy || closePhotography.closing} onClick={() => markDone(selected)}
                     title="Send the last shots, free the camera and mark this client done with photos"
                     className="btn-tactile flex min-h-11 cursor-pointer items-center gap-1.5 border-2 border-emerald-500 bg-obsidian-2 px-4 text-xs font-black uppercase tracking-wider text-emerald-300 hover:bg-emerald-950 disabled:cursor-default disabled:opacity-50">
-                    <CheckCircle2 className="size-4" aria-hidden="true" /> Mark done
+                    <CheckCircle2 className="size-4" aria-hidden="true" /> {closePhotography.closing ? 'Finishing…' : 'Mark done'}
                   </button>
                   <button type="button" disabled={busy} onClick={() => returnToQueue(selected)}
                     title="Stop sending shots to this client and put them back in the queue at their place"
@@ -342,7 +458,11 @@ export const PhotographerPage: React.FC = () => {
                 </div>
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-neutral-800 pt-3 text-[11px]">
-                {station?.enabled && station.client?.id === selected.id ? (
+                {paused ? (
+                  <span role="status" className="inline-flex items-center gap-2 border border-amber-500 px-2 py-1 font-mono font-black uppercase text-amber-300">
+                    <Pause className="size-3.5" aria-hidden="true" /> Sending paused: new shots wait on this laptop
+                  </span>
+                ) : station?.enabled && station.client?.id === selected.id ? (
                   <span role="status" className="inline-flex min-w-0 items-center gap-2 border border-emerald-700 px-2 py-1 font-mono font-black uppercase text-emerald-400"
                     title={station.client.folder || undefined}>
                     <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-emerald-400 motion-safe:animate-status-pulse" />
@@ -352,6 +472,11 @@ export const PhotographerPage: React.FC = () => {
                   <span className="text-neutral-400">No camera is sending to this client.</span>
                 )}
                 <FloorVisits registration={selected} dark />
+                <button type="button" onClick={() => setMoveOpen(true)}
+                  title="The next client wasn't selected and their shots went to the previous client: move them here"
+                  className="inline-flex items-center gap-1 font-black text-gold cursor-pointer hover:underline">
+                  <ArrowRightLeft className="size-3.5" aria-hidden="true" /> Shots went to another client?
+                </button>
                 <button type="button" aria-expanded={boughtOpen} onClick={() => setBoughtOpen((open) => !open)}
                   className="ml-auto inline-flex items-center gap-1 font-black text-gold cursor-pointer hover:underline">
                   {boughtOpen ? 'Hide what was bought' : 'What was bought'}
@@ -396,7 +521,7 @@ export const PhotographerPage: React.FC = () => {
                 </span>
               )}
             </span>}
-            onClose={() => setOnSetOpenId('')}
+            onClose={closeShots}
             subtitle={<>On set · {formatJobOrderNo(selected.job_order_no)} · {formatQueueNumber(selected.queue_number)}
               {clientDetail(selected, true) && <> · <strong className="text-gold">{clientDetail(selected)}</strong>{clientDetail(selected, true) !== clientDetail(selected) && ` (${clientDetail(selected, true)})`}</>}</>}>
             <div className="flex flex-wrap items-center gap-2">
@@ -409,9 +534,13 @@ export const PhotographerPage: React.FC = () => {
                 <span className="text-[11px] text-neutral-600">No camera is sending to this client. Shot on a memory card? Use Add photos from card below.</span>
               )}
               <CopyPathButton registrationId={selected.id} className="min-h-10 px-3 text-[10px]" />
+              <button type="button" onClick={() => setMoveOpen(true)}
+                className="btn-tactile inline-flex min-h-10 items-center gap-1.5 border border-line px-3 text-[11px] font-black uppercase tracking-wider text-ink cursor-pointer hover:border-gold">
+                <ArrowRightLeft className="size-4 text-gold" aria-hidden="true" /> Get shots from another client
+              </button>
               <button type="button" disabled={busy || closePhotography.closing} onClick={() => markDone(selected)}
                 className="btn-tactile ml-auto inline-flex min-h-10 items-center gap-1.5 border-2 border-emerald-600 px-3 text-[11px] font-black uppercase tracking-wider text-emerald-700 cursor-pointer disabled:opacity-50">
-                <CheckCircle2 className="size-4" aria-hidden="true" /> Mark done
+                <CheckCircle2 className="size-4" aria-hidden="true" /> {closePhotography.closing ? 'Finishing…' : 'Mark done'}
               </button>
             </div>
             <ShotFlowStatus link={camera} autoSend={autoSend} clientId={selected.id} disabled={busy} />
@@ -440,7 +569,7 @@ export const PhotographerPage: React.FC = () => {
                 className="btn-tactile min-h-[46px] border border-line px-4 text-xs font-black uppercase tracking-wider text-ink">
                 Later
               </button>
-              <button type="button" onClick={() => { setOnSetOpenId(checkFirst.registration.id); setCheckFirst(undefined); }}
+              <button type="button" onClick={() => { openShots(checkFirst.registration); setCheckFirst(undefined); }}
                 className="btn-tactile min-h-[46px] bg-gold px-5 text-xs font-black uppercase tracking-wider text-on-gold">
                 Check them now
               </button>
@@ -467,6 +596,15 @@ export const PhotographerPage: React.FC = () => {
             }} />
         )}
         {closePhotography.dialog}
+        {promptOpen && floatingShots.length > 0 && (
+          <FloatingShotsPrompt shots={floatingShots} read={readLocal} targetName={selected ? formatClientName(selected) : ''}
+            busy={busy} onSend={sendFloating} onClose={() => setPromptOpen(false)}
+            onDelete={floatingReview.length === floatingShots.length ? () => { decide(floatingReview, { action: 'delete' }); setPromptOpen(false); } : undefined} />
+        )}
+        {moveOpen && selected && (
+          <MoveShotsModal target={selected} candidates={moveCandidates} stationId={station?.enabled ? station.id : ''} onClose={() => setMoveOpen(false)}
+            onMoved={() => { setMoveOpen(false); void fetchLiveQueue(); }} />
+        )}
       </StationTabs>
     </StationLayout>
   );

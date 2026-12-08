@@ -128,6 +128,11 @@ export interface EngineState {
   waiting: number;
   /** Shots taken while no client was linked (the server said so), with a client linked now: sent only through sendHeld(). */
   held: number;
+  /**
+   * The photos taken while no client was linked (waiting or held), newest first, at most 30: the Photo
+   * Floor shows them, so the photographer sees what is waiting for a client and sends it on purpose.
+   */
+  floating: { path: string; name: string; lastModified: number }[];
   /** Sent, but the laptop copy is still open in another program; deleted later. */
   stuck: number;
   /** Shots the server refused (left on the laptop; tried again every few minutes). */
@@ -268,7 +273,7 @@ export function sendName(entry: FolderEntry, typeAt: (time: number) => string, t
 export const TWIN_WITHIN_MS = 10 * 60_000;
 
 const initial: EngineState = {
-  phase: 'idle', waiting: 0, held: 0, stuck: 0, rejected: [], retrying: [], sent: 0, rawKept: 0, clockOff: null, lastSentName: '', lastSentAt: null, error: '',
+  phase: 'idle', waiting: 0, held: 0, floating: [], stuck: 0, rejected: [], retrying: [], sent: 0, rawKept: 0, clockOff: null, lastSentName: '', lastSentAt: null, error: '',
   review: [], discarded: 0, unsupported: [], unsent: [],
 };
 
@@ -364,6 +369,10 @@ export function createEngine(options: EngineOptions) {
     const released = linked !== null && heldReleasedFor === linked ? options.currentClient?.() ?? '' : '';
     let waiting = 0;
     let held = 0;
+    const floating: EngineState['floating'] = [];
+    const float = (entry: FolderEntry) => {
+      if (!isRaw(entry.name)) floating.push({ path: entry.path, name: entry.name, lastModified: entry.lastModified });
+    };
     let stuck = 0;
     let rawKept = 0;
     let stop: UploadError | null = null;
@@ -457,6 +466,7 @@ export function createEngine(options: EngineOptions) {
       // Taken while no client was linked: it waits (no client now) or is held (until sent on purpose).
       const noClient = unassigned.get(entry.path) === id;
       if (noClient && !released && !chosenFor) {
+        float(entry);
         if (linked === null) wait(entry);
         else held++;
         continue;
@@ -505,6 +515,7 @@ export function createEngine(options: EngineOptions) {
         if (failure.code === 'unassigned') {
           unassigned.set(entry.path, id);
           failing.delete(entry.path);
+          float(entry);
           if (linked === null) wait(entry);
           else held++;
           continue;
@@ -559,7 +570,7 @@ export function createEngine(options: EngineOptions) {
       error = lastFailure.message;
     }
     state = {
-      phase, waiting, held, stuck, sent, rawKept, clockOff, lastSentName, lastSentAt, error, review, discarded, unsupported, unsent,
+      phase, waiting, held, floating: floating.sort((a, b) => b.lastModified - a.lastModified).slice(0, 30), stuck, sent, rawKept, clockOff, lastSentName, lastSentAt, error, review, discarded, unsupported, unsent,
       rejected: [...rejected.values()].map(({ name, reason }) => ({ name, reason })),
       retrying: [...failing.values()].map(({ name, reason, tries }) => ({ name, reason, tries })),
     };

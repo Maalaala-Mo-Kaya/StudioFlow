@@ -422,7 +422,8 @@ export function useAutoSend(camera: CameraStatus | null) {
     }
     return JSON.stringify(counts);
   }, [allUnsent, status, linkLog]);
-  useEffect(() => { configure({ unsentCounts: JSON.parse(unsentCounted) as Record<string, number> }); }, [unsentCounted, configure]);
+  const unsentCounts = useMemo(() => JSON.parse(unsentCounted) as Record<string, number>, [unsentCounted]);
+  useEffect(() => { configure({ unsentCounts }); }, [unsentCounts, configure]);
 
   /** A shot on this laptop, to show it (straight from the folder: no network). */
   const readLocal = useCallback(async (path: string) => {
@@ -438,6 +439,8 @@ export function useAutoSend(camera: CameraStatus | null) {
     reviewOn, setReviewOn, review, decide, readLocal,
     /** Shots still to check on this laptop, per client id. */
     reviewCounts,
+    /** Shots of a client this laptop still holds (to check or to send): Mark done reports it. */
+    heldFor: useCallback((id: string) => (reviewCounts[id] ?? 0) + (unsentCounts[id] ?? 0), [reviewCounts, unsentCounts]),
     /** Which client a shot taken at a time was of, on this laptop's list ('' = none / not known). */
     clientAt: useCallback((time: number) => clientAt(linkLog, time), [linkLog]),
   };

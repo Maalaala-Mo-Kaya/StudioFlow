@@ -606,6 +606,56 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.deepEqual([voided.status, voided.void_reason, Boolean(voided.voided_at && voided.voided_by)], ['voided', 'wrong client', true]);
   await send(`${api}/payments/${receipt.id}/void`, { method: 'POST', token: admin, body: { reason: 'again' }, status: 409 });
   await send(records('payments', receipt.id), { token: admin, method: 'DELETE', status: 403 });
+  // Unvoid (admin, with a reason): the same receipt counts again and the void it undid stays on record.
+  const unvoid = (token, reason, status = 200) =>
+    send(`${api}/payments/${receipt.id}/unvoid`, { method: 'POST', token, body: { reason }, status }).then((r) => r.payload);
+  const money = async () => {
+    const now = (await registrations(cancelledPayment)).payload;
+    return [now.paid_amount, now.balance, now.payment_status];
+  };
+  await unvoid(cashier, 'voided the wrong one', 403);
+  await unvoid(admin, '', 400);
+  const unvoided = await unvoid(admin, 'voided the wrong one');
+  assert.deepEqual([unvoided.status, unvoided.voided_at, unvoided.void_history.length], ['completed', '', 1]);
+  assert.deepEqual([unvoided.void_history[0].voidReason, unvoided.void_history[0].unvoidReason], ['wrong client', 'voided the wrong one']);
+  assert.deepEqual(await money(), [1000, 0, 'fully_paid']);
+  await unvoid(admin, 'twice', 409);
+  // It can be voided again; once the money was recorded anew, the old receipt can't be counted on top.
+  await send(`${api}/payments/${receipt.id}/void`, { method: 'POST', token: admin, body: { reason: 'wrong client' } });
+  await pay(cancelledPayment, 1000);
+  await unvoid(admin, 'would count twice', 409);
+  const repaid = (await send(records('payments'), { token: admin })).payload.items
+    .find((item) => item.registration === cancelledPayment.id && item.status === 'completed');
+  await send(`${api}/payments/${repaid.id}/void`, { method: 'POST', token: admin, body: { reason: 'recorded twice' } });
+  assert.deepEqual(await money(), [0, 1000, 'unpaid']);
+  {
+    // A downpayment recorded again still fits the balance: unvoiding needs the admin to say both were paid.
+    const half = await register(prepared);
+    await pay(half, 400, 'initial');
+    const downpayments = async () => (await send(records('payments') + '?perPage=500', { token: admin })).payload.items
+      .filter((item) => item.registration === half.id);
+    const [taken] = await downpayments();
+    const flipHalf = (action, body, status = 200) =>
+      send(`${api}/payments/${taken.id}/${action}`, { method: 'POST', token: admin, body, status }).then((r) => r.payload);
+    await flipHalf('void', { reason: 'wrong receipt' });
+    await pay(half, 400, 'initial');
+    const doubled = await flipHalf('unvoid', { reason: 'it was paid' }, 409);
+    const newer = (await downpayments()).find((item) => item.id !== taken.id);
+    assert.ok(doubled.message.includes(newer.receipt_no), doubled.message);
+    await flipHalf('unvoid', { reason: 'client paid twice', confirm: true });
+    assert.equal((await registrations(half)).payload.paid_amount, 800);
+    // An order back at Pending Payment (cancelled, voided, restored) is Paid again after the unvoid.
+    await send(`${api}/registrations/${half.id}/cancel`, { method: 'POST', token: admin, body: { reason: 'checking unvoid' } });
+    await flipHalf('unvoid', { reason: 'not voided' }, 409);
+    await flipHalf('void', { reason: 'wrong receipt' });
+    await send(`${api}/payments/${newer.id}/void`, { method: 'POST', token: admin, body: { reason: 'wrong receipt' } });
+    await flipHalf('unvoid', { reason: 'still cancelled' }, 409);
+    const back = (await send(`${api}/registrations/${half.id}/restore`, { method: 'POST', token: admin })).payload;
+    assert.equal(back.status, 'pending_payment');
+    await flipHalf('unvoid', { reason: 'it was paid' });
+    assert.equal((await registrations(half)).payload.status, 'paid');
+    await send(`${api}/registrations/${half.id}/cancel`, { method: 'POST', token: admin, body: { reason: 'done with unvoid checks' } });
+  }
   await contest(cancelledPayment, artists[2], 'claim', 409);
   assert.ok(!(await queue(artists[2])).some((row) => row.id === cancelledPayment.id));
   await contest(paused, admin, 'release', 200, { artistId: artists[0].id });
@@ -646,6 +696,10 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   for (const key of ['Juan Carlos Dela Cruz', 'Workflow Academy', 'Media Arts', galleryStudent.student_id, galleryStudent.job_order_no]) {
     assert.ok((await list(key)).some((item) => item.id === galleryStudent.id && item.availability === 'available'));
   }
+  // A number on its own is the whole job order (or priority), not every client whose text holds it.
+  const plainJob = String(Number(galleryStudent.job_order_no));
+  assert.ok((await list(plainJob)).some((item) => item.id === galleryStudent.id), 'The job order without its zeros.');
+  assert.ok(!(await list(plainJob + '9')).some((item) => item.id === galleryStudent.id), 'Not a longer number that holds it.');
   // Search lists only photographed clients: a client not photographed yet is not found.
   assert.deepEqual(await list(unpaid.student_id), []);
   const route = `${api}/chooser/${galleryStudent.id}`;
@@ -1190,6 +1244,10 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.equal((await registrations(pickup, cashier, release)).payload.status, 'released');
   ready = (await send(records('registrations', pickup.id), { token: cashier })).payload;
   assert.ok(ready.ready_at, 'the ready time is kept after release');
+  // The release shows in that day's Activity log (released_at is saved as ISO text with a "T").
+  const releaseDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date(release.released_at));
+  const releaseLog = (await send(`${api}/activity?from=${releaseDay}&to=${releaseDay}`, { token: admin })).payload.events;
+  assert.ok(releaseLog.some((event) => event.registration === pickup.id && event.title === 'Released to client'), 'release is logged');
   assert.deepEqual((await production({ ids: [pickup.id], status: 'in_production' })).skipped.released, 1);
 
   // Cancelling keeps the job order and its payments; paid orders cannot be deleted.
@@ -1529,6 +1587,31 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   const deletedSolo = (await send(`${api}/shoot/${pair.id}/photos`, { token: photographer })).payload.deleted.find((shot) => shot.name === 'SOLO_001.jpg');
   await send(`${api}/shoot/${pair.id}/restore`, { method: 'POST', token: photographer, body: { photos: [{ id: deletedSolo.id, name: deletedSolo.name }] } });
   assert.equal(await keptNow(), 1);
+  // A shot filed to the wrong client (the next client wasn't selected) is moved to the right one, with
+  // its origin; then back again (the tests below use it here).
+  const misfiled = await register(standard);
+  await pay(misfiled, 1000);
+  await shoot(misfiled, 'shooting');
+  const moveShots = (from, to, list, token = photographer, status = 200) =>
+    send(`${api}/shoot/${from.id}/move`, { method: 'POST', token, status, body: { to: to.id, photos: list } }).then((r) => r.payload);
+  const soloNow = (await send(`${api}/shoot/${pair.id}/photos`, { token: photographer })).payload.photos.find((shot) => shot.name === 'SOLO_001.jpg');
+  await moveShots(pair, misfiled, [{ id: soloNow.id, name: soloNow.name }], nextShift.token, 403);
+  await moveShots(pair, pair, [{ id: soloNow.id, name: soloNow.name }], photographer, 400);
+  const movedOut = await moveShots(pair, misfiled, [{ id: soloNow.id, name: soloNow.name }]);
+  assert.deepEqual(movedOut.moved, ['SOLO_001.jpg']);
+  const misfiledShots = (await send(`${api}/shoot/${misfiled.id}/photos`, { token: photographer })).payload.photos;
+  assert.deepEqual(misfiledShots.map((shot) => [shot.name, shot.camera]), [['SOLO_001.jpg', pairCameras[0].id]], 'The origin moves with it.');
+  assert.ok(!(await send(`${api}/shoot/${pair.id}/photos`, { token: photographer })).payload.photos.some((shot) => shot.name === 'SOLO_001.jpg'));
+  assert.equal(await keptNow(), 0, 'Pair 1 no longer counts as having shot the first client.');
+  assert.deepEqual((await send(records('registrations', misfiled.id), { token: admin })).payload.floor_visits.map((visit) => [visit.cameraName, visit.kept]), [['Pair 1', 1]]);
+  // The camera's latest shots across clients find it fast (labelled with the client it went to).
+  await send(`${api}/camera/${pairCameras[0].id}/recent-shots`, { token: cashier, status: 403 });
+  const recentHere = (await send(`${api}/camera/${pairCameras[0].id}/recent-shots`, { token: photographer })).payload.shots;
+  assert.deepEqual(recentHere.map((shot) => [shot.name, shot.registration, shot.canMove]), [['SOLO_001.jpg', misfiled.id, true]]);
+  assert.equal(recentHere[0].id, misfiledShots[0].id, 'The same id the move takes.');
+  const back = await moveShots(misfiled, pair, [{ id: misfiledShots[0].id, name: misfiledShots[0].name }]);
+  assert.deepEqual(back.moved, ['SOLO_001.jpg']);
+  assert.equal(await keptNow(), 1);
   const pairSecond = await pairApi(pairCameras[1], 'start', { registration: pair.id }, nextShift.token);
   assert.equal(pairSecond.photographerName, 'nextshift', 'The camera shows who linked it.');
   await pairShot(pairDirs[1], 'GROUP_001.jpg');
@@ -1561,6 +1644,14 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.match(stillThere.message, /2 shots of this client are still on Pair 1.*laptop/);
   assert.equal(stillThere.data?.laptopOffline, undefined, 'An online laptop is dealt with by the photographer, not closed over.');
   await send(doneRoute, { method: 'POST', token: chooser.token, body: { done: true, force: true }, status: 409 });
+  // Mark done on Pair 1's own laptop reports for itself, so nothing waits for its next heartbeat: still
+  // holding 2 of the client's shots it is refused at once; with none left it closes at once.
+  const markDone = (held, status = 200) => send(doneRoute, { method: 'POST', token: photographer, status,
+    body: { done: true, laptop: { station: pairCameras[0].id, held } } }).then((r) => r.payload);
+  assert.match((await markDone(2, 409)).message, /2 shots of this client are still on Pair 1/);
+  assert.deepEqual(await markDone(0), { done: true });
+  // (Back on the floor, for the laptop cases below.)
+  assert.deepEqual((await send(doneRoute, { method: 'POST', token: chooser.token, body: { done: false } })).payload, { done: false });
   // Then the laptop goes offline (Wi-Fi down) before it says anything more: it may still hold shots of
   // the client, so closing waits, or goes ahead on purpose (late shots are then kept on the server).
   assert.equal((await pairBeat({ unsent: {} })).status, 200);
@@ -2290,6 +2381,17 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     const { receiptRevenueLine, orderExtras, orderMuaExtras, orderPartsLine, orderDiscountCell, paymentDiscount, jobOrderAdjustments } = await vite.ssrLoadModule('/src/features/receipts/receiptData.ts');
     const { registrationAddOns } = await vite.ssrLoadModule('/src/features/registration/registrationAddOns.ts');
     const { buildRegistrationsCsv } = await vite.ssrLoadModule('/src/utils/csv.ts');
+    // The stations' search: a number on its own is that whole number (priority or job order), not any
+    // client whose text holds the digits.
+    const { matchesClientSearch } = await vite.ssrLoadModule('/src/utils/clientSearch.ts');
+    const searchable = (queue_number, job_order_no, section) => ({ queue_number, job_order_no, section, family_name: 'TEST', given_name: 'A', student_id: '2021-55' });
+    const searched = [searchable(1, '00001', '4A'), searchable(10, '00010', '4B'), searchable(3, '00003', '41A')]
+      .filter((reg) => matchesClientSearch(reg, '1')).map((reg) => reg.queue_number);
+    assert.deepEqual(searched, [1], '"1" is priority 1 or job order 00001, not #10, 00010 or section 41A.');
+    assert.equal(matchesClientSearch(searchable(10, '00010', '4B'), '00010'), true);
+    assert.equal(matchesClientSearch(searchable(3, '00003', '41A'), '41a'), true, 'Letters and numbers together still search the text.');
+    assert.equal(matchesClientSearch(searchable(3, '00003', '41A'), '#3'), true);
+    assert.equal(matchesClientSearch(searchable(3, '00003', '41A'), '2021'), true, 'A student ID starting with the number.');
     const studio = await create('packages', {
       code: 'STUDIO-1500', name: 'Portrait', amount: 1500, is_active: true, revenue_category: 'studio',
     });
@@ -2348,7 +2450,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     // Wardrobe is a shared MUA charge: money for the MUA team, not a service an artist completes.
     assert.deepEqual([included.total_amount, included.balance, included.makeup_service], [1550, 1550, '']);
     assert.deepEqual(included.add_ons, [{
-      id: wardrobe.id, code: 'WARDROBE', name: 'Wardrobe', amount: 50, revenue_category: 'mua', auto_applied: true,
+      id: wardrobe.id, code: 'WARDROBE', name: 'Wardrobe', amount: 50, revenue_category: 'mua', studio_share: 0, auto_applied: true,
     }]);
     assert.deepEqual((await register(pureMua, [], 200, { no_mua_default_quote: 'none' })).add_ons, []);
     const withGrooming = await register(studio, [{ id: groomingAddOn.id }, { id: wardrobe.id }], 200, {
@@ -2656,7 +2758,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     const discountSheet = discountBook.worksheets[0];
     const discountHeaders = discountSheet.getRow(1).values;
     assert.ok(discountHeaders.includes('MUA SERVICES BILLED'));
-    for (const [heading, amount] of [['STUDIO REVENUE', 1350], ['MUA COLLECTED (pay to MUA team)', 450], ['DISCOUNT', -150]]) {
+    for (const [heading, amount] of [['STUDIO REVENUE', 1350], ['MUA COLLECTED', 450], ['DISCOUNT', -150]]) {
       assert.equal(discountSheet.getRow(2).getCell(discountHeaders.indexOf(heading)).value, amount, heading);
     }
     // The discount's reason travels with it: a note on the Overall Excel's DISCOUNT cell, the ledger CSV,
@@ -3645,6 +3747,55 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.deepEqual([recount.recount, sum(recount.difference)], [1, -100]);
     row = await report(day.day);
     assert.deepEqual([row.status, row.closes, sum(row.difference), row.close.note], ['difference', 2, -100, 'Gave ₱100 too much change']);
+
+    // A payment voided before a count and unvoided after it: the day says why the figures moved.
+    const flip = (action, reason) => send(`${api}/payments/${paid.id}/${action}`, { method: 'POST', token: admin, body: { reason } });
+    await flip('void', 'Voided by mistake');
+    row = await report(day.day);
+    assert.deepEqual([row.afterClose.voids, row.afterClose.unvoids, row.afterClose.amount], [1, 0, -client.total_amount]);
+    await closeDay({ day: day.day, float: 500, counted: { ...counted, cash: counted.cash + late.total_amount - client.total_amount } });
+    await flip('unvoid', 'It was paid after all');
+    row = await report(day.day);
+    assert.deepEqual([row.status, row.afterClose.voids, row.afterClose.unvoids, row.afterClose.amount], ['changed', 0, 1, client.total_amount]);
+    const logged = (await send(`${api}/activity?from=${day.day}&to=${day.day}`, { token: admin })).payload;
+    const titles = logged.events.filter((event) => event.detail.includes(paid.receipt_no)).map((event) => event.title);
+    assert.ok(titles.includes('Payment voided') && titles.includes('Payment unvoided'), titles.join(', '));
+
+    // The cashier money switch: off by default; on, only ticked cashiers refund or change a paid discount.
+    const rights = (token, body, status = 200) => send(api + '/money-rights', body ? { method: 'POST', token, body, status } : { token, status }).then((r) => r.payload);
+    assert.deepEqual([(await rights(cashier)).restricted, (await rights(cashier)).allowed], [false, true]);
+    await rights(cashier, { restricted: false }, 403);
+    await send(records('users', me.id), { method: 'PATCH', token: cashier, body: { money_allowed: true }, status: 404 });
+    await rights(admin, { restricted: true });
+    assert.equal((await rights(cashier)).allowed, false);
+    const giver = await register(pkg, []);
+    await pay(giver, giver.total_amount);
+    const lower = async (token, status) => registrations(giver, token, {
+      cashier_edit_version: (await registrations(giver)).payload.updated, order_discount: { studio: 100, mua: 0, reason: 'goodwill' } }, status);
+    await lower(cashier, 403);
+    await registrations(giver, admin, { order_discount: { studio: 100, mua: 0, reason: 'goodwill' } });
+    const giveBack = (status) => send(api + '/refunds', { method: 'POST', token: cashier, status,
+      body: { registrationId: giver.id, amount: 100, method: 'cash', reason: 'goodwill', clientKey: randomUUID() } });
+    await giveBack(403);
+    await rights(admin, { cashier: me.id, allowed: true });
+    assert.equal((await rights(cashier)).allowed, true);
+    await giveBack(200);
+    await rights(admin, { cashier: me.id, allowed: false });
+    // Not allowed, the cashier can still sell and remove items on a paid discounted order: the rate follows.
+    const rated = await register(pkg, []);
+    await pay(rated, rated.total_amount);
+    await registrations(rated, admin, { order_discount: { percentage: 10, reason: 'loyal client' } });
+    const keychain = (await send(records('add_ons'), { method: 'POST', token: admin,
+      body: { name: 'Rights keychain', code: 'RIGHTSKEY', amount: 200, revenue_category: 'studio', is_active: true } })).payload;
+    const ratedCredit = (await registrations(rated)).payload.revenue_discount.studio;
+    const bought = (await registrations(rated, cashier, { add_ons: [{ id: keychain.id }] })).payload;
+    assert.equal(bought.revenue_discount.studio, ratedCredit + 2000);
+    const returned = (await registrations(rated, cashier, { cashier_edit_version: bought.updated, add_ons: [] })).payload;
+    assert.equal(returned.revenue_discount.studio, ratedCredit);
+    await rights(admin, { restricted: false });
+    assert.equal((await rights(cashier)).allowed, true);
+    const switched = (await send(`${api}/activity?from=${day.day}&to=${day.day}&kind=system`, { token: admin })).payload.events;
+    assert.ok(switched.some((event) => event.title === 'Cashier allowed to refund'), switched.map((event) => event.title).join(', '));
 
     // Counts are only made by the route, and never changed or deleted.
     await send(records('cashier_day_closes'), { method: 'POST', token: admin, status: 403, body: { close_no: 'DC-999999', day: day.day, cashier_id: me.id } });

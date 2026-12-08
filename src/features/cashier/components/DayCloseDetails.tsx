@@ -50,7 +50,7 @@ export function DayCloseDetails({ row, onClose }: { row: DayCloseRow; onClose: (
         {row.afterClose && changedAfterCount(row.afterClose) && (
           <p role="alert" className="m-0 border border-amber-300 bg-amber-50 p-2.5 font-sans text-xs text-amber-900">
             After the count: {row.afterClose.payments} payment{row.afterClose.payments === 1 ? '' : 's'}{row.afterClose.receipts.length ? ` (${row.afterClose.receipts.join(', ')})` : ''}
-            {row.afterClose.voids ? `, ${row.afterClose.voids} voided` : ''}{row.afterClose.refunds ? `, ${row.afterClose.refunds} refund${row.afterClose.refunds === 1 ? '' : 's'}` : ''}
+            {row.afterClose.voids ? `, ${row.afterClose.voids} voided` : ''}{row.afterClose.unvoids ? `, ${row.afterClose.unvoids} unvoided` : ''}{row.afterClose.refunds ? `, ${row.afterClose.refunds} refund${row.afterClose.refunds === 1 ? '' : 's'}` : ''}
             {row.afterClose.expenses ? `, ${row.afterClose.expenses} expense${row.afterClose.expenses === 1 ? '' : 's'}` : ''}: {peso(row.afterClose.amount)}. The cashier should count again.
           </p>
         )}
