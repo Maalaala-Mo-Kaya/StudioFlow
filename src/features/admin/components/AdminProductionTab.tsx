@@ -23,6 +23,7 @@ import { PhotographyProgress } from '../../photographer/components/PhotographyPr
 import { photographyAction } from '../../photographer/photographyTasks';
 
 interface AdminProductionTabProps {
+  onUndoRelease: (registrationId: string, reason: string) => Promise<void>;
   request: DataRequestState;
   registrations: Registration[];
   staffAccounts: StaffUser[];
@@ -144,7 +145,8 @@ const uniqueSorted = (values: string[]) => [...new Set(values.filter(Boolean))].
  * one order or of a whole group at once (e.g. every ACLC College order is In Production).
  * Release happens at the cashier, which records who claimed the order.
  */
-export const AdminProductionTab: React.FC<AdminProductionTabProps> = ({ request, registrations, staffAccounts, onSetProductionStatus }) => {
+export const AdminProductionTab: React.FC<AdminProductionTabProps> = ({ request, registrations, staffAccounts, onSetProductionStatus, onUndoRelease }) => {
+  const [releaseTarget, setReleaseTarget] = useState<Registration | null>(null);
   const { toast } = useToast();
   const [filterGroup, setFilterGroup] = useState(ALL_CLIENTS);
   const [filters, setFilters] = useState<Filters>(emptyFilters);
@@ -333,6 +335,10 @@ export const AdminProductionTab: React.FC<AdminProductionTabProps> = ({ request,
             <div className="text-[11px]">
               <div className="font-black uppercase text-neutral-700">Released</div>
               <div className="text-neutral-500">to {reg.claimed_by || '—'}{reg.released_at ? ` · ${studioTime(reg.released_at)}` : ''}</div>
+              <button type="button" onClick={() => setReleaseTarget(reg)}
+                className="mt-1 border border-line bg-panel px-2 py-0.5 text-[10px] font-black uppercase text-ink cursor-pointer">
+                Undo release
+              </button>
             </div>
           );
         }
@@ -501,7 +507,49 @@ export const AdminProductionTab: React.FC<AdminProductionTabProps> = ({ request,
         onConfirm={applyBulk}
         onClose={() => setConfirmBulk(false)}
       />
+      {releaseTarget && <UndoReleaseModal reg={releaseTarget} onClose={() => setReleaseTarget(null)} onUndoRelease={onUndoRelease} />}
     </div>
+  );
+};
+
+/** Released by mistake, or the client brought it back: the order waits for pickup again. */
+const UndoReleaseModal: React.FC<{
+  reg: Registration;
+  onClose: () => void;
+  onUndoRelease: (registrationId: string, reason: string) => Promise<void>;
+}> = ({ reg, onClose, onUndoRelease }) => {
+  const { toast } = useToast();
+  const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState(false);
+  const submit = async () => {
+    setSaving(true);
+    try {
+      await onUndoRelease(reg.id, reason.trim());
+      toast.success(`JO ${reg.job_order_no} is waiting for pickup again.`);
+      onClose();
+    } catch (error) {
+      toast.error(workflowError(error));
+      setSaving(false);
+    }
+  };
+  return (
+    <Modal title={`Undo release · JO ${reg.job_order_no}`} onClose={onClose} busy={saving}>
+      <div className="space-y-3 text-xs">
+        <p>
+          <strong>{formatClientName(reg)}</strong> was released to {reg.claimed_by || '—'}. Undoing it puts the order back
+          in the cashier&apos;s Ready for Pickup list. Payments don&apos;t change. Both stay in the Activity Log.
+        </p>
+        <label className="block">
+          <span className="block font-black uppercase text-ink mb-1">Reason</span>
+          <textarea value={reason} onChange={(event) => setReason(event.target.value)} rows={3} maxLength={500}
+            placeholder="e.g. Released the wrong job order" className="w-full p-2 bg-panel border border-line text-ink" />
+        </label>
+        <button type="button" onClick={() => void submit()} disabled={saving || reason.trim().length < 3}
+          className="w-full py-2.5 font-black uppercase bg-gold text-on-gold border-2 border-line btn-tactile cursor-pointer disabled:opacity-40">
+          {saving ? 'Saving…' : 'Undo release'}
+        </button>
+      </div>
+    </Modal>
   );
 };
 

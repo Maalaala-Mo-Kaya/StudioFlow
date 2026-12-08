@@ -141,6 +141,66 @@ export const UnvoidPaymentModal: React.FC<UnvoidPaymentModalProps> = ({ payment,
   </>);
 };
 
+interface VoidRefundModalProps {
+  refund: RefundRecord;
+  registration: Registration;
+  onClose: () => void;
+  onVoidRefund: (refundId: string, reason: string, confirm: boolean) => Promise<void>;
+}
+
+/** Void a refund: it was recorded by mistake and no money was given back. */
+export const VoidRefundModal: React.FC<VoidRefundModalProps> = ({ refund, registration, onClose, onVoidRefund }) => {
+  const [reason, setReason] = useState('');
+  const [confirmed, setConfirmed] = useState(false);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const signed = Boolean(refund.signature);
+  const submit = async () => {
+    setSaving(true);
+    setError('');
+    try {
+      await onVoidRefund(refund.id, reason.trim(), confirmed);
+      onClose();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return shell('Void Refund', <Ban className="w-4 h-4 text-red-600" />, onClose, <>
+    <div className="p-3 bg-panel border border-line space-y-1">
+      <div className="font-black uppercase text-ink">{formatClientName(registration)} · JO {registration.job_order_no}</div>
+      <div>Refund <strong>{refund.refund_no}</strong> · {formatCurrency(refund.amount, { exact: true })} · {refund.method?.toUpperCase()}</div>
+      <div className="text-neutral-600">Given by {refund.refunded_by || '—'}: {refund.reason || '—'}</div>
+    </div>
+    <div className="p-3 border-2 border-line bg-panel space-y-1 leading-relaxed">
+      <p className="font-black uppercase">Void only if the money was not given back</p>
+      <p>The refund stops counting and the client&apos;s payments count in full again. It stays on record as voided.</p>
+      <p>Wrong amount? Void it, then record the right refund.</p>
+    </div>
+    {signed && (
+      <label className="flex items-start gap-2 p-3 border-2 border-red-600 bg-red-50 text-red-900 leading-relaxed cursor-pointer">
+        <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-0.5" />
+        <span>The client signed for this refund. I checked: they did <strong>not</strong> receive the money.</span>
+      </label>
+    )}
+    <label className="block">
+      <span className="block font-black uppercase text-ink mb-1">Reason <span className="text-red-600">*</span></span>
+      <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500}
+        placeholder="e.g. Recorded on the wrong client"
+        className="w-full p-2 bg-panel border border-line text-ink font-sans" />
+    </label>
+    {error && <p role="alert" className="p-2 border border-red-600 text-red-700 font-bold">{error}</p>}
+    <div className="flex gap-3 pt-2 border-t-2 border-line">
+      <button type="button" onClick={onClose} className="flex-1 py-2.5 font-bold uppercase bg-panel border-2 border-line btn-tactile cursor-pointer">Cancel</button>
+      <button type="button" onClick={() => void submit()} disabled={saving || reason.trim().length < 3 || (signed && !confirmed)}
+        className="flex-1 py-2.5 font-black uppercase bg-red-600 text-white border-2 border-line btn-tactile cursor-pointer disabled:opacity-40">
+        {saving ? 'Saving…' : 'Void Refund'}
+      </button>
+    </div>
+  </>);
+};
+
 interface RefundModalProps {
   registration: Registration;
   /** Most that can be refunded now. */

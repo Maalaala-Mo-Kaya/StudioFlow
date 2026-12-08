@@ -89,7 +89,8 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     if (filename < '1793801600') await copyFile(join(repo, 'pb_migrations', filename), join(legacyMigrations, filename));
   }
   const legacyFlags = ['--dir', data, '--hooksDir', join(repo, 'pb_hooks'), '--migrationsDir', legacyMigrations];
-  execFileSync(executable, ['superuser', 'upsert', 'test-admin@example.test', randomUUID(), ...legacyFlags], options);
+  const superPassword = randomUUID();
+  execFileSync(executable, ['superuser', 'upsert', 'test-admin@example.test', superPassword, ...legacyFlags], options);
   execFileSync(executable, ['migrate', 'up', ...legacyFlags], options);
   const legacyId = 'legacyreg000001';
   const legacyPath = join(photos, 'ORGANIZATION', 'COURSE', '00050_Dela_Cruz_Juan_Carlos');
@@ -1249,6 +1250,21 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   const releaseLog = (await send(`${api}/activity?from=${releaseDay}&to=${releaseDay}`, { token: admin })).payload.events;
   assert.ok(releaseLog.some((event) => event.registration === pickup.id && event.title === 'Released to client'), 'release is logged');
   assert.deepEqual((await production({ ids: [pickup.id], status: 'in_production' })).skipped.released, 1);
+  // A release is undone only through Undo release (admin, reason); the order waits for pickup again.
+  await registrations(pickup, admin, { status: 'ready_for_pickup' }, 400);
+  await registrations(pickup, admin, { claimed_by: 'Someone else' }, 400);
+  const unrelease = (token, status = 200) => send(`${api}/registrations/${pickup.id}/unrelease`,
+    { method: 'POST', token, status, body: { reason: 'released the wrong order' } });
+  await unrelease(cashier, 403);
+  const undone = (await unrelease(admin)).payload;
+  assert.deepEqual([undone.status, undone.framing_status, undone.claimed_by, undone.released_at, undone.ready_at],
+    ['ready_for_pickup', 'ready_for_pickup', '', '', ready.ready_at]);
+  assert.deepEqual([undone.release_history.length, undone.release_history[0].claimedBy], [1, 'Juan']);
+  await unrelease(admin, 409);
+  const undoneLog = (await send(`${api}/activity?from=${releaseDay}&to=${releaseDay}`, { token: admin })).payload.events
+    .filter((event) => event.registration === pickup.id).map((event) => event.title);
+  assert.ok(undoneLog.includes('Released to client') && undoneLog.includes('Release undone'), undoneLog.join(', '));
+  assert.equal((await registrations(pickup, cashier, release)).payload.status, 'released');
 
   // Cancelling keeps the job order and its payments; paid orders cannot be deleted.
   await pay(dropped, 500, 'initial');
@@ -3050,6 +3066,8 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     // Released and cancelled orders keep their items.
     await send(api + '/production-status', { method: 'POST', token: admin, body: { ids: [midShoot.id], status: 'ready_for_pickup' } });
     await registrations(midShoot, cashier, { status: 'released', claimed_by: 'Client' });
+    // Released without a production status (as older releases were): the admin's Edit still saves other details.
+    await registrations(midShoot, admin, { framing_status: 'none', notes: 'picked up' });
     assert.match((await edit(midShoot, { add_ons: [] }, 400)).message, /already released/);
     await pay(basic, 1000);
     await send(`${api}/registrations/${basic.id}/cancel`, { method: 'POST', token: admin, body: { reason: 'Client left' } });
@@ -3797,6 +3815,42 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     const switched = (await send(`${api}/activity?from=${day.day}&to=${day.day}&kind=system`, { token: admin })).payload.events;
     assert.ok(switched.some((event) => event.title === 'Cashier allowed to refund'), switched.map((event) => event.title).join(', '));
 
+    // A refund recorded by mistake is voided: the money counts again and the number is never reused.
+    {
+      const held = await register(pkg, []);
+      await pay(held, held.total_amount);
+      await registrations(held, admin, { order_discount: { studio: 100, mua: 0, reason: 'goodwill' } });
+      const key = randomUUID();
+      const give = (status = 200, clientKey = key) => send(api + '/refunds', { method: 'POST', token: cashier, status,
+        body: { registrationId: held.id, amount: 100, method: 'cash', reason: 'typed on the wrong client', clientKey } });
+      const wrong = (await give()).payload;
+      const expected = async () => (await send(api + '/day-close', { token: cashier })).payload.row.expectedTotal;
+      const drawer = await expected();
+      const count = (await send(api + '/day-close', { method: 'POST', token: cashier,
+        body: { float: 0, counted: { cash: drawer, gcash: 0, maya: 0, card: 0 }, note: 'counted' } })).payload;
+      assert.ok(count);
+      const voidIt = (token, status = 200) => send(`${api}/refunds/${wrong.id}/void`, { method: 'POST', token, status, body: { reason: 'wrong client' } });
+      await voidIt(cashier, 403);
+      const voided = (await voidIt(admin)).payload;
+      assert.equal(voided.refund_no, wrong.refund_no);
+      await voidIt(admin, 404);
+      await give(409);
+      const after = (await registrations(held)).payload;
+      assert.deepEqual([after.refunded_amount, after.paid_amount], [0, held.total_amount]);
+      assert.equal(await expected(), drawer + 100);
+      const row = (await send(`${api}/day-close/report?from=${day.day}&to=${day.day}`, { token: admin })).payload.rows
+        .find((one) => one.cashierId === me.id);
+      assert.equal(row.afterClose.refundVoids, 1);
+      assert.equal(row.afterClose.amount, 100);
+      const next = (await give(200, randomUUID())).payload;
+      assert.notEqual(next.refund_no, wrong.refund_no);
+      assert.deepEqual((await send(api + '/ledger-check', { token: admin })).payload.mismatches, []);
+      await send(records('voided_refunds', voided.id), { method: 'DELETE', token: admin, status: 403 });
+      const events = (await send(`${api}/activity?from=${day.day}&to=${day.day}&kind=money`, { token: admin })).payload.events
+        .filter((event) => event.registration === held.id).map((event) => event.title);
+      assert.ok(events.includes('Refund voided'), events.join(', '));
+    }
+
     // Counts are only made by the route, and never changed or deleted.
     await send(records('cashier_day_closes'), { method: 'POST', token: admin, status: 403, body: { close_no: 'DC-999999', day: day.day, cashier_id: me.id } });
     await send(records('cashier_day_closes', recount.id), { method: 'DELETE', token: admin, status: 403 });
@@ -4359,6 +4413,21 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   });
 
   // Last: it wipes every client record.
+  await t.test('backups: the admin makes one at once, nobody else can', async () => {
+    await send(api + '/backups', { method: 'POST', token: cashier, status: 403 });
+    const made = (await send(api + '/backups', { method: 'POST', token: admin })).payload;
+    const manual = made.backups.find((file) => file.name.startsWith('studioflow_manual_'));
+    assert.ok(manual && manual.size > 1000 && !Number.isNaN(Date.parse(manual.at)), JSON.stringify(made));
+    assert.ok((await stat(join(made.folder, manual.name))).size === manual.size, made.folder);
+    // The scheduled check (run here by hand) makes today's backup once.
+    const superuser = (await send('/api/collections/_superusers/auth-with-password',
+      { method: 'POST', body: { identity: 'test-admin@example.test', password: superPassword } })).payload.token;
+    const daily = async () => (await send(api + '/backups', { token: admin })).payload.backups.filter((file) => file.name.startsWith('studioflow_daily_'));
+    await send('/api/crons/studioflow_backup', { method: 'POST', token: superuser, status: 204 });
+    for (let tries = 0; tries < 50 && !(await daily()).length; tries++) await new Promise((done) => setTimeout(done, 200));
+    assert.equal((await daily()).length, 1);
+  });
+
   await t.test('DEV CON deletes only client records, after a backup and the admin password', async () => {
     const devcon = api + '/devcon';
     const phrase = 'DELETE ALL CLIENTS';

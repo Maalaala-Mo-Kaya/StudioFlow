@@ -78,12 +78,29 @@ function activity(app, auth, from, to, kind) {
       by: r.getString("refunded_by"), ...client(regOf(r.getString("registration"))) });
   }
 
+  // A voided refund left `refunds`: show when it was given and when it was voided.
+  for (const v of list(app, "voided_refunds", "(refunded_at >= {:a} && refunded_at < {:b}) || (voided_at >= {:a} && voided_at < {:b})", range)) {
+    const about = [v.getString("refund_no"), v.getString("method").toUpperCase()];
+    const who = client(regOf(v.getString("registration")));
+    if (inRange(v.getString("refunded_at"))) {
+      push({ at: iso(v.getString("refunded_at")), kind: "money", title: "Refund given", amount: -v.getFloat("amount"),
+        detail: about.concat(v.getString("reason")).filter(Boolean).join(" · "), by: v.getString("refunded_by"), ...who });
+    }
+    if (inRange(v.getString("voided_at"))) {
+      push({ at: iso(v.getString("voided_at")), kind: "money", title: "Refund voided", amount: v.getFloat("amount"),
+        detail: about.concat(v.getString("void_reason")).filter(Boolean).join(" · "), by: v.getString("voided_by"), ...who });
+    }
+  }
+
   // Orders: each order's own history (items, discounts, retake fees, counter prices, MUA fixes),
   // cancellations, restores, releases, retakes and priority corrections.
   const rows = arrayOf(new DynamicModel({ id: "" }));
   app.db().newQuery(`SELECT id FROM registrations WHERE
       (cancelled_at >= {:a} AND cancelled_at < {:b}) OR (restored_at >= {:a} AND restored_at < {:b})
       OR (replace(released_at, 'T', ' ') >= {:a} AND replace(released_at, 'T', ' ') < {:b})
+      OR (json_valid(release_history) AND EXISTS (SELECT 1 FROM json_each(release_history) j
+        WHERE (json_extract(j.value, '$.releasedAt') >= {:ia} AND json_extract(j.value, '$.releasedAt') < {:ib})
+          OR (json_extract(j.value, '$.undoneAt') >= {:ia} AND json_extract(j.value, '$.undoneAt') < {:ib})))
       OR (json_valid(order_changes) AND EXISTS (SELECT 1 FROM json_each(order_changes) j
         WHERE json_extract(j.value, '$.at') >= {:ia} AND json_extract(j.value, '$.at') < {:ib}))
       OR (json_valid(photo_reshoots) AND EXISTS (SELECT 1 FROM json_each(photo_reshoots) j
@@ -106,6 +123,14 @@ function activity(app, auth, from, to, kind) {
       if (inRange(reg.getString("released_at"))) {
         push({ at: iso(reg.getString("released_at")), kind: "order", title: "Released to client", detail: reg.getString("claimed_by") ? "Claimed by " + reg.getString("claimed_by") : "",
           by: "", ...who });
+      }
+      for (const undone of workflow.json(reg, "release_history") || []) {
+        if (inRange(undone.releasedAt)) {
+          push({ at: iso(undone.releasedAt), kind: "order", title: "Released to client", detail: undone.claimedBy ? "Claimed by " + undone.claimedBy : "", by: "", ...who });
+        }
+        if (inRange(undone.undoneAt)) {
+          push({ at: iso(undone.undoneAt), kind: "order", title: "Release undone", detail: undone.reason, by: undone.undoneBy, ...who });
+        }
       }
       for (const change of workflow.json(reg, "order_changes") || []) {
         if (!change || !inRange(change.at)) continue;

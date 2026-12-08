@@ -19,9 +19,9 @@ import {
   TriangleAlert,
   Receipt,
 } from 'lucide-react';
-import type { AddOn, Organization, Registration, Package, PaymentRecord, RefundRecord } from '../../../types';
+import type { AddOn, Organization, Registration, Package, PaymentRecord, RefundRecord, VoidedRefundRecord } from '../../../types';
 import type { RefundRequest } from '../useAdminData';
-import { RefundModal, UnvoidPaymentModal, VoidPaymentModal } from './LedgerActionModals';
+import { RefundModal, UnvoidPaymentModal, VoidPaymentModal, VoidRefundModal } from './LedgerActionModals';
 import { PrintRefundSlipModal } from './PrintRefundSlipModal';
 import { formatCurrency, formatClientName } from '../../../utils/formatters';
 import { PrintReceiptModal } from '../../cashier/components/PrintReceiptModal';
@@ -82,6 +82,8 @@ interface AdminAnalyticsTabProps {
   onVoidPayment: (paymentId: string, reason: string) => Promise<void>;
   onUnvoidPayment: (paymentId: string, reason: string, confirm: boolean) => Promise<void>;
   onRefund: (refund: RefundRequest) => Promise<RefundRecord>;
+  voidedRefunds: VoidedRefundRecord[];
+  onVoidRefund: (refundId: string, reason: string, confirm: boolean) => Promise<void>;
   /** Each client's account from their receipts (the same figures as the Clients Directory). */
   accounts: Map<string, AccountFigures>;
   /** Job orders whose saved paid / refunded / balance differ from their receipts. */
@@ -109,6 +111,8 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
   onVoidPayment,
   onUnvoidPayment,
   onRefund,
+  voidedRefunds,
+  onVoidRefund,
   accounts,
   savedMismatches,
   onReload,
@@ -136,6 +140,7 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
   const [voidTarget, setVoidTarget] = useState<{ registration: Registration; payment: PaymentRecord } | null>(null);
   const [unvoidTarget, setUnvoidTarget] = useState<{ registration: Registration; payment: PaymentRecord } | null>(null);
   const [refundTarget, setRefundTarget] = useState<{ registration: Registration; refundable: number } | null>(null);
+  const [voidRefundTarget, setVoidRefundTarget] = useState<{ registration: Registration; refund: RefundRecord } | null>(null);
   const [slipTarget, setSlipTarget] = useState<{ registration: Registration; refund: RefundRecord; justRecorded?: boolean } | null>(null);
   // The ledger account open in the popup (by id, so it shows the latest payments and refunds).
   const [openAccountId, setOpenAccountId] = useState<string | null>(null);
@@ -402,6 +407,13 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
         </button>
         {refund.signature && <span className="ml-1 text-[9px] font-bold uppercase text-emerald-700">✓ Signed</span>}
       </> },
+      { id: 'void', width: 70, header: '', cell: (refund) => (
+        <button type="button" onClick={() => setVoidRefundTarget({ registration, refund })}
+          title="Recorded by mistake: no money was given back"
+          className="inline-flex items-center gap-1 border border-red-600 text-red-700 bg-panel px-2 py-1 font-black uppercase cursor-pointer">
+          <Ban className="size-3" /> Void
+        </button>
+      ) },
     ];
     return (
       <>
@@ -440,6 +452,11 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
               tableClassName="text-[10px]!" headerClassName="uppercase" />
           </div>
         )}
+        {voidedRefunds.filter((one) => one.registration === registration.id).map((one) => (
+          <p key={one.id} className="mt-1 text-[10px] text-neutral-500">
+            <s>{one.refund_no} · {formatCurrency(one.amount, { exact: true })}</s> voided by {one.voided_by || '—'}: {one.void_reason}
+          </p>
+        ))}
       </>
     );
   }
@@ -849,6 +866,14 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
           registration={voidTarget.registration}
           onClose={() => setVoidTarget(null)}
           onVoid={onVoidPayment}
+        />
+      )}
+      {voidRefundTarget && (
+        <VoidRefundModal
+          refund={voidRefundTarget.refund}
+          registration={voidRefundTarget.registration}
+          onClose={() => setVoidRefundTarget(null)}
+          onVoidRefund={onVoidRefund}
         />
       )}
       {unvoidTarget && (

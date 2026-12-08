@@ -905,8 +905,9 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
               </label>
               <select
                 value={status}
-                disabled={isCancelled}
-                title={isCancelled ? 'Cancelled: use the Restore button in the Clients Directory' : undefined}
+                disabled={isCancelled || reg.status === 'released'}
+                title={isCancelled ? 'Cancelled: use the Restore button in the Clients Directory'
+                  : reg.status === 'released' ? 'Released: use Undo release in Production & Pickup' : undefined}
                 onChange={(e) => setStatus(e.target.value as RegistrationStatus)}
                 className="w-full p-2 bg-panel border border-line uppercase text-[11px] disabled:opacity-60"
               >
@@ -938,6 +939,7 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
               </label>
               <select
                 value={framingStatus}
+                disabled={reg.status === 'released'}
                 onChange={(e) => setFramingStatus(e.target.value as FramingStatus)}
                 className="w-full p-2 bg-panel border border-line uppercase text-[11px]"
               >

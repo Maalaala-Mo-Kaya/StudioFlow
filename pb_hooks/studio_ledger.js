@@ -63,8 +63,10 @@ function applyTotals(registration, totals) {
 /** Next number in a sequence such as OR-000123 or RF-000004. */
 function nextNumber(app, collection, field, prefix) {
   const last = new DynamicModel({ n: 0 });
+  // A voided refund keeps its number: the next one never reuses it.
+  const source = collection === "refunds" ? `(SELECT ${field} FROM refunds UNION ALL SELECT ${field} FROM voided_refunds)` : collection;
   app.db().newQuery(
-    `SELECT COALESCE(MAX(CAST(SUBSTR(${field}, ${prefix.length + 1}) AS INTEGER)), 0) AS n FROM ${collection} WHERE ${field} GLOB '${prefix}[0-9]*'`
+    `SELECT COALESCE(MAX(CAST(SUBSTR(${field}, ${prefix.length + 1}) AS INTEGER)), 0) AS n FROM ${source} WHERE ${field} GLOB '${prefix}[0-9]*'`
   ).one(last);
   return prefix + String(last.n + 1).padStart(6, "0");
 }

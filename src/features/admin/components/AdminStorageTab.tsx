@@ -8,6 +8,7 @@ import { useWorkflowData, workflowApi, workflowError } from '../../../hooks/useW
 import { studioDate } from '../../../utils/studioDay';
 import { formatJobOrderNo } from '../../../utils/formatters';
 import { CleanupArchivePanel } from './CleanupArchivePanel';
+import { BackupPanel } from './BackupPanel';
 import { formatBytes } from './storageFormat';
 
 type Kind = 'deleted' | 'previews' | 'unpicked';
@@ -179,6 +180,8 @@ export const AdminStorageTab: React.FC = () => {
       )}
 
       <CleanupArchivePanel key={moved} />
+
+      <BackupPanel />
     </section>
   );
 };

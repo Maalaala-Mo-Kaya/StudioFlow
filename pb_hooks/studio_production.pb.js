@@ -66,3 +66,35 @@ routerAdd("POST", "/api/studioflow/pickup-notified/{id}", (e) => {
   require(__hooks + "/studio_station_events.js").notify(e.app);
   return e.json(200, saved);
 }, $apis.requireAuth("users"));
+
+// Released by mistake, or the client brought it back: the order waits for pickup again.
+routerAdd("POST", "/api/studioflow/registrations/{id}/unrelease", (e) => {
+  const workflow = require(__hooks + "/studio_workflow.js");
+  const ledgerRules = require(__hooks + "/studio_ledger.js");
+  const reason = ledgerRules.readReason((e.requestInfo().body || {}).reason);
+  const saved = workflow.withRegistration(e.app, e.request.pathValue("id"), (tx, reg) => {
+    const account = workflow.staff(tx, e.auth, ["admin"]);
+    if (reg.getString("status") !== "released") throw new ApiError(409, "This order is not released.");
+    const history = workflow.json(reg, "release_history") || [];
+    history.push({
+      releasedAt: reg.getString("released_at"), claimedBy: reg.getString("claimed_by"),
+      undoneAt: new Date().toISOString(), undoneBy: ledgerRules.actorName(account), reason,
+    });
+    // The client was already told it was ready: keep that.
+    const kept = ["ready_at", "pickup_notified_at", "pickup_notified_by", "pickup_notify_count"].map((field) => [field, reg.get(field)]);
+    reg.set("release_history", history);
+    reg.set("status", "ready_for_pickup");
+    reg.set("framing_status", "ready_for_pickup");
+    reg.set("claimed_by", "");
+    reg.set("released_at", "");
+    tx.save(reg);
+    // The save above starts a new pickup notice (it became ready again); put the earlier one back.
+    const fresh = tx.findRecordById("registrations", reg.id);
+    for (const [field, value] of kept) if (field !== "ready_at" || String(value)) fresh.set(field, value);
+    tx.save(fresh);
+    require(__hooks + "/studio_numbering.js").exposeNumbers(fresh);
+    return fresh;
+  });
+  require(__hooks + "/studio_station_events.js").notify(e.app);
+  return e.json(200, saved);
+}, $apis.requireAuth("users"));

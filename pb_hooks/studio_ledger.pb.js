@@ -4,6 +4,7 @@
 // - Void: a payment recorded by mistake (the money was not really received).
 // - Unvoid: the void was the mistake (the money was received): the payment counts again.
 // - Refund: money given back, recorded on the day it is given back. The payment stays as it was.
+// - Void a refund: it was recorded by mistake (no money left): it moves to voided_refunds.
 // - Cancel: the job order stops (no payments, no queue); money already received stays until refunded.
 // - Restore: returns a cancelled job order to the status it had before it was cancelled.
 
@@ -154,6 +155,9 @@ routerAdd("POST", "/api/studioflow/refunds", (e) => {
       // A retried request returns the refund already saved instead of refunding twice.
       const [existing] = tx.findRecordsByFilter("refunds", "client_key = {:key}", "", 1, 0, { key: clientKey });
       if (existing) { saved = existing; return; }
+      if (tx.findRecordsByFilter("voided_refunds", "client_key = {:key}", "", 1, 0, { key: clientKey }).length) {
+        throw new ApiError(409, "This refund was recorded and then voided by the admin. Start a new refund if money is to be given back.");
+      }
     }
     require(__hooks + "/studio_money_rights.js").assertAllowed(tx, account, "give refunds");
     let reg;
@@ -175,6 +179,49 @@ routerAdd("POST", "/api/studioflow/refunds", (e) => {
     ledgerRules.applyTotals(reg, ledgerRules.ledger(tx, reg));
     tx.save(reg);
     saved = refund;
+  });
+  require(__hooks + "/studio_station_events.js").notify(e.app);
+  return e.json(200, saved);
+}, $apis.requireAuth("users"));
+
+routerAdd("POST", "/api/studioflow/refunds/{id}/void", (e) => {
+  const workflow = require(__hooks + "/studio_workflow.js");
+  const ledgerRules = require(__hooks + "/studio_ledger.js");
+  const body = e.requestInfo().body || {};
+  const reason = ledgerRules.readReason(body.reason);
+  const refundId = e.request.pathValue("id");
+  let registrationId;
+  try { registrationId = e.app.findRecordById("refunds", refundId).getString("registration"); } catch (_) { throw new NotFoundError("Refund not found."); }
+  const saved = workflow.withRegistration(e.app, registrationId, (tx, reg) => {
+    const account = workflow.staff(tx, e.auth, ["admin"]);
+    let refund;
+    try { refund = tx.findRecordById("refunds", refundId); } catch (_) { throw new ApiError(409, "This refund is already voided."); }
+    const signature = refund.getString("signature");
+    // A signature says the client got the money, so voiding a signed refund is asked twice.
+    if (signature && body.confirm !== true) {
+      throw new ApiError(409, "The client signed for this money. Confirm only if they did not receive it.");
+    }
+    const voided = new Record(tx.findCollectionByNameOrId("voided_refunds"), {
+      registration: reg.id, refund_id: refund.id, refund_no: refund.getString("refund_no"), amount: refund.getFloat("amount"),
+      method: refund.getString("method"), reason: refund.getString("reason"), client_key: refund.getString("client_key"),
+      refunded_by: refund.getString("refunded_by"), refunded_by_id: refund.getString("refunded_by_id"),
+      refunded_at: refund.getString("created"),
+      signature_file: signature ? `${refund.collection().id}/${refund.id}/${signature}` : "",
+      signed_witness: refund.getString("signed_witness"),
+      voided_at: new DateTime(), voided_by: ledgerRules.actorName(account), void_reason: reason,
+    });
+    tx.save(voided);
+    // Raw SQL on purpose: the record hooks refuse deleting refunds, and this one is kept above
+    // (its signature file stays in storage).
+    tx.db().newQuery("DELETE FROM refunds WHERE id = {:id}").bind({ id: refund.id }).execute();
+    ledgerRules.applyTotals(reg, ledgerRules.ledger(tx, reg));
+    // Money held again may mean the order is paid again.
+    if (reg.getString("status") === "pending_payment" && workflow.paymentEligible(reg)) {
+      reg.set("status", "paid");
+      require(__hooks + "/studio_numbering.js").handoffToPhotography(tx, reg);
+    }
+    tx.save(reg);
+    return voided;
   });
   require(__hooks + "/studio_station_events.js").notify(e.app);
   return e.json(200, saved);
@@ -255,3 +302,11 @@ routerAdd("POST", "/api/studioflow/registrations/{id}/restore", (e) => {
   require(__hooks + "/studio_station_events.js").notify(e.app);
   return e.json(200, saved);
 }, $apis.requireAuth("users"));
+
+// Voided refunds are the record of what was undone: never changed or deleted.
+onRecordUpdate(() => {
+  throw new BadRequestError("Voided refunds can't be changed.");
+}, "voided_refunds");
+onRecordDelete(() => {
+  throw new BadRequestError("Voided refunds can't be deleted.");
+}, "voided_refunds");

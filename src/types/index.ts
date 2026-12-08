@@ -510,6 +510,8 @@ export interface Registration {
   makeup_completed_at?: string;
   claimed_by?: string;
   released_at?: string;
+  /** Server-owned: releases an admin undid. */
+  release_history?: { releasedAt: string; claimedBy: string; undoneAt: string; undoneBy: string; reason: string }[];
   /** Server-owned: total refunded. paid_amount is already net of refunds. */
   refunded_amount?: number;
   /** Server-owned cancellation record (Cancel / Restore routes). */
@@ -568,6 +570,21 @@ export interface PaymentRecord {
 }
 
 /** Money given back to a client (RF-000001…), dated when it was given back. */
+/** A refund recorded by mistake and voided by the admin: it no longer counts. */
+export interface VoidedRefundRecord {
+  id: string;
+  registration: string;
+  refund_no: string;
+  amount: number;
+  method: string;
+  reason: string;
+  refunded_by: string;
+  refunded_at: string;
+  voided_at: string;
+  voided_by: string;
+  void_reason: string;
+}
+
 export interface RefundRecord {
   id: string;
   registration: string;

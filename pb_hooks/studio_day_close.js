@@ -63,6 +63,13 @@ function movements(app, from, to) {
   }));
   app.db().newQuery(`SELECT id, refund_no, refunded_by_id, refunded_by, method, amount, created
     FROM refunds WHERE created >= {:start} AND created < {:end} ORDER BY created`).bind({ start, end }).all(refunds);
+  const voidedRefunds = arrayOf(new DynamicModel({
+    refunded_by_id: "", amount: 0.5, refunded_at: "", voided_at: "",
+  }));
+  if (app.hasTable("voided_refunds")) {
+    app.db().newQuery(`SELECT refunded_by_id, amount, refunded_at, voided_at
+      FROM voided_refunds WHERE refunded_at >= {:start} AND refunded_at < {:end}`).bind({ start, end }).all(voidedRefunds);
+  }
   const expenses = arrayOf(new DynamicModel({
     // amount: a float placeholder (an expense may have centavos; 0 would scan as an integer).
     id: "", expense_no: "", recorded_by_id: "", recorded_by: "", amount: 0.5, voided: 0, voided_at: "", spent_on: "", created: "",
@@ -72,6 +79,10 @@ function movements(app, from, to) {
       FROM expenses WHERE paid_from = 'drawer' AND spent_on >= {:from} AND spent_on <= {:to} ORDER BY created`).bind({ from, to }).all(expenses);
   }
   return {
+    voidedRefunds: voidedRefunds.map((row) => ({
+      cashier: row.refunded_by_id, amount: cents(row.amount), created: row.refunded_at, voidedAt: row.voided_at,
+      day: studioDay(row.refunded_at),
+    })),
     expenses: expenses.map((row) => ({
       id: row.id, expense: row.expense_no, cashier: row.recorded_by_id, name: row.recorded_by, amount: cents(row.amount),
       voided: Number(row.voided) === 1, voidedAt: row.voided_at, created: row.created, day: row.spent_on,
@@ -130,7 +141,7 @@ function closeSummary(record) {
  * and how many counts there were, and what changed since the count. `cashierId` limits it to one.
  */
 function report(app, from, to, cashierId) {
-  const { payments, refunds, expenses } = movements(app, from, to);
+  const { payments, refunds, expenses, voidedRefunds } = movements(app, from, to);
   const closes = app.findRecordsByFilter("cashier_day_closes", "day >= {:from} && day <= {:to}" + (cashierId ? " && cashier_id = {:cashier}" : ""),
     "created", 0, 0, { from, to, cashier: cashierId || "" }).map(closeSummary);
   const days = new Map();
@@ -168,12 +179,16 @@ function report(app, from, to, cashierId) {
       // An expense voided after the count: that cash is back in the drawer's expected amount.
       const unspentSince = item.expenses.filter((expense) => expense.voided && expense.voidedAt && !later(expense.created, close.closedAt)
         && later(expense.voidedAt, close.closedAt));
+      const refundsUndone = voidedRefunds.filter((refund) => refund.day === item.day && refund.cashier === item.cashierId
+        && !later(refund.created, close.closedAt) && later(refund.voidedAt, close.closedAt));
       afterClose = {
         payments: since.payments, refunds: since.refunds, voids: voidedSince.length, unvoids: unvoidedSince.length,
+        refundVoids: refundsUndone.length,
         expenses: since.expenses + unspentSince.length,
         amount: pesos(sum(since.expected) - voidedSince.reduce((total, payment) => total + payment.amount, 0)
           + unvoidedSince.reduce((total, payment) => total + payment.amount, 0)
-          + unspentSince.reduce((total, expense) => total + expense.amount, 0)),
+          + unspentSince.reduce((total, expense) => total + expense.amount, 0)
+          + refundsUndone.reduce((total, refund) => total + refund.amount, 0)),
         receipts: item.payments.filter((payment) => later(payment.created, close.closedAt)).map((payment) => payment.receipt).filter(Boolean),
       };
       // Against the records as they are now (the change fund counts as cash): a payment recorded after

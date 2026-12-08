@@ -14,7 +14,7 @@ onRecordCreateRequest((e) => {
     photo_selection: null, photo_pending: null, photo_last_request: null, photo_notes: null, photo_reshoots: null,
     refunded_amount: 0, cancelled_at: "", cancelled_by: "", cancel_reason: "", status_before_cancel: "",
     restored_at: "", restored_by: "", deleted_by_id: "", had_discount_credit: false, order_changes: null, photography: null,
-    priority_changes: null,
+    priority_changes: null, release_history: null,
   })) e.record.set(field, value);
   // Other fees change the price: only an admin sets them (the kiosk is public, so it can't).
   if (!e.hasSuperuserAuth() && e.auth?.getString("role") !== "admin") e.record.set("other_fees", 0);
@@ -101,6 +101,15 @@ onRecordUpdateRequest((e) => {
     "cancel_reason", "status_before_cancel", "restored_at", "restored_by"];
   if (!e.hasSuperuserAuth() && owned.some((field) => field in body && String(body[field] ?? "") !== before.getString(field))) {
     throw new ForbiddenError("Payments, refunds, Cancel and Restore update these fields. They can't be edited by hand.");
+  }
+  if (!e.hasSuperuserAuth() && changed("release_history")) {
+    throw new ForbiddenError("The release history is written by Undo release only.");
+  }
+  if (!e.hasSuperuserAuth() && before.getString("status") === "released"
+    && (["status", "claimed_by", "released_at"].some(changed)
+      // Older releases may have no production status saved; the Edit popup then sends "none".
+      || (before.getString("framing_status") === "released" && changed("framing_status")))) {
+    throw new BadRequestError("This order was released. Use Undo release (Production & Pickup) so the reason and the person are recorded.");
   }
   if (!e.hasSuperuserAuth() && changed("status")
     && (e.record.getString("status") === "cancelled" || before.getString("status") === "cancelled")) {

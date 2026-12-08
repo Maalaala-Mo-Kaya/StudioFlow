@@ -51,7 +51,7 @@ export interface DayCloseRow {
   closes: number;
   history: DayCloseRecord[];
   /** What changed after the latest count (payments recorded or voided after it). */
-  afterClose: null | { payments: number; refunds: number; voids: number; unvoids?: number; expenses?: number; amount: number; receipts: string[] };
+  afterClose: null | { payments: number; refunds: number; voids: number; unvoids?: number; refundVoids?: number; expenses?: number; amount: number; receipts: string[] };
   /** The latest count against the records as they are now (the count's own difference is close.difference). */
   difference: MethodAmounts | null;
   /**
@@ -97,7 +97,7 @@ export const STATUS_LABEL: Record<DayCloseRow['status'], string> = {
 };
 /** Something was recorded or voided after the latest count. */
 export const changedAfterCount = (after: DayCloseRow['afterClose']) =>
-  Boolean(after && (after.payments > 0 || after.voids > 0 || (after.unvoids ?? 0) > 0 || after.refunds > 0 || (after.expenses ?? 0) > 0));
+  Boolean(after && (after.payments > 0 || after.voids > 0 || (after.unvoids ?? 0) > 0 || (after.refundVoids ?? 0) > 0 || after.refunds > 0 || (after.expenses ?? 0) > 0));
 
 export const statusClass = (status: DayCloseRow['status']) => ({
   open: 'border-amber-400 text-amber-800', matched: 'border-emerald-500 text-emerald-700',

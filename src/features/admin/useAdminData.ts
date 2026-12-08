@@ -6,7 +6,7 @@ import { useToast } from '../../context/ToastContext';
 import type {
   Organization, Level, Course, SchoolCourse, AssignSchoolCourse, Package, AddOn,
   Registration, MasterListItem, CatalogItem, CatalogItemInput, ItemPackage, PackageStructure, StaffUser, StaffRole, RevenueCategory,
-  ProductionStatus, ProductionUpdateResult, PhotoStatus, PaymentRecord, RefundRecord,
+  ProductionStatus, ProductionUpdateResult, PhotoStatus, PaymentRecord, RefundRecord, VoidedRefundRecord,
 } from '../../types';
 import { exportRegistrationsToCsv, type RosterImportResult, type RosterImportRow } from '../../utils/csv';
 import { PROTECTED_SYSTEM_USERNAMES } from '../../constants/studio';
@@ -84,6 +84,7 @@ export function useAdminData() {
   const [staffAccounts, setStaffAccounts] = useState<StaffUser[]>([]);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [refunds, setRefunds] = useState<RefundRecord[]>([]);
+  const [voidedRefunds, setVoidedRefunds] = useState<VoidedRefundRecord[]>([]);
   const [exportingExcel, setExportingExcel] = useState(false);
 
   // Form States
@@ -148,6 +149,8 @@ export function useAdminData() {
       setStaffAccounts(usersRes);
       setPayments(paymentsRes);
       setRefunds(refundsRes);
+      // Only listed under a client's refunds; a server not yet restarted has no such collection.
+      setVoidedRefunds(await pb.collection('voided_refunds').getFullList<VoidedRefundRecord>({ sort: 'voided_at', requestKey: null }).catch(() => []));
       setRosterOrgId((current) => current === 'unassigned' || orgsRes.some((org) => org.id === current)
         ? current : orgsRes[0]?.id ?? 'unassigned');
       setRequest({ ready: true, pending: false, error: '' });
@@ -739,6 +742,16 @@ export function useAdminData() {
     refreshDocuments(restored.registration);
     await loadAllData();
   };
+  const handleVoidRefund = async (refundId: string, reason: string, confirm: boolean) => {
+    const voided = await pb.send<VoidedRefundRecord>(`/api/studioflow/refunds/${refundId}/void`, { method: 'POST', body: { reason, confirm } });
+    refreshDocuments(voided.registration);
+    await loadAllData();
+  };
+  const handleUndoRelease = async (registrationId: string, reason: string) => {
+    await pb.send(`/api/studioflow/registrations/${registrationId}/unrelease`, { method: 'POST', body: { reason } });
+    refreshDocuments(registrationId);
+    await loadAllData();
+  };
   const handleRefund = async (refund: RefundRequest) => {
     const saved = await pb.send<RefundRecord>('/api/studioflow/refunds', { method: 'POST', body: refund });
     refreshDocuments(saved.registration);
@@ -894,7 +907,10 @@ export function useAdminData() {
     handleVoidPayment,
     handleUnvoidPayment,
     handleRefund,
+    handleVoidRefund,
+    handleUndoRelease,
     refunds,
+    voidedRefunds,
     // Report Export
     exportCsv,
     exportExcel,
