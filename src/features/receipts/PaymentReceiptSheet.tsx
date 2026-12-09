@@ -119,13 +119,13 @@ const ReceiptSlip: React.FC<{ data: ReceiptData; payment: PaymentRecord; copy: '
           {!isCustomer && !status && <p className="text-[7px] leading-[8px]">This payment · {receiptRevenueLine(data, payment)}</p>}
         </> : !isCustomer && !status && <p className="text-[7px]">Allocation movement · {receiptRevenueLine(data, payment)}</p>}
         {isCash && <Row label="Cash / Change" value={`${peso(payment.cash_tendered)} / ${peso(payment.change_amount)}`} />}
-        <Row label="Balance at Issue" value={peso(after)} strong tone={after > 0 ? '#c8102e' : undefined} />
+        <Row label={payment.balance_corrected ? 'Balance (corrected)' : 'Balance at Issue'} value={peso(after)} strong tone={after > 0 ? '#c8102e' : undefined} />
       </div>
 
       <div className={`mt-[5px] border-2 border-[#0a0a0a] py-[2px] text-center text-[9.5px] font-black uppercase tracking-[0.16em] ${
-        after <= 0 ? 'border-double border-4' : ''
+        after <= 0 && status !== 'VOIDED' ? 'border-double border-4' : ''
       }`}>
-        {after <= 0 ? '✓ Fully Settled' : 'Balance due before release'}
+        {status === 'VOIDED' ? 'Voided · not counted' : after <= 0 ? '✓ Fully Settled' : 'Balance due before release'}
       </div>
 
       <div className={`mt-auto grid gap-3 ${isCustomer ? 'grid-cols-1' : 'grid-cols-2'}`}>

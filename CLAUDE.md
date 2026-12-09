@@ -24,6 +24,7 @@ npm run lint           # eslint (ts/tsx only; pb_hooks/migrations are not linted
 npm run test:workflow  # PocketBase integration test (needs Node 22.13+ for node:sqlite)
 npm run test:catalog   # catalog import: parser + saving drafts into a throwaway PocketBase (app TS loaded via Vite runnerImport)
 npm run test:balances  # school balance sheet (balanceSheet.ts): grouping, filters, the Word and PDF files
+npm run test:receipts  # printed balances after a void or unvoid (receipts/paymentBalances.ts)
 npm run test:autosend  # Auto-send rules (autoSend/engine.ts) against an in-memory folder and a fake server
 npm run check:excel    # Excel math check: builds every export from a temp server on :8099 and recalculates it (-- --verbose)
 npm run check:filing   # filing speed: 800 shots into one client must not get slower as its folder grows (-- <count>)
@@ -78,6 +79,7 @@ There is no unit-test framework. `scripts/test-studio-workflow.cjs` is a single 
   - A cancelled or fully refunded job order prints with a stamp (`jobOrderMarks` in `receiptData.ts`). The admin directory's PDF (`downloadJobOrderPdfFor`) appends the order's refund slips, 3 per page.
   - `RefundSlipSheet` uses the same strip for a refund (`PrintRefundSlipModal`, opened after a refund is recorded and from the ledger's Print Slip button). The client signs the studio copy, on paper or on screen (`POST /api/studioflow/refunds/:id/signature`: cashier or admin, saved once with `signed_at` / `signed_witness`; `signature` is a protected file, read with a file token via `loadRefundSignature`). Its figures come from `refundFigures` in `receiptData.ts`, as of the refund's time.
   - By default the receipt prints on the top third of a letter page, so the rest of the sheet can be reused. The `half` paper option ("Leftover piece") prints onto a leftover piece; the choice is saved per device in `localStorage['studioflow-receipt-paper']`.
+  - **Balances after a void** (`paymentBalances.ts`, applied by `loadReceiptData`): the server saves `balance_before` / `balance_after` as of the day, so printed forms rework them without payments voided (or unvoided) later; such a receipt says "Balance (corrected)", a voided row has no balance and a voided receipt never says Fully Settled. Voided **refunds** are not reworked.
   - The forms deliberately avoid solid fills, to save ink.
   - `PrintReceiptModal` portals the sheet into `body` as `.sf-print-root`, sets `@page` size for the form, and `index.css` hides everything else when printing.
   - `receiptPdf.ts` redraws the same layouts with jsPDF. html2canvas can't parse Tailwind v4's oklch colors.

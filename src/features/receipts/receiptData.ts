@@ -7,6 +7,7 @@ import { addOnLabel } from '../../utils/counterPrice';
 import type { PaymentRecord, RefundRecord, Registration, StudioSettings } from '../../types';
 import { eventDateLabel, isWalkIn } from '../../utils/clientInfo';
 import { discountCents, discountRate, revenueMovements, revenueTerms } from '../../utils/revenue';
+import { withCurrentBalances } from './paymentBalances';
 
 export interface ReceiptData {
   registration: Registration;
@@ -69,7 +70,8 @@ export async function loadReceiptData(registrationId: string): Promise<ReceiptDa
       .getFirstListItem<StudioSettings>("key = 'main'", { requestKey: null, cache: 'no-store' }).catch(() => null);
     if (settings?.walkin_terms?.length) terms = settings.walkin_terms;
   }
-  return { registration, payments, terms, refunds };
+  // Balances are printed without voided payments, even those voided after a later receipt.
+  return { registration, payments: withCurrentBalances(payments), terms, refunds };
 }
 
 /**

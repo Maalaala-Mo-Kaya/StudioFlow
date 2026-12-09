@@ -255,7 +255,7 @@ const PaymentRow: React.FC<{ payment: PaymentRecord; studio: boolean }> = ({ pay
         </td>
       )}
       <td className={`${cell} whitespace-nowrap text-right font-mono font-bold`}>{peso(payment.amount)}</td>
-      <td className={`${cell} whitespace-nowrap text-right font-mono`}>{peso(payment.balance_after)}</td>
+      <td className={`${cell} whitespace-nowrap text-right font-mono`}>{status === 'VOIDED' ? '—' : peso(payment.balance_after)}</td>
     </tr>
   );
 };

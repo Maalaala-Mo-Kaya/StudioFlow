@@ -554,6 +554,8 @@ export interface PaymentRecord {
   discount_snapshot?: { studio: number; mua: number; percentage: number; fixed?: boolean; reason: string } | null;
   balance_before?: number;
   balance_after?: number;
+  /** Set on printed forms when a later void (or unvoid) changed the balances above. Not stored. */
+  balance_corrected?: boolean;
   remarks?: string;
   /** "refunded" only on old records; new refunds are separate RefundRecords. */
   status?: 'completed' | 'voided' | 'refunded';

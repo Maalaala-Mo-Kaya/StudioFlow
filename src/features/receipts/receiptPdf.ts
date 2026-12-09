@@ -272,7 +272,7 @@ function drawJobOrderHalf(doc: jsPDF, data: ReceiptData, copy: 'customer' | 'stu
       receiptDate(payment.created), receiptLabel(payment), paymentTypeLabel(payment) + (status ? ` (${status})` : ''),
       methodLabel(payment.payment_method),
       ...(isCustomer ? [] : [[payment.cashier_name, payment.remarks].filter(Boolean).join(' · ') || '—']),
-      php(payment.amount), php(payment.balance_after),
+      php(payment.amount), status === 'VOIDED' ? '—' : php(payment.balance_after),
     ];
     tx = x;
     columns.forEach(([, cw, align], index) => {
@@ -473,11 +473,11 @@ function drawReceiptSlip(doc: jsPDF, data: ReceiptData, payment: PaymentRecord, 
     row('CASH / CHANGE', `${php(payment.cash_tendered)} / ${php(payment.change_amount)}`, y);
     y += 0.15;
   }
-  row('BALANCE AT ISSUE', php(after), y, 9, after > 0 ? RED : INK);
+  row(payment.balance_corrected ? 'BALANCE (CORRECTED)' : 'BALANCE AT ISSUE', php(after), y, 9, after > 0 ? RED : INK);
 
   y += 0.08;
-  box(doc, x, y, w, 0.17, after <= 0 ? 2 : 1);
-  put(doc, after <= 0 ? 'FULLY SETTLED' : 'BALANCE DUE BEFORE RELEASE', mid, y + 0.118, { size: 7.5, bold: true, align: 'center' });
+  box(doc, x, y, w, 0.17, after <= 0 && status !== 'VOIDED' ? 2 : 1);
+  put(doc, status === 'VOIDED' ? 'VOIDED · NOT COUNTED' : after <= 0 ? 'FULLY SETTLED' : 'BALANCE DUE BEFORE RELEASE', mid, y + 0.118, { size: 7.5, bold: true, align: 'center' });
   const parts = orderPartsLine(reg, false);
   if (parts) {
     // Orders with MUA charges: both copies show the Studio / MUA parts of the order and of this payment.
