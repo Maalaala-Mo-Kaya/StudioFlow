@@ -75,7 +75,7 @@ export function QueueFilters({ registrations, value, onChange, shown, total, inl
             className={`${control} w-full disabled:opacity-50`} />
         </div>
         {active && (
-          <button type="button" onClick={() => onChange(emptyQueueFilters)}
+          <button type="button" onClick={() => onChange({ ...emptyQueueFilters, day: value.day })}
             className="btn-tactile inline-flex h-12 items-center gap-1.5 border-2 border-gold bg-gold-wash px-4 text-sm font-black text-ink cursor-pointer">
             <X className="size-3.5" aria-hidden="true" /> Clear{inline && ` · ${shown} of ${total}`}
           </button>

@@ -13,7 +13,8 @@ import { CopyPathButton } from '../../components/common/CopyPathButton';
 import { BoughtDetails, FloorVisits, PhotographerQueueCard } from './components/PhotographerQueueCard';
 import { PhotographerHistoryList } from './components/PhotographerHistoryList';
 import { QueueFilters } from './components/QueueFilters';
-import { emptyQueueFilters, matchesQueueFilters, queueFiltersActive, type QueueFilterValue } from './queueFilters';
+import { DayFilter } from '../../components/common/DayFilter';
+import { emptyQueueFilters, matchesQueueDay, matchesQueueFilters, queueFiltersActive, type QueueFilterValue } from './queueFilters';
 import { CameraImportPanel, ShotFlowStatus } from './components/CameraImportPanel';
 import { ShootGallery, type LocalReview } from './components/ShootGallery';
 import { ReshootModal } from './components/ReshootModal';
@@ -125,8 +126,13 @@ export const PhotographerPage: React.FC = () => {
   // Find a client fast: search and school / level / course pickers (both tabs).
   const [find, setFind] = useState<QueueFilterValue>(emptyQueueFilters);
   const finding = queueFiltersActive(find);
-  const shownWaiting = waiting.filter((reg) => matchesQueueFilters(reg, find));
-  const shownDone = recentlyDone.filter((reg) => matchesQueueFilters(reg, find));
+  // Only the chosen day's clients (today by default): a number repeats every day, so yesterday's #77
+  // must not turn up when today's #77 is searched. Filters, counts and the pickers follow the day.
+  const dayWaiting = waiting.filter((reg) => matchesQueueDay(reg, find.day, 'queue'));
+  const dayDone = recentlyDone.filter((reg) => matchesQueueDay(reg, find.day, 'history'));
+  const shownWaiting = dayWaiting.filter((reg) => matchesQueueFilters(reg, find));
+  const shownDone = dayDone.filter((reg) => matchesQueueFilters(reg, find));
+  const otherDays = activeTab === 'queue' ? waiting.length - dayWaiting.length : recentlyDone.length - dayDone.length;
   const busy = queueBusy || camera.busy;
   // The on-set client's full card opens in a popup when they are selected. Closing it only hides the card:
   // the client stays selected (and the camera linked) until the next client is selected.
@@ -320,7 +326,8 @@ export const PhotographerPage: React.FC = () => {
     }
   });
 
-  const emptyText = finding && waiting.length ? 'No client matches. Clear the search or filters.'
+  const emptyText = finding && dayWaiting.length ? 'No client matches. Clear the search or filters.'
+    : waiting.length && !dayWaiting.length ? 'Nobody numbered on this day. Pick another day or Show all days.'
     : selected ? 'Nobody else is waiting.' : 'Nobody is waiting for photos.';
   const sending = autoSend.status === 'running' || autoSend.status === 'other-tab';
   const cameraTone = !station ? 'border-neutral-500 text-neutral-400'
@@ -370,14 +377,25 @@ export const PhotographerPage: React.FC = () => {
       )}
       <StationTabs label="Photo Floor lists" active={activeTab} onChange={setActiveTab} variant="underline"
         tabs={[
-          { id: 'queue', label: 'Queue', count: waiting.length },
-          { id: 'history', label: 'Completed today', count: recentlyDone.length },
+          { id: 'queue', label: 'Queue', count: dayWaiting.length },
+          { id: 'history', label: 'Completed today', count: dayDone.length },
         ]}
         toolbar={(activeTab === 'queue' ? waiting.length : recentlyDone.length) > 0 && (
-          <QueueFilters registrations={activeTab === 'queue' ? waiting : recentlyDone} value={find} onChange={setFind}
+          <QueueFilters registrations={activeTab === 'queue' ? dayWaiting : dayDone} value={find} onChange={setFind}
             shown={activeTab === 'queue' ? shownWaiting.length : shownDone.length}
-            total={activeTab === 'queue' ? waiting.length : recentlyDone.length} inline />
+            total={activeTab === 'queue' ? dayWaiting.length : dayDone.length} inline />
         )}>
+        <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1">
+          <DayFilter id="photo-floor-day" value={find.day} onChange={(day) => setFind({ ...find, day })}
+            label={activeTab === 'queue' ? 'Numbered' : 'Done'} />
+          {otherDays > 0 && (
+            <p role="status" className="m-0 text-xs font-bold text-neutral-700">
+              {otherDays} more on other days ·{' '}
+              <button type="button" onClick={() => setFind({ ...find, day: 'all' })}
+                className="cursor-pointer font-black text-gold underline">Show all days</button>
+            </p>
+          )}
+        </div>
         <DataFeedback refreshing={false} error={loadError} onRetry={fetchLiveQueue} className="p-3" />
 
         {activeTab === 'queue' && (loading ? (

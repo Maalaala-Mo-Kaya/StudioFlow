@@ -2,6 +2,8 @@ import type { Registration } from '../../types';
 import { ALL_CLIENTS, matchesClientGroup } from '../../utils/clientGroup';
 import { matchesClientSearch } from '../../utils/clientSearch';
 import { isWalkIn } from '../../utils/clientInfo';
+import { dayOf, type DayChoice } from '../../utils/dayChoice';
+import { studioDayOf } from '../../utils/studioDay';
 
 /** What the photographer typed and picked to find a client fast. */
 export interface QueueFilterValue {
@@ -11,9 +13,25 @@ export interface QueueFilterValue {
   level: string;
   /** Course id ('' = any). */
   course: string;
+  /** Which studio day's clients are listed (default today). */
+  day: DayChoice;
 }
 
-export const emptyQueueFilters: QueueFilterValue = { search: '', group: ALL_CLIENTS, level: '', course: '' };
+export const emptyQueueFilters: QueueFilterValue = { search: '', group: ALL_CLIENTS, level: '', course: '', day: 'today' };
+
+/**
+ * The studio day a listed client belongs to: the Queue by the day their priority number is for (so
+ * #77 of yesterday is not today's #77), Completed Today by the day they were marked done.
+ */
+export function queueDayOf(reg: Registration, tab: 'queue' | 'history') {
+  return tab === 'history' ? studioDayOf(reg.updated) : reg.queue_day || studioDayOf(reg.created);
+}
+
+/** True when the client is on the chosen day ('all' = every day). */
+export function matchesQueueDay(reg: Registration, day: DayChoice, tab: 'queue' | 'history') {
+  const wanted = dayOf(day);
+  return !wanted || queueDayOf(reg, tab) === wanted;
+}
 
 export const levelKey = (name = '') => name.trim().replace(/\s+/g, ' ').toLowerCase();
 
