@@ -19,12 +19,11 @@ export function wouldHandOver(cash: number, due: number): boolean {
   return made[rest];
 }
 
-/** One-tap cash amounts: the exact one first, then up to 3 likely ones above it. */
+/** One-tap cash amounts: the exact one first, then the next ₱20 (only when it comes before the next ₱50), ₱50, ₱100, ₱500 and ₱1,000. */
 export function quickCashFor(due: number): number[] {
   if (due <= 0) return [];
   const next = (step: number) => Math.ceil(due / step) * step;
-  const above = (values: number[]) => [...new Set(values)].filter((value) => value > due && wouldHandOver(value, due));
-  const common = above([next(100), next(500), next(1000)]);
-  const likely = common.length < 3 ? above([next(50), ...common]) : common;
-  return [due, ...likely.sort((a, b) => a - b).slice(0, 3)];
+  const likely = [...new Set([...(next(20) < next(50) ? [next(20)] : []), next(50), next(100), next(500), next(1000)])]
+    .filter((value) => value > due && wouldHandOver(value, due));
+  return [due, ...likely];
 }

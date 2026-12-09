@@ -540,7 +540,7 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
                     className={`h-14 w-full border-2 bg-panel px-3 font-mono text-3xl font-black text-ink ${cashReceived && cashError ? 'border-red-600' : 'border-gold'}`}
                   />
                 </div>
-                <div className="grid grid-cols-4 gap-1.5">
+                <div className="grid grid-cols-3 gap-1.5">
                   {quickCash.map((value, index) => (
                     <button key={value} type="button" onClick={() => onCashReceivedChange(String(value))} aria-pressed={cashReceived === String(value)}
                       className={`btn-tactile h-10 border-2 font-mono text-xs font-black cursor-pointer ${cashReceived === String(value) ? 'border-gold bg-obsidian text-gold' : 'border-line bg-panel text-ink'}`}>
