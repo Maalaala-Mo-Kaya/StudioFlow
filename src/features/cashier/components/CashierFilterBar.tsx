@@ -68,17 +68,54 @@ export const CashierFilterBar: React.FC<CashierFilterBarProps> = ({
   quickButtons, onToggleQuickButton,
 }) => {
   const counts: Record<CashierTab, number> = { pending: pendingCount, paid: paidCount, balances: balanceCount, ready: readyCount, refunds: refundCount };
-  // The day, school and search rows fold away (per computer); the tabs always show.
+  // The day and school rows fold away (per computer); the tabs, funnel and search always show.
   const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(hiddenKey) === '1'; } catch { return false; } });
   const toggle = () => setHidden((value) => {
     try { localStorage.setItem(hiddenKey, value ? '0' : '1'); } catch { /* per computer only */ }
     return !value;
   });
+  // The funnel and the search box stay usable while the other rows are folded away.
+  const findRow = (searchPlaceholder: string, quickFilter?: React.ReactNode) => (
+    <StudentDirectoryFilters
+      bare
+      query={searchQuery}
+      onQueryChange={onSearchChange}
+      searchPlaceholder={searchPlaceholder}
+      searchLabel="Search job orders"
+      quickFilter={quickFilter}
+      sections={cashierFilterSections}
+      filters={filters}
+      options={filterOptions}
+      onToggleFilter={onToggleFilter}
+      onClearFilters={onClearFilters}
+      columns={cashierColumns}
+      visibleColumns={visibleColumns}
+      onToggleColumn={onToggleColumn}
+      onResetColumns={onResetColumns}
+      extra={(
+        <details className="group border-t border-neutral-200">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 bg-canvas px-3 py-2 font-bold uppercase [&::-webkit-details-marker]:hidden">
+            <span>Quick Buttons</span>
+            <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 -rotate-90 group-open:rotate-0" />
+          </summary>
+          {quickButtonChoices.map(({ id, label }) => (
+            <label key={id} className="flex min-h-8 cursor-pointer items-center gap-2 px-3 py-1.5 hover:bg-canvas">
+              <input type="checkbox" checked={quickButtons.includes(id)} onChange={() => onToggleQuickButton(id)}
+                disabled={!quickButtons.includes(id) && quickButtons.length >= maxQuickButtons}
+                className="size-4 shrink-0 accent-gold" />
+              {label}
+            </label>
+          ))}
+          <p className="px-3 pb-2 text-[10px] text-neutral-500">Up to {maxQuickButtons} beside the main button. The rest are under ⋯.</p>
+        </details>
+      )}
+    />
+  );
   // While folded, what still narrows the list is said in one line (nothing is hidden silently).
   const advanced = Object.values(filters).reduce((sum, values) => sum + values.length, 0);
   const groupName = !clientGroup || clientGroup === ALL_CLIENTS ? '' : clientGroup === WALKIN_CLIENTS ? 'Walk-ins' : clientGroup === SCHOOL_CLIENTS ? 'Schools'
     : registrations.find((reg) => reg.organization === clientGroup)?.expand?.organization?.name || 'One school';
-  const summary = [dayLabel(day), groupName, searchQuery.trim() && `search “${searchQuery.trim()}”`,
+  const summary = [day === 'all' ? '' : dayLabel(day), groupName,
     advanced ? `${advanced} more filter${advanced === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
   return (
     // relative z-20: the open filter lists must sit above the table, which also animates in.
@@ -99,6 +136,7 @@ export const CashierFilterBar: React.FC<CashierFilterBarProps> = ({
             </span>
           </button>
         ))}
+        {hidden && <div className="col-span-2 min-w-[16rem] flex-1 font-mono text-xs">{findRow('Search name, job №, ID…')}</div>}
         <button type="button" onClick={toggle} aria-expanded={!hidden} aria-controls="cashier-filter-rows"
           className="btn-tactile col-span-2 inline-flex min-h-[42px] items-center justify-center gap-1.5 border border-line bg-canvas px-3 text-[11px] font-black uppercase tracking-wider text-ink hover:border-gold cursor-pointer sm:ml-auto">
           <SlidersHorizontal className="size-3.5" aria-hidden="true" /> {hidden ? 'Show filters' : 'Hide filters'}
@@ -106,10 +144,21 @@ export const CashierFilterBar: React.FC<CashierFilterBarProps> = ({
         </button>
       </div>
 
-      {hidden ? (
+      {hidden ? (summary ? (
         <p role="status" className="m-0 text-[11px] text-neutral-600">
-          Filters hidden · showing <strong className="text-ink">{summary || 'everything'}</strong>
+          Filters on: <strong className="text-ink">{summary}</strong>
+          {(groupName || advanced > 0) && (
+            <button type="button" onClick={() => { onClientGroupChange(ALL_CLIENTS); onClearFilters(); }}
+              className="ml-2 font-bold text-gold-soft underline cursor-pointer">Clear</button>
+          )}
+          {hiddenByDay > 0 && (
+            <>
+              {' · '}<strong>{hiddenByDay}</strong> more on other days{' '}
+              <button type="button" onClick={() => onDayChange('all')} className="font-bold text-gold-soft underline cursor-pointer">Show all days</button>
+            </>
+          )}
         </p>
+      ) : null
       ) : <div id="cashier-filter-rows" className="space-y-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <DayFilter id="cashier-day" value={day} onChange={onDayChange} />
@@ -128,44 +177,11 @@ export const CashierFilterBar: React.FC<CashierFilterBarProps> = ({
       </div>
 
       <div className="font-mono text-xs">
-      <StudentDirectoryFilters
-        bare
-        query={searchQuery}
-        onQueryChange={onSearchChange}
-        searchPlaceholder="Search name, job number, registration or student ID…"
-        searchLabel="Search job orders"
-        quickFilter={(
+        {findRow('Search name, job number, registration or student ID…', (
           <div className="w-full sm:w-72 shrink-0">
             <ClientGroupFilter id="cashier-client-group" value={clientGroup} onChange={onClientGroupChange} registrations={registrations} />
           </div>
-        )}
-        sections={cashierFilterSections}
-        filters={filters}
-        options={filterOptions}
-        onToggleFilter={onToggleFilter}
-        onClearFilters={onClearFilters}
-        columns={cashierColumns}
-        visibleColumns={visibleColumns}
-        onToggleColumn={onToggleColumn}
-        onResetColumns={onResetColumns}
-        extra={(
-          <details className="group border-t border-neutral-200">
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 bg-canvas px-3 py-2 font-bold uppercase [&::-webkit-details-marker]:hidden">
-              <span>Quick Buttons</span>
-              <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 -rotate-90 group-open:rotate-0" />
-            </summary>
-            {quickButtonChoices.map(({ id, label }) => (
-              <label key={id} className="flex min-h-8 cursor-pointer items-center gap-2 px-3 py-1.5 hover:bg-canvas">
-                <input type="checkbox" checked={quickButtons.includes(id)} onChange={() => onToggleQuickButton(id)}
-                  disabled={!quickButtons.includes(id) && quickButtons.length >= maxQuickButtons}
-                  className="size-4 shrink-0 accent-gold" />
-                {label}
-              </label>
-            ))}
-            <p className="px-3 pb-2 text-[10px] text-neutral-500">Up to {maxQuickButtons} beside the main button. The rest are under ⋯.</p>
-          </details>
-        )}
-      />
+        ))}
       </div>
       </div>}
     </div>
