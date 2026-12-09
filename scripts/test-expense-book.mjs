@@ -11,6 +11,7 @@ import { HyperFormula } from 'hyperformula';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { module: book } = await runnerImport(join(repo, 'src/features/expenses/expenseBook.ts'), { configFile: false, root: repo, logLevel: 'silent' });
+const { module: bookStudio } = await runnerImport(join(repo, 'src/features/expenses/studioBook.ts'), { configFile: false, root: repo, logLevel: 'silent' });
 const { module: bytesModule } = await runnerImport(join(repo, 'src/utils/excelBytes.ts'), { configFile: false, root: repo, logLevel: 'silent' });
 
 const expense = (day, categoryId, category, description, amount, extra = {}) => ({
@@ -150,4 +151,73 @@ test('a changed day figure is caught by STATUS', async () => {
   const hf = HyperFormula.buildFromSheets({ EXPENSES: Array.from(grid, (row) => Array.from(row ?? [], (cell) => cell ?? null)) }, { licenseKey: 'gpl-v3' });
   assert.equal(hf.getCellValue({ sheet: 0, row: 2, col: 11 }), 'CHECK');
   assert.equal(hf.getCellValue({ sheet: 0, row: 1, col: 11 }), 'CHECK', 'and the GRAND TOTAL says so too');
+});
+
+// ---- the date sheets, the OVERALL sheets and the dropdown lists (src/features/expenses/studioBook.ts) ----
+const row = (o) => ({ level: 'shs', levelName: 'Senior High School', schoolId: 's', schoolName: 'S', schoolCode: 'S', cancelled: false, date: '2026-12-04 00:00:00.000Z', created: '2026-12-01 00:00:00.000Z', jobOrder: '00001', course: 'STEM', name: 'DOE, JANE', packageId: 'pA', packageCode: 'A', packageAmount: 259500, addOns: {}, due: 259500, payments: { full: 259500, additional: 0, down: 0, refunded: 0 }, ...o });
+const students = {
+  packages: [{ id: 'pA', code: 'A', name: 'Premium', amount: 2595 }, { id: 'pB', code: 'B', name: 'Standard', amount: 1995 }, { id: 'pC', code: 'C', name: 'SHS', amount: 1395 }],
+  addOns: [{ id: 'a1', code: 'MU', name: 'Make up', amount: 150, category: 'mua', share: 30 }, { id: 'a2', code: 'EP', name: 'Extra pose', amount: 350, category: 'studio' }],
+  rows: [
+    row({ id: 'r1', addOns: { a1: 15000, a2: 35000 }, due: 309500, payments: { full: 0, additional: 100000, down: 100000, refunded: 0, additionalOn: '2026-12-06' } }),
+    row({ id: 'r2', jobOrder: '00002', name: 'ROE, RICK', packageId: 'pB', packageCode: 'B', packageAmount: 199500, due: 189500, discount: 10000, level: 'college', levelName: 'College', payments: { full: 189500, additional: 0, down: 0, refunded: 5000 } }),
+    row({ id: 'r3', jobOrder: '00003', name: 'POE, PAT', date: '2026-12-05 00:00:00.000Z', packageAmount: 250000, due: 250000, payments: { full: 0, additional: 0, down: 50000, refunded: 0 } }),
+    row({ id: 'r4', jobOrder: '00004', cancelled: true }),
+  ],
+  mua: { lines: [{ jobId: 'r1', artistName: 'Reggie Cruz', service: 'Make up', sources: ['add_on:a1'] }], shared: [] },
+};
+
+test('date and OVERALL sheets: every formula recalculates, BALANCE ties to the job order, dropdowns and names exist', async () => {
+  const workbook = new ExcelJS.Workbook();
+  book.writeWholeBook(workbook, { ...input, students });
+  const read = new ExcelJS.Workbook();
+  await read.xlsx.load(await bytesModule.excelBytes(workbook));
+  assert.deepEqual(read.worksheets.map((s) => s.name), ['04-DEC-26', '05-DEC-26', 'FOR SHS-OVERALL', 'COLLEGE-OVERALL', 'EXPENSES', 'LISTS']);
+  assert.equal(read.getWorksheet('LISTS').state, 'hidden');
+  const sheets = {};
+  const formulas = [];
+  for (const sheet of read.worksheets) {
+    const grid = [];
+    sheet.eachRow({ includeEmpty: true }, (r, n) => {
+      const cells = [];
+      r.eachCell({ includeEmpty: true }, (cell, c) => {
+        const v = cell.value;
+        if (v instanceof Date) cells[c - 1] = (v.getTime() - Date.UTC(1899, 11, 30)) / 86400000;
+        else if (v && typeof v === 'object' && 'formula' in v) { cells[c - 1] = '=' + cell.formula; formulas.push({ sheet: sheet.name, r: n - 1, c: c - 1, saved: v.result, address: cell.address, formula: cell.formula }); }
+        else cells[c - 1] = v ?? null;
+      });
+      grid[n - 1] = cells;
+    });
+    sheets[sheet.name] = Array.from(grid, (r) => Array.from(r ?? [], (cell) => cell ?? null));
+  }
+  const names = { PACKAGECODE: 'LISTS!$A$3:$A$5', A: 'LISTS!$B$3', B: 'LISTS!$B$4', C_: 'LISTS!$B$5', ARTISTCODE: 'LISTS!$D$3:$D$3' };
+  const hf = HyperFormula.buildFromSheets(sheets, { licenseKey: 'gpl-v3' });
+  for (const [name, ref] of Object.entries(names)) hf.addNamedExpression(name, '=' + ref);
+  for (const f of formulas) {
+    const got = hf.getCellValue({ sheet: hf.getSheetId(f.sheet), row: f.r, col: f.c });
+    const saved = f.saved ?? 0;
+    assert.ok(typeof got === 'number' && typeof saved === 'number' ? Math.abs(got - saved) < 0.005 : got === saved, `${f.sheet}!${f.address} (=${f.formula}) saved ${JSON.stringify(saved)}, recalculates to ${JSON.stringify(got)}`);
+  }
+  // BALANCE = the job order's balance: total due − paid + refunded. Find the BALANCE column by its heading.
+  const day = read.getWorksheet('04-DEC-26');
+  const balanceCol = day.getRow(1).values.indexOf('BALANCE');
+  const balances = [4, 5].map((n) => hf.getCellValue({ sheet: hf.getSheetId('04-DEC-26'), row: n - 1, col: balanceCol - 1 }));
+  assert.deepEqual(balances, [3095 - 2000, 1895 - 1895 + 50], 'Jane: 3,095 − 1,000 down − 1,000 later; Rick: 1,895 due, paid in full, ₱50 refunded back');
+  assert.equal(day.getCell('E4').value, 'A');
+  assert.equal(read.getWorksheet('05-DEC-26').getCell('B4').value, '00003');
+  assert.ok(!JSON.stringify(sheets).includes('00004'), 'a cancelled order is on no sheet');
+  // Dropdowns: package code and full payment on each sheet, from the LISTS names.
+  const dv = day.dataValidations.model;
+  assert.ok(Object.values(dv).some((v) => v.formulae[0] === 'PACKAGECODE'));
+  assert.ok(Object.values(dv).some((v) => /INDIRECT\(SUBSTITUTE\(E4/.test(v.formulae[0])));
+  assert.ok(Object.values(dv).some((v) => v.formulae[0] === '"150, NMU"'));
+  const defined = read.definedNames.model.map((d) => d.name).sort();
+  assert.deepEqual(defined, ['A', 'ARTISTCODE', 'B', 'C_', 'PACKAGECODE']);
+  // Artist: Reggie Cruz gets ₱120 (₱150 less the ₱30 studio share).
+  assert.ok(formulas.some((f) => f.sheet === '04-DEC-26' && f.saved === 120));
+});
+
+test('workbook names are safe: C and R and cell-like codes get an underscore', () => {
+  const used = new Set();
+  assert.deepEqual(['A', 'C', 'R', 'BP', 'A1', 'C', 'p 1'].map((code) => bookStudio.safeName(code, used)), ['A', 'C_', 'R_', 'BP', 'A1_', 'C__2', 'P1_']);
 });

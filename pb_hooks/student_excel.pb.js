@@ -94,9 +94,15 @@ routerAdd("GET", "/api/studioflow/student-excel", (e) => {
       type: record.getString("payment_type"),
       status: record.getString("status"),
       amount: cents(record.getFloat("amount")),
+      created: record.getString("created"),
     }));
   });
 
+  // The Manila day a payment was recorded (the studio day, UTC+8), for the book's DATE PAID column.
+  const manilaDay = (value) => {
+    const time = Date.parse(String(value).replace(" ", "T"));
+    return Number.isFinite(time) ? new Date(time + 8 * 3600 * 1000).toISOString().slice(0, 10) : "";
+  };
   const paymentsByRegistration = new Map();
   for (const payment of payments) {
     // A refund or void marks the original transaction as reversed in the ledger.
@@ -104,7 +110,12 @@ routerAdd("GET", "/api/studioflow/student-excel", (e) => {
     const totals = paymentsByRegistration.get(payment.registration) || { full: 0, additional: 0, down: 0, refunded: 0 };
     if (payment.type === "full" || payment.type === "balance_settlement") totals.full += payment.amount;
     else if (payment.type === "initial") totals.down += payment.amount;
-    else totals.additional += payment.amount;
+    else {
+      totals.additional += payment.amount;
+      // The day of the latest later payment (the Expense book's "date paid with the balance").
+      const day = manilaDay(payment.created);
+      if (day && day > (totals.additionalOn || "")) totals.additionalOn = day;
+    }
     paymentsByRegistration.set(payment.registration, totals);
   }
   // Money given back (refunds) is shown in its own column and taken off the total paid.

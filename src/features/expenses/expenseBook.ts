@@ -3,6 +3,9 @@ import type { PaymentRecord, RefundRecord } from '../../types';
 import { countedPayment } from '../../utils/revenue';
 import { downloadBlob } from '../../utils/downloadBlob';
 import { excelBytes } from '../../utils/excelBytes';
+import type { StudentExcelData } from '../admin/studentExcel';
+import { borrow } from './bookStyle';
+import { writeLists, writeStudioSheets } from './studioBook';
 import { studioDayOf } from '../../utils/studioDay';
 import type { Expense } from './expenses';
 
@@ -117,8 +120,9 @@ export function systemFigures({ expenses, payments, refunds, range }: Pick<BookI
   return { expenses: spent, sales: received - given, net: received - given - spent };
 }
 
-const PESO = '"₱"#,##0.00;[Red]-"₱"#,##0.00';
-const COLOR = { wages: 'FF7030A0', com: 'FF0070C0', operating: 'FF7030A0', misc: 'FF0070C0', total: 'FF2E7D32', sales: 'FFC00000', net: 'FF0070C0', extra: 'FFC00000' };
+// The owner's EXPENSES sheet: accounting numbers without a peso sign, and its heading colours.
+const PESO = '_-* #,##0.00_-;-* #,##0.00_-;_-* "-"??_-;_-@_-';
+const COLOR = { wages: 'FF7030A0', com: 'FF7030A0', operating: 'FF7030A0', misc: 'FF7030A0', total: 'FF339933', sales: 'FFFF0000', net: 'FF0000FF', extra: 'FF0000FF' };
 const dayDate = (day: string) => {
   const [year, month, date] = day.split('-').map(Number);
   return new Date(Date.UTC(year, month - 1, date));
@@ -126,31 +130,43 @@ const dayDate = (day: string) => {
 const pesos = (value: number) => value / 100;
 
 /** Builds the workbook (exceljs is loaded here, so screens import this file lazily on click). */
-export async function buildExpenseBookWorkbook(input: BookInput & { studio?: string; period?: string }): Promise<Workbook> {
+export type BookWorkbookInput = BookInput & { studio?: string; period?: string; students?: StudentExcelData };
+
+/**
+ * The owner's workbook: the date sheets and OVERALL sheets (when the student data is given, studioBook.ts), then
+ * EXPENSES, then the hidden LISTS sheet behind the dropdowns.
+ */
+export async function buildExpenseBookWorkbook(input: BookWorkbookInput): Promise<Workbook> {
   const { default: { Workbook } } = await import('exceljs');
   const workbook = new Workbook();
-  writeExpenseBook(workbook, input);
+  writeWholeBook(workbook, input);
   return workbook;
+}
+
+/** The sheets in the owner's order (no library import, so a test can hand it any exceljs Workbook). */
+export function writeWholeBook(workbook: Workbook, input: BookWorkbookInput) {
+  const context = input.students ? writeStudioSheets(workbook, input.students, input.range, new Set(['expenses', 'lists'])).context : undefined;
+  const written = writeExpenseBook(workbook, input);
+  if (context) writeLists(workbook, context);
+  return { ...written, context };
 }
 
 export function writeExpenseBook(workbook: Workbook, input: BookInput & { studio?: string; period?: string }) {
   const days = buildBookDays(input);
   const sheet = workbook.addWorksheet('EXPENSES', {
-    views: [{ state: 'frozen', ySplit: 2 }],
-    properties: { tabColor: { argb: 'FF2F5D50' } },
+    views: [{ state: 'frozen', ySplit: 2, zoomScale: 75, zoomScaleNormal: 75 }],
   });
-  const widths = [15, 40, 14, 16, 16, 18, 16, 17, 17, 17, 16, 10, 12];
+  const widths = [15.71, 31.71, 14.29, 15.43, 15.43, 17, 15.43, 15.43, 15.86, 19.29, 36.86, 11.14, 12];
   sheet.columns = widths.map((width) => ({ width }));
   const headers = ['DATE', 'DESCRIPTION', 'AMOUNT', 'TOTAL WAGES', 'COM', 'OPERATING EXPENSES', 'MISC EXPENSES', 'TOTAL EXPENSES', 'SALES', 'NET SALES', 'EXTRA PAYMENT', 'STATUS', 'COLUMN'];
-  const colors = ['FF000000', 'FF000000', 'FF000000', COLOR.wages, COLOR.com, COLOR.operating, COLOR.misc, COLOR.total, COLOR.sales, COLOR.net, COLOR.extra, 'FF595959', 'FF7A7A7A'];
+  const colors = ['FF000000', 'FF000000', 'FF000000', COLOR.wages, COLOR.com, COLOR.operating, COLOR.misc, COLOR.total, COLOR.sales, COLOR.net, COLOR.extra, 'FF00B050', 'FF7A7A7A'];
   const head = sheet.addRow(headers);
-  head.height = 46;
-  head.eachCell((cell, column) => {
-    cell.font = { bold: true, size: column <= 3 ? 14 : 12, color: { argb: colors[column - 1] } };
-    cell.alignment = { horizontal: column <= 2 ? 'left' : 'center', vertical: 'bottom', wrapText: true };
-  });
+  head.height = 57.75;
+  // The owner's own heading row and GRAND TOTAL row (fonts, colours, borders), so the sheet looks like theirs.
+  for (let column = 1; column <= 12; column++) borrow(head.getCell(column), `xA1`.replace('A', String.fromCharCode(64 + column)));
+  head.getCell(13).font = { bold: true, size: 9, color: { argb: 'FF7A7A7A' } };
   const grand = sheet.addRow(['GRAND TOTAL']);
-  grand.font = { bold: true };
+  grand.height = 16.5;
 
   const money = (cell: { numFmt?: string }) => { cell.numFmt = PESO; };
   const first = 3;
@@ -213,13 +229,11 @@ export function writeExpenseBook(workbook: Workbook, input: BookInput & { studio
   grand.getCell('L').value = {
     formula: `IF(AND(COUNTIF($L$${first}:$L$${last},"CHECK")=0,ROUND(SUM(D2:G2)-H2,2)=0),"OK","CHECK")`, result: 'OK',
   };
-  grand.height = 22;
-  grand.eachCell({ includeEmpty: true }, (cell, column) => {
-    if (column > 12) return;
-    cell.font = { bold: true, size: 12, color: { argb: colors[column - 1] } };
-    cell.border = { top: { style: 'medium' }, bottom: { style: 'medium' } };
+  for (let column = 1; column <= 12; column++) {
+    const cell = grand.getCell(column);
+    borrow(cell, `xA2`.replace('A', String.fromCharCode(64 + column)));
     if (column >= 4 && column <= 11) money(cell);
-  });
+  }
   grand.getCell('L').alignment = { horizontal: 'center' };
   sheet.addConditionalFormatting({
     ref: `L2:L${last}`,
@@ -276,9 +290,9 @@ export function writeExpenseBook(workbook: Workbook, input: BookInput & { studio
 }
 
 /** Builds the file and saves it. */
-export async function downloadExpenseBook(input: BookInput & { studio?: string; period?: string }) {
+export async function downloadExpenseBook(input: BookWorkbookInput) {
   const bytes = await excelBytes(await buildExpenseBookWorkbook(input));
   const file = new Blob([new Uint8Array(bytes)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   const { from, to } = input.range;
-  downloadBlob(file, `StudioFlow-Expenses-${from || 'start'}_to_${to || 'now'}.xlsx`);
+  downloadBlob(file, `StudioFlow-Book-${from || 'start'}_to_${to || 'now'}.xlsx`);
 }

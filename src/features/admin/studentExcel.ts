@@ -60,7 +60,7 @@ export interface StudentExcelRow {
   /** Job order total, in centavos. */
   due: number;
   /** Counted payments (voided excluded) and refunds given back, in centavos. */
-  payments: { full: number; additional: number; down: number; refunded?: number };
+  payments: { full: number; additional: number; down: number; refunded?: number; additionalOn?: string };
 }
 
 /** Money out (pb_hooks/studio_expenses.js), for the master export's EXPENSES sheet. */

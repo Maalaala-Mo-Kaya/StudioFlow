@@ -6,6 +6,7 @@ import { pb } from '../../db/pocketbase';
 import { STUDIO_INFO } from '../../constants/studio';
 import { studioDayOf } from '../../utils/studioDay';
 import type { PaymentRecord, RefundRecord } from '../../types';
+import type { StudentExcelData } from '../admin/studentExcel';
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable';
 import { stationButton, stationCard } from '../workflow/StationLayout';
 import { peso } from '../cashier/dayClose';
@@ -48,19 +49,25 @@ export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ rows, loading, ref
     setBookBusy(true);
     setReceiptError('');
     try {
-      const [{ downloadExpenseBook }, categories, payments, refunds, orders] = await Promise.all([
+      const [{ downloadExpenseBook }, categories, payments, refunds, orders, students] = await Promise.all([
         import('./expenseBook'),
         loadCategories(),
         pb.collection('payments').getFullList<PaymentRecord>({ fields: 'id,registration,amount,status,created', requestKey: null }),
         pb.collection('refunds').getFullList<RefundRecord>({ fields: 'id,registration,amount,created', requestKey: null }),
         pb.collection('registrations').getFullList<{ id: string; created: string }>({ fields: 'id,created', requestKey: null }),
+        // The clients behind the date sheets and the OVERALL sheets (the same data as the Overall Excel).
+        pb.send<Partial<StudentExcelData> | null>('/api/studioflow/student-excel', { method: 'GET', cache: 'no-store' }),
       ]);
+      if (!Array.isArray(students?.packages) || !Array.isArray(students?.addOns) || !Array.isArray(students?.rows)) {
+        throw new Error('The server could not send the client list. Update the server, then try again.');
+      }
       await downloadExpenseBook({
         expenses: rows,
         columnOfCategory: Object.fromEntries(categories.map((item) => [item.id, item.sheet_column ?? ''])),
         payments, refunds,
         orderDay: new Map(orders.map((order) => [order.id, studioDayOf(order.created)])),
         range,
+        students: { packages: students.packages, addOns: students.addOns, rows: students.rows, mua: Array.isArray(students.mua?.lines) && Array.isArray(students.mua?.shared) ? students.mua : undefined },
         studio: STUDIO_INFO.name,
         period: range.from || range.to ? `${range.from || 'start'} to ${range.to || 'now'}` : 'all time',
       });
@@ -135,8 +142,8 @@ export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ rows, loading, ref
           <button type="button" className={`${stationButton} !bg-panel !text-ink`} onClick={() => setRange({ from: '', to: '' })}>All</button>
           <button type="button" className={`${stationButton} !bg-panel !text-ink`} onClick={() => setEditingCategories(true)}><Tags className="size-3.5" aria-hidden="true" /> Categories</button>
           <button type="button" className={`${stationButton} !bg-panel !text-ink`} disabled={bookBusy} onClick={() => void exportBook()}
-            title="One Excel sheet in the owner's layout: wages, COM, operating, misc, sales and net sales per day, checked against StudioFlow">
-            <FileSpreadsheet className="size-3.5" aria-hidden="true" /> {bookBusy ? 'Building…' : 'Expense book (Excel)'}</button>
+            title="The owner's workbook: a sheet per pictorial date, the OVERALL sheets and EXPENSES, with the dropdowns and formulas">
+            <FileSpreadsheet className="size-3.5" aria-hidden="true" /> {bookBusy ? 'Building…' : 'Studio book (Excel)'}</button>
           <button type="button" className={stationButton} onClick={() => setAdding(true)}><Plus className="size-3.5" aria-hidden="true" /> Record expense</button>
         </div>
       </div>
