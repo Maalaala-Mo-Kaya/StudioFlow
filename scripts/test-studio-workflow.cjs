@@ -4075,6 +4075,10 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     const categories = (await send(records('expense_categories') + '?perPage=100&sort=sort', { token: cashier })).payload.items;
     assert.deepEqual(categories.slice(0, 2).map((item) => item.name), ['Food & Meals', 'Necessities & Supplies']);
     const food = categories[0];
+    // The expense book's columns (migration 1793808300): each category says where its expenses go.
+    const columnOf = Object.fromEntries(categories.map((item) => [item.name, item.sheet_column]));
+    assert.deepEqual([columnOf['Food & Meals'], columnOf['Salaries & Wages'], columnOf.Other, columnOf.Allowance, columnOf['Commission / Shares']],
+      ['operating', 'wages', 'misc', 'wages', 'com']);
     await send(records('expense_categories'), { method: 'POST', token: cashier, status: 400, body: { name: 'Cashier made' } });
     assert.ok(!(await send(records('expense_categories') + '?perPage=100', { token: admin })).payload.items.some((item) => item.name === 'Cashier made'));
     await send(api + '/expenses', { token: photographer, status: 403 });

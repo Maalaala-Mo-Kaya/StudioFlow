@@ -49,6 +49,8 @@ export interface ExpenseCategory {
   name: string;
   sort: number;
   is_active: boolean;
+  /** Where its expenses go in the expense book: wages, com, operating or misc ('' = misc). */
+  sheet_column?: string;
 }
 
 export interface NewExpense {

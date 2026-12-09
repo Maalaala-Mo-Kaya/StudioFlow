@@ -1,7 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { Image as ImageIcon, Plus, Receipt, Tags } from 'lucide-react';
+import { FileSpreadsheet, Image as ImageIcon, Plus, Receipt, Tags } from 'lucide-react';
 import { useWorkflowData, workflowError } from '../../hooks/useWorkflowData';
 import { Modal } from '../../components/common/Modal';
+import { pb } from '../../db/pocketbase';
+import { STUDIO_INFO } from '../../constants/studio';
+import { studioDayOf } from '../../utils/studioDay';
+import type { PaymentRecord, RefundRecord } from '../../types';
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable';
 import { stationButton, stationCard } from '../workflow/StationLayout';
 import { peso } from '../cashier/dayClose';
@@ -9,7 +13,7 @@ import { ExpenseForm } from './ExpenseForm';
 import { ExpenseCategoriesModal } from './ExpenseCategoriesModal';
 import { VoidExpenseModal } from './VoidExpenseModal';
 import { AttachReceiptButton } from './AttachReceiptButton';
-import { PAID_FROM_LABEL, byCategory, expensesTotal, manilaToday, openReceipt, type Expense, type ExpenseList } from './expenses';
+import { PAID_FROM_LABEL, byCategory, loadCategories, expensesTotal, manilaToday, openReceipt, type Expense, type ExpenseList } from './expenses';
 
 interface ExpensesPanelProps {
   rows: readonly Expense[];
@@ -37,6 +41,35 @@ export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ rows, loading, ref
   const [editingCategories, setEditingCategories] = useState(false);
   const [voiding, setVoiding] = useState<Expense | null>(null);
   const [receiptError, setReceiptError] = useState('');
+  const [bookBusy, setBookBusy] = useState(false);
+  // The owner's expense book (Excel, one sheet): the expenses of these dates by column, with sales and net
+  // sales per day, reconciled with the system (src/features/expenses/expenseBook.ts, loaded on click).
+  const exportBook = async () => {
+    setBookBusy(true);
+    setReceiptError('');
+    try {
+      const [{ downloadExpenseBook }, categories, payments, refunds, orders] = await Promise.all([
+        import('./expenseBook'),
+        loadCategories(),
+        pb.collection('payments').getFullList<PaymentRecord>({ fields: 'id,registration,amount,status,created', requestKey: null }),
+        pb.collection('refunds').getFullList<RefundRecord>({ fields: 'id,registration,amount,created', requestKey: null }),
+        pb.collection('registrations').getFullList<{ id: string; created: string }>({ fields: 'id,created', requestKey: null }),
+      ]);
+      await downloadExpenseBook({
+        expenses: rows,
+        columnOfCategory: Object.fromEntries(categories.map((item) => [item.id, item.sheet_column ?? ''])),
+        payments, refunds,
+        orderDay: new Map(orders.map((order) => [order.id, studioDayOf(order.created)])),
+        range,
+        studio: STUDIO_INFO.name,
+        period: range.from || range.to ? `${range.from || 'start'} to ${range.to || 'now'}` : 'all time',
+      });
+    } catch (err) {
+      setReceiptError(workflowError(err));
+    } finally {
+      setBookBusy(false);
+    }
+  };
   const showReceipt = (row: Expense) => {
     setReceiptError('');
     openReceipt(row).catch((err) => setReceiptError(workflowError(err)));
@@ -101,6 +134,9 @@ export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ rows, loading, ref
           <button type="button" className={`${stationButton} !bg-panel !text-ink`} onClick={() => setRange({ from: today.slice(0, 8) + '01', to: today })}>This month</button>
           <button type="button" className={`${stationButton} !bg-panel !text-ink`} onClick={() => setRange({ from: '', to: '' })}>All</button>
           <button type="button" className={`${stationButton} !bg-panel !text-ink`} onClick={() => setEditingCategories(true)}><Tags className="size-3.5" aria-hidden="true" /> Categories</button>
+          <button type="button" className={`${stationButton} !bg-panel !text-ink`} disabled={bookBusy} onClick={() => void exportBook()}
+            title="One Excel sheet in the owner's layout: wages, COM, operating, misc, sales and net sales per day, checked against StudioFlow">
+            <FileSpreadsheet className="size-3.5" aria-hidden="true" /> {bookBusy ? 'Building…' : 'Expense book (Excel)'}</button>
           <button type="button" className={stationButton} onClick={() => setAdding(true)}><Plus className="size-3.5" aria-hidden="true" /> Record expense</button>
         </div>
       </div>

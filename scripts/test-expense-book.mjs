@@ -1,0 +1,153 @@
+// Expense book (src/features/expenses/expenseBook.ts): the owner's one-sheet expense layout. Builds the
+// workbook from fixed records, recalculates every formula with HyperFormula (dev dependency, never
+// shipped) and checks the figures by hand. Run: npm run test:expensebook
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { runnerImport } from 'vite';
+import ExcelJS from 'exceljs';
+import { HyperFormula } from 'hyperformula';
+
+const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
+const { module: book } = await runnerImport(join(repo, 'src/features/expenses/expenseBook.ts'), { configFile: false, root: repo, logLevel: 'silent' });
+const { module: bytesModule } = await runnerImport(join(repo, 'src/utils/excelBytes.ts'), { configFile: false, root: repo, logLevel: 'silent' });
+
+const expense = (day, categoryId, category, description, amount, extra = {}) => ({
+  id: `${day}-${description}`, no: 'EX', day, categoryId, category, description, amount, voided: false, ...extra,
+});
+const columnOfCategory = { food: 'operating', share: 'com', allow: 'wages', other: 'misc', unset: '' };
+const expenses = [
+  // Dec 4 is the owner's own example: 450 + 537 operating, 16,800 COM, 775 + 300 + 300 wages.
+  expense('2026-12-04', 'allow', 'Allowance', 'MIKAY 3*300', 775),
+  expense('2026-12-04', 'food', 'Food & Meals', 'LUNCH 9*50', 450),
+  expense('2026-12-04', 'food', 'Food & Meals', 'SNACKS & TRASHBAG', 537),
+  expense('2026-12-04', 'share', 'Commission / Shares', 'SHARE 84*200', 16800),
+  expense('2026-12-04', 'allow', 'Allowance', 'DIVINA', 300),
+  expense('2026-12-04', 'allow', 'Allowance', 'OPIC', 300),
+  expense('2026-12-04', 'food', 'Food & Meals', 'TYPO', 99999, { voided: true, voidReason: 'Twice' }),
+  expense('2026-12-05', 'other', 'Other', 'PARKING', 150.5),
+  expense('2026-12-05', 'unset', 'Old category', 'NO COLUMN', 20),
+  expense('2026-12-06', 'food', 'Food & Meals', 'OUTSIDE THE DATES', 5000),
+];
+const payment = (id, registration, amount, created, status = 'completed') => ({ id, registration, amount, created, status });
+const payments = [
+  payment('p1', 'a', 59500, '2026-12-04 01:00:00.000Z'),       // Dec 4 09:00 Manila
+  payment('p2', 'b', 38245, '2026-12-03 17:00:00.000Z'),       // Dec 4 01:00 Manila (UTC day is Dec 3)
+  payment('p3', 'c', 500, '2026-12-04 15:59:00.000Z'),       // Dec 4 23:59 Manila
+  payment('p4', 'a', 7000, '2026-12-04 16:00:00.000Z'),        // Dec 5 00:00 Manila, a balance on an earlier order
+  payment('p5', 'c', 500, '2026-12-04 03:00:00.000Z', 'voided'), // voided: not counted
+  payment('p6', 'd', 9999, '2026-12-01 01:00:00.000Z'),        // before the dates
+];
+const refunds = [{ id: 'r1', registration: 'b', amount: 1000, created: '2026-12-05 02:00:00.000Z' }];
+const orderDay = new Map([['a', '2026-12-04'], ['b', '2026-12-04'], ['c', '2026-12-04'], ['d', '2026-11-30']]);
+// a, b and c registered on Dec 4, so p4 (Dec 5, order a) is the only extra payment.
+const input = { expenses, columnOfCategory, payments, refunds, orderDay, range: { from: '2026-12-04', to: '2026-12-05' } };
+
+test('per day: wages, COM, operating, misc; total expenses; sales; net sales; extra payment', () => {
+  const [dec4, dec5, ...more] = book.buildBookDays(input);
+  assert.equal(more.length, 0, 'Dec 6 is outside the dates, Dec 1 is before them.');
+  assert.deepEqual([dec4.day, dec4.wages, dec4.com, dec4.operating, dec4.misc], ['2026-12-04', 137500, 1680000, 98700, 0]);
+  assert.equal(dec4.expenses, 1916200, '1,375 + 16,800 + 987 = 19,162 (the owner\'s sheet)');
+  assert.equal(dec4.sales, 9824500, '59,500 + 38,245 + 500, the voided payment left out, Manila day (not UTC)');
+  assert.equal(dec4.net, 9824500 - 1916200);
+  assert.equal(dec4.extra, 0);
+  assert.deepEqual([dec5.operating, dec5.misc, dec5.expenses], [0, 15050 + 2000, 17050], 'a category with no column goes to MISC');
+  assert.equal(dec5.sales, 700000 - 100000, 'payment of the Manila day less the refund given that day');
+  assert.equal(dec5.extra, 700000, 'a balance paid on an order registered the day before');
+});
+
+test('lines are grouped by column and category; a voided expense is not a line', () => {
+  const [dec4] = book.buildBookDays(input);
+  assert.deepEqual(dec4.lines.map((line) => line.description), ['LUNCH 9*50', 'SNACKS & TRASHBAG', 'SHARE 84*200', 'MIKAY 3*300', 'DIVINA', 'OPIC']);
+});
+
+test('the system figures are worked out without the day split and agree with the sheet', () => {
+  const days = book.buildBookDays(input);
+  const system = book.systemFigures(input);
+  assert.equal(system.expenses, days.reduce((sum, day) => sum + day.expenses, 0));
+  assert.equal(system.sales, days.reduce((sum, day) => sum + day.sales, 0));
+  assert.equal(system.net, days.reduce((sum, day) => sum + day.net, 0));
+});
+
+test('the workbook: layout, formulas recalculate to the saved results, every check says OK', async () => {
+  const workbook = new ExcelJS.Workbook();
+  book.writeExpenseBook(workbook, { ...input, studio: 'Test', period: 'Dec 4-5' });
+  const bytes = await bytesModule.excelBytes(workbook);
+  const read = new ExcelJS.Workbook();
+  await read.xlsx.load(bytes);
+  assert.deepEqual(read.worksheets.map((sheet) => sheet.name), ['EXPENSES']);
+  const sheet = read.worksheets[0];
+  assert.deepEqual(sheet.getRow(1).values.slice(1, 13), ['DATE', 'DESCRIPTION', 'AMOUNT', 'TOTAL WAGES', 'COM', 'OPERATING EXPENSES', 'MISC EXPENSES', 'TOTAL EXPENSES', 'SALES', 'NET SALES', 'EXTRA PAYMENT', 'STATUS']);
+  assert.equal(sheet.getCell('A2').value, 'GRAND TOTAL');
+  assert.equal(sheet.views[0].ySplit, 2);
+
+  const grid = [];
+  const formulas = [];
+  sheet.eachRow({ includeEmpty: true }, (row, r) => {
+    const cells = [];
+    row.eachCell({ includeEmpty: true }, (cell, c) => {
+      const v = cell.value;
+      let out = null;
+      if (v instanceof Date) out = (v.getTime() - Date.UTC(1899, 11, 30)) / 86400000;
+      else if (v && typeof v === 'object' && 'formula' in v) {
+        out = '=' + cell.formula;
+        formulas.push({ r: r - 1, c: c - 1, address: cell.address, saved: v.result, formula: cell.formula });
+      } else if (typeof v === 'string' && v.startsWith('=')) out = "'" + v;
+      else out = v ?? null;
+      cells[c - 1] = out;
+    });
+    grid[r - 1] = cells;
+  });
+  const hf = HyperFormula.buildFromSheets({ EXPENSES: Array.from(grid, (row) => Array.from(row ?? [], (cell) => cell ?? null)) }, { licenseKey: 'gpl-v3' });
+  const id = hf.getSheetId('EXPENSES');
+  const at = (address) => {
+    const cell = sheet.getCell(address);
+    return hf.getCellValue({ sheet: id, row: cell.row - 1, col: cell.col - 1 });
+  };
+  for (const f of formulas) {
+    const got = hf.getCellValue({ sheet: id, row: f.r, col: f.c });
+    const saved = f.saved ?? 0;
+    const same = typeof got === 'number' && typeof saved === 'number' ? Math.abs(got - saved) < 0.005 : got === saved;
+    assert.ok(same, `${f.address} (=${f.formula}) saved ${JSON.stringify(saved)}, recalculates to ${JSON.stringify(got)}`);
+  }
+  // GRAND TOTAL = the days added up; net sales worked out again; status OK.
+  assert.deepEqual(['D2', 'E2', 'F2', 'G2', 'H2', 'I2', 'J2', 'K2', 'L2'].map(at),
+    [1375, 16800, 987, 170.5, 19162 + 170.5, 98245 + 6000, 98245 + 6000 - 19162 - 170.5, 7000, 'OK']);
+  assert.equal(at('H3'), 19162, 'Dec 4 TOTAL EXPENSES');
+  assert.equal(at('J3'), 79083, 'Dec 4 NET SALES (the owner\'s sheet)');
+  // The reconciliation lines: every difference is 0 and says OK.
+  const found = [];
+  sheet.eachRow((row) => { if (typeof row.getCell(2).value === 'string' && /^(Expenses|Sales|Net sales) \(/.test(row.getCell(2).value)) found.push(row.number); });
+  assert.equal(found.length, 3);
+  for (const row of found) assert.deepEqual([at(`E${row}`), at(`F${row}`)], [0, 'OK']);
+  // The voided expense is listed apart and not counted.
+  const text = [];
+  sheet.eachRow((row) => text.push(String(row.getCell(2).value ?? '')));
+  assert.ok(text.some((line) => line.startsWith('TYPO · VOIDED: Twice')));
+  assert.ok(!text.some((line) => line.startsWith('OUTSIDE THE DATES')));
+});
+
+test('a changed day figure is caught by STATUS', async () => {
+  const workbook = new ExcelJS.Workbook();
+  book.writeExpenseBook(workbook, input);
+  const sheet = workbook.worksheets[0];
+  // Someone types over a day's operating total: the lines no longer add up to TOTAL EXPENSES.
+  sheet.getCell('F3').value = 1;
+  const bytes = await bytesModule.excelBytes(workbook);
+  const read = new ExcelJS.Workbook();
+  await read.xlsx.load(bytes);
+  const grid = [];
+  read.worksheets[0].eachRow({ includeEmpty: true }, (row, r) => {
+    const cells = [];
+    row.eachCell({ includeEmpty: true }, (cell, c) => {
+      const v = cell.value;
+      cells[c - 1] = v instanceof Date ? (v.getTime() - Date.UTC(1899, 11, 30)) / 86400000
+        : v && typeof v === 'object' && 'formula' in v ? '=' + cell.formula : v ?? null;
+    });
+    grid[r - 1] = cells;
+  });
+  const hf = HyperFormula.buildFromSheets({ EXPENSES: Array.from(grid, (row) => Array.from(row ?? [], (cell) => cell ?? null)) }, { licenseKey: 'gpl-v3' });
+  assert.equal(hf.getCellValue({ sheet: 0, row: 2, col: 11 }), 'CHECK');
+  assert.equal(hf.getCellValue({ sheet: 0, row: 1, col: 11 }), 'CHECK', 'and the GRAND TOTAL says so too');
+});
