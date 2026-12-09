@@ -133,8 +133,7 @@ const pesos = (value: number) => value / 100;
 export type BookWorkbookInput = BookInput & { studio?: string; period?: string; students?: StudentExcelData };
 
 /**
- * The owner's workbook: the date sheets and OVERALL sheets (when the student data is given, studioBook.ts), then
- * EXPENSES, then the hidden LISTS sheet behind the dropdowns.
+ * The owner's workbook: EXPENSES first, then the date sheets and OVERALL sheets (when the student data is given, studioBook.ts), then the hidden LISTS sheet behind the dropdowns.
  */
 export async function buildExpenseBookWorkbook(input: BookWorkbookInput): Promise<Workbook> {
   const { default: { Workbook } } = await import('exceljs');
@@ -145,8 +144,8 @@ export async function buildExpenseBookWorkbook(input: BookWorkbookInput): Promis
 
 /** The sheets in the owner's order (no library import, so a test can hand it any exceljs Workbook). */
 export function writeWholeBook(workbook: Workbook, input: BookWorkbookInput) {
-  const context = input.students ? writeStudioSheets(workbook, input.students, input.range, new Set(['expenses', 'lists'])).context : undefined;
   const written = writeExpenseBook(workbook, input);
+  const context = input.students ? writeStudioSheets(workbook, input.students, input.range, new Set(['expenses', 'lists'])).context : undefined;
   if (context) writeLists(workbook, context);
   return { ...written, context };
 }
