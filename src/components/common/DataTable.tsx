@@ -59,6 +59,8 @@ type DataTableProps<Row, Id extends string> = {
   /** Place the detail toggle in a specific visible column and display a text label. */
   detailsColumnId?: Id;
   renderCompactRow?: (row: Row) => ReactNode;
+  /** Screen width under which the compact rows replace the table (default md). */
+  compactBelow?: 'md' | 'xl';
   rowClassName?: (row: Row) => string;
   className?: string;
   viewportClassName?: string;
@@ -86,7 +88,7 @@ export function DataTable<Row, Id extends string = string>({
   mode = 'client', totalItems, loading = false, refreshing = false, error, onRetry, loadingMessage = 'Loading records…',
   emptyMessage = 'No records available.', filteredEmptyMessage = 'No records match the selected filters.',
   searching = false, searchEmptyMessage = 'No records match your search.',
-  filtered = false, toolbar, footer, onRowClick, renderExpanded, expansion, detailsColumnId, renderCompactRow,
+  filtered = false, toolbar, footer, onRowClick, renderExpanded, expansion, detailsColumnId, renderCompactRow, compactBelow = 'md',
   rowClassName, className = '', viewportClassName = '', tableClassName = '', headerClassName = '',
 }: DataTableProps<Row, Id>) {
   const id = useId();
@@ -175,7 +177,7 @@ export function DataTable<Row, Id extends string = string>({
         </div>
       ) : toolbar}
       <div ref={viewport} role="region" aria-label={label} tabIndex={0}
-        className={`@container min-w-0 flex-auto overflow-auto [scrollbar-gutter:stable] ${pagination !== false || loading ? 'min-h-44' : ''} focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gold ${renderCompactRow ? 'hidden md:block' : ''} ${viewportClassName}`}>
+        className={`@container min-w-0 flex-auto overflow-auto [scrollbar-gutter:stable] ${pagination !== false || loading ? 'min-h-44' : ''} focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gold ${renderCompactRow ? (compactBelow === 'xl' ? 'hidden xl:block' : 'hidden md:block') : ''} ${viewportClassName}`}>
         <table aria-label={label} style={{ width: `max(100%, ${minimumWidth}px)` }}
           className={`studio-data-table table-fixed border-separate border-spacing-0 text-left text-xs ${tableClassName}`}>
           <colgroup>{visible.map((column, index) => {
@@ -262,7 +264,7 @@ export function DataTable<Row, Id extends string = string>({
         </table>
       </div>
       {renderCompactRow && (
-        <div className="grid min-w-0 gap-4 p-3 md:hidden">
+        <div className={`grid min-w-0 gap-4 p-3 ${compactBelow === 'xl' ? 'md:grid-cols-2 xl:hidden' : 'md:hidden'}`}>
           {blocked ? <>
             <DataFeedback {...feedback} emptyMessage={empty} className="p-3 text-center" />
             {loading && Array.from({ length: Math.min(2, pageState.pageSize) }, (_, index) => (

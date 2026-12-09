@@ -1026,10 +1026,14 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   // GCash / Maya / card need the reference number.
   await pay(retried, 500, 'initial', 400, { payment_method: 'gcash', client_key: 'no-ref-' + key });
   await pay(retried, 500, 'initial', 200, { payment_method: 'gcash', cash_tendered: 5000, client_key: key, remarks: ' GC 1234567890 ' });
+  // The same reference can't pay twice, however it is spaced or capitalised.
+  await pay(retried, 100, 'additional', 400, { payment_method: 'gcash', client_key: 'same-ref-' + key, remarks: 'gc1234567890' });
   await pay(retried, 100, 'additional', 200, { client_key: 'other-' + key });
   await pay(retried, 100, 'additional', 400, { client_key: 'other-' + key });
   const found = (await send(records('payments') + '?filter=' + encodeURIComponent(`client_key = '${key}'`), { token: cashier })).payload.items;
   assert.deepEqual(found.map((item) => [item.amount, item.cash_tendered, item.change_amount]), [[500, 0, 0]]);
+  // The name on the receipt is the account's, not what the request typed.
+  assert.notEqual(found[0].cashier_name, 'Test cashier');
   assert.equal((await registrations(retried)).payload.balance, 400);
   const waitingFor = async (student) => (await queue(artists[2])).filter((row) => row.id === student.id);
   await patchCatalog('packages', prepared, { is_active: false });

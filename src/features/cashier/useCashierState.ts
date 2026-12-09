@@ -12,11 +12,13 @@ import { dayOf, type DayChoice } from '../../utils/dayChoice';
 import { randomId } from '../../utils/randomId';
 import { refreshClientDocuments } from '../receipts/clientDocuments';
 import { isReadyForRelease } from '../../utils/releaseReadiness';
+import { refundableOf } from './refund';
 import { ALL_CLIENTS, matchesClientGroup } from '../../utils/clientGroup';
 import type { CashierPaymentIntent } from './components/PaymentModal';
 import {
   cashierFilterOptions, defaultCashierColumns, emptyCashierFilters, matchesCashierFilters,
   type CashierColumnId, type CashierFilterKey, type CashierFilters,
+  defaultQuickButtons, maxQuickButtons, quickButtonChoices, type QuickButtonId,
 } from './cashierFilters';
 
 export type CollectionMode = 'full' | 'initial' | 'additional';
@@ -29,7 +31,7 @@ export function canUseCollectionMode(reg: Registration, mode: CollectionMode) {
   return toCentavos(reg.balance) > 0 && (mode === 'additional' || received <= 0);
 }
 
-export type CashierTab = 'pending' | 'paid' | 'balances' | 'ready';
+export type CashierTab = 'pending' | 'paid' | 'balances' | 'ready' | 'refunds';
 
 const CASHIER_COLUMNS_KEY = 'studioflow.cashier.visibleColumns';
 /** Every column the device knew when the choice was saved: a column added since shows once, then follows the choice. */
@@ -48,6 +50,19 @@ function readCashierColumns(): CashierColumnId[] {
   return defaultCashierColumns;
 }
 
+const CASHIER_QUICK_KEY = 'studioflow.cashier.quickButtons';
+function readQuickButtons(): QuickButtonId[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(CASHIER_QUICK_KEY) ?? 'null');
+    if (Array.isArray(saved)) {
+      return quickButtonChoices.map(({ id }) => id).filter((id) => saved.includes(id)).slice(0, maxQuickButtons);
+    }
+  } catch {
+    // Storage unavailable: use the default buttons.
+  }
+  return defaultQuickButtons;
+}
+
 /** Orders waiting at the counter: ready for release and not yet claimed. */
 export const isWaitingForPickup = (reg: Registration) => reg.status !== 'released' && isReadyForRelease(reg);
 
@@ -64,6 +79,8 @@ export function useCashierState() {
   const [refundsToday, setRefundsToday] = useState(0);
   const [refundedTodayCentavos, setRefundedTodayCentavos] = useState(0);
   const [lastPaymentAt, setLastPaymentAt] = useState('');
+  // This account's own part of today's total; null while a blind count hides it.
+  const [ownToday, setOwnToday] = useState<number | null>(null);
   // The studio day (Manila midnight) the total belongs to; when it changes, the total reloads.
   const [studioDay, setStudioDay] = useState(studioDayStartUtc);
   const [request, setRequest] = useState({ ready: false, pending: true, error: '' });
@@ -86,6 +103,14 @@ export function useCashierState() {
       localStorage.setItem(CASHIER_KNOWN_KEY, JSON.stringify(defaultCashierColumns));
     } catch { /* optional */ }
   }, [visibleColumns]);
+  // Which actions have their own button in each row (per computer).
+  const [quickButtons, setQuickButtons] = useState<QuickButtonId[]>(readQuickButtons);
+  const toggleQuickButton = (id: QuickButtonId) => setQuickButtons((current) => {
+    const next = current.includes(id) ? current.filter((item) => item !== id)
+      : current.length < maxQuickButtons ? [...current, id] : current;
+    try { localStorage.setItem(CASHIER_QUICK_KEY, JSON.stringify(next)); } catch { /* per computer only */ }
+    return next;
+  });
   const toggleFilter = (key: CashierFilterKey, id: string) => setFilters((current) => ({
     ...current,
     [key]: current[key].includes(id) ? current[key].filter((item) => item !== id) : [...current[key], id],
@@ -103,7 +128,7 @@ export function useCashierState() {
   const [paymentType, setPaymentType] = useState<CollectionMode>('full');
   const [amountPaid, setAmountPaid] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'gcash' | 'maya' | 'card'>('cash');
-  const [cashierName, setCashierName] = useState(user?.name || 'Mel (Cashier)');
+  const [cashierName] = useState(user?.name || user?.username || '');
   const [remarks, setRemarks] = useState('');
   const [cashReceived, setCashReceived] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
@@ -122,7 +147,7 @@ export function useCashierState() {
     const generation = ++fetchGeneration.current;
     setRequest((current) => ({ ...current, pending: true, error: '' }));
     try {
-      const [records, todaysPayments, todaysRefunds, lastPayment, eligibleIds, editIds] = await Promise.all([
+      const [records, todaysPayments, todaysRefunds, lastPayment, eligibleIds, editIds, dayClose] = await Promise.all([
         pb.collection('registrations').getFullList<Registration>({
           sort: '-created',
           expand: 'organization,level,course,package,session_type',
@@ -131,13 +156,13 @@ export function useCashierState() {
         // Only payments received today (studio time) that were not voided or refunded.
         pb.collection('payments').getFullList<PaymentRecord>({
           filter: pb.filter("created >= {:start} && (status = 'completed' || status = '')", { start: studioDayStartUtc() }),
-          fields: 'amount',
+          fields: 'amount,cashier_id',
           requestKey: null,
         }),
         // Refunds given today come off today's total. (Older servers have no refunds: treat as none.)
         pb.collection('refunds').getFullList<RefundRecord>({
           filter: pb.filter('created >= {:start}', { start: studioDayStartUtc() }),
-          fields: 'amount',
+          fields: 'amount,refunded_by_id',
           requestKey: null,
         }).catch((error: unknown) => {
           if (error instanceof ClientResponseError && error.status === 404) return [];
@@ -152,6 +177,7 @@ export function useCashierState() {
         }),
         pb.send<string[]>('/api/studioflow/deletable-registrations', { requestKey: null, cache: 'no-store' }),
         pb.send<string[]>('/api/studioflow/cashier-editable-registrations', { requestKey: null, cache: 'no-store' }),
+        pb.send<{ blind?: boolean }>('/api/studioflow/day-close', { requestKey: null, cache: 'no-store' }).catch(() => null),
       ]);
       if (generation !== fetchGeneration.current) return;
       setRegistrations(records);
@@ -160,6 +186,10 @@ export function useCashierState() {
       const refundedToday = todaysRefunds.reduce((sum, refund) => sum + toCentavos(refund.amount), 0);
       setCollectedTodayCentavos(todaysPayments.reduce((sum, payment) => sum + toCentavos(payment.amount), 0) - refundedToday);
       setRefundedTodayCentavos(refundedToday);
+      const me = pb.authStore.record?.id;
+      setOwnToday(!dayClose || dayClose.blind ? null
+        : todaysPayments.reduce((sum, payment) => sum + (payment.cashier_id === me ? toCentavos(payment.amount) : 0), 0)
+          - todaysRefunds.reduce((sum, refund) => sum + (refund.refunded_by_id === me ? toCentavos(refund.amount) : 0), 0));
       setRefundsToday(todaysRefunds.length);
       setPaymentsToday(todaysPayments.length);
       setLastPaymentAt(lastPayment.items[0]?.created ?? '');
@@ -279,6 +309,8 @@ export function useCashierState() {
       confirmationAttempt.current = null;
       setSelectedReg(hydrated);
       setPaymentType(mode);
+      // Never carried over from the last client: cash recorded as GCash breaks the day close.
+      setPaymentMethod('cash');
       // Downpayment: start from what the client said at the kiosk; the cashier types what is handed over.
       setAmountPaid(mode === 'initial' && (latest.planned_downpayment ?? 0) > 0 ? String(latest.planned_downpayment) : '');
       setRemarks('');
@@ -413,6 +445,8 @@ export function useCashierState() {
   );
 
   const readyCount = useMemo(() => inGroupWide.filter(isWaitingForPickup).length, [inGroupWide]);
+  // Money to give back: overpaid orders, and cancelled ones still holding money.
+  const refundCount = useMemo(() => inGroupWide.filter((r) => refundableOf(r) > 0).length, [inGroupWide]);
 
   // Pickup notice: the modal shows the text message; "Mark as notified" records it on the server.
   const [notifyReg, setNotifyReg] = useState<Registration | null>(null);
@@ -441,6 +475,9 @@ export function useCashierState() {
       if (activeTab === 'balances') {
         return r.balance > 0 && r.status !== 'cancelled';
       }
+      if (activeTab === 'refunds') {
+        return refundableOf(r) > 0;
+      }
       if (activeTab === 'ready') {
         return isWaitingForPickup(r);
       }
@@ -448,7 +485,7 @@ export function useCashierState() {
     }), [searchQuery, activeTab]);
   // Which day setting is in use: New and Paid's own, or the every-day one (Balances, Ready for Pickup,
   // and a search: a name typed is looked for on every day unless the cashier narrows it).
-  const everyDay = activeTab === 'balances' || activeTab === 'ready' || !!searchQuery.trim();
+  const everyDay = activeTab === 'balances' || activeTab === 'ready' || activeTab === 'refunds' || !!searchQuery.trim();
   const day = everyDay ? wideDay : newDay;
   const setDay = everyDay ? setWideDay : setNewDay;
   const shownGroup = everyDay ? inGroupWide : inGroup;
@@ -492,11 +529,15 @@ export function useCashierState() {
     clearFilters: () => setFilters(emptyCashierFilters),
     visibleColumns,
     toggleColumn,
+    quickButtons,
+    toggleQuickButton,
     resetColumns: () => setVisibleColumns(defaultCashierColumns),
     pendingCount,
     paidCount,
     balanceCount,
     readyCount,
+    refundCount,
+    ownToday: ownToday === null ? null : fromCentavos(ownToday),
     notifyReg,
     openNotifyModal: setNotifyReg,
     closeNotifyModal: () => setNotifyReg(null),
@@ -520,7 +561,6 @@ export function useCashierState() {
     paymentMethod,
     setPaymentMethod,
     cashierName,
-    setCashierName,
     remarks,
     setRemarks,
     cashReceived,

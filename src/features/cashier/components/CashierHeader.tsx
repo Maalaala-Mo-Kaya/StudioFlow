@@ -6,6 +6,8 @@ interface CashierHeaderProps {
   hasLoaded: boolean;
   loading: boolean;
   totalCollectedToday: number;
+  /** The signed-in account's part of it; null while a blind count hides it. */
+  ownToday: number | null;
   /** Counted (not voided) payments since Manila midnight. */
   paymentsToday: number;
   /** Refunds given today and their total (already taken off the total). */
@@ -36,6 +38,7 @@ export const CashierHeader: React.FC<CashierHeaderProps> = ({
   hasLoaded,
   loading,
   totalCollectedToday,
+  ownToday,
   paymentsToday,
   refundsToday = 0,
   refundedToday = 0,
@@ -72,11 +75,14 @@ export const CashierHeader: React.FC<CashierHeaderProps> = ({
           title="Payments received since midnight (Philippine time), minus refunds given today; voided payments are not counted. Starts again at ₱0 every midnight."
         >
           <span className="block font-mono text-[9px] font-bold uppercase tracking-widest text-neutral-400">
-            Collected Today
+            Collected Today · All cashiers
           </span>
           <span className="font-mono text-lg sm:text-xl font-black text-gold">
-            {hasLoaded ? formatCurrency(totalCollectedToday) : '—'}
+            {hasLoaded ? formatCurrency(totalCollectedToday, { exact: true }) : '—'}
           </span>
+          {hasLoaded && ownToday !== null && (
+            <span className="block font-mono text-[11px] font-bold text-white">Yours: {formatCurrency(ownToday, { exact: true })}</span>
+          )}
           <span className="block font-mono text-[10px] text-neutral-400 mt-0.5">{hasLoaded ? summary : loading ? 'Loading payments…' : 'Payments unavailable'}</span>
         </div>
         {onExpense && (

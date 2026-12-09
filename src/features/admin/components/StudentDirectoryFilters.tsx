@@ -24,6 +24,8 @@ interface StudentDirectoryFiltersProps<Column extends string, Key extends string
   searchLabel?: string;
   /** Render without the panel box, to sit inside another bar (e.g. the cashier tabs). */
   bare?: boolean;
+  /** Another settings section at the end of the panel. */
+  extra?: ReactNode;
 }
 
 const sectionClass = 'group border-b border-neutral-200 last:border-b-0';
@@ -48,6 +50,7 @@ export function StudentDirectoryFilters<Column extends string, Key extends strin
   quickFilter,
   searchLabel = 'Search client registrations',
   bare = false,
+  extra,
 }: StudentDirectoryFiltersProps<Column, Key>) {
   const [open, setOpen] = useState(false);
   const [desktopMaxHeight, setDesktopMaxHeight] = useState<number>();
@@ -213,6 +216,7 @@ export function StudentDirectoryFilters<Column extends string, Key extends strin
             })}
             <p className="px-3 pb-2 text-[10px] text-neutral-500">Keep at least one column visible.</p>
           </details>
+          {extra}
         </section>
       </div>
     </div>

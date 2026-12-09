@@ -21,13 +21,23 @@ export const cashierColumns = [
   { id: 'name', label: 'Client Name' },
   { id: 'school', label: 'School / Session' },
   { id: 'package', label: 'Package' },
-  { id: 'total', label: 'Total' },
-  { id: 'balance', label: 'Paid / Balance' },
+  { id: 'balance', label: 'Payment (total, paid, balance)' },
   { id: 'status', label: 'Status' },
   { id: 'pickup', label: 'Pickup Notice (Ready tab)' },
 ] as const;
 export type CashierColumnId = typeof cashierColumns[number]['id'];
 export const defaultCashierColumns: CashierColumnId[] = cashierColumns.map(({ id }) => id);
+
+/** Actions that can have their own button in a row; the rest sit under "⋯". */
+export const quickButtonChoices = [
+  { id: 'print', label: 'Print' },
+  { id: 'edit', label: 'Edit' },
+  { id: 'addon', label: 'Add-on' },
+] as const;
+export type QuickButtonId = typeof quickButtonChoices[number]['id'];
+export const defaultQuickButtons: QuickButtonId[] = ['print', 'edit'];
+/** More than this and the table would scroll sideways again on a 1280px screen. */
+export const maxQuickButtons = 2;
 
 const STATUS_LABELS: Record<string, string> = {
   pending_payment: 'Pending Payment', paid: 'Paid (In Queue)', shooting: 'Shooting', done_shooting: 'Done Shooting',

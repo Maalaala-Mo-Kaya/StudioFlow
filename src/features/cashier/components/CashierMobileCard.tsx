@@ -88,14 +88,14 @@ export const CashierMobileCard: React.FC<CashierMobileCardProps> = ({
             Total / Paid
           </span>
           <span className="font-mono font-bold text-ink">
-            {formatCurrency(reg.total_amount)}
+            {formatCurrency(reg.total_amount, { exact: true })}
           </span>
           <span className="font-mono text-[10px] text-emerald-700 font-bold block">
-            Paid: {formatCurrency(reg.paid_amount)}
+            Paid: {formatCurrency(reg.paid_amount, { exact: true })}
           </span>
           {(reg.refunded_amount ?? 0) > 0 && (
             <span className="font-mono text-[10px] text-neutral-600 font-bold block" title="Money given back to the client (recorded by an admin)">
-              Refunded: {formatCurrency(reg.refunded_amount ?? 0)}
+              Refunded: {formatCurrency(reg.refunded_amount ?? 0, { exact: true })}
             </span>
           )}
         </div>
@@ -108,7 +108,7 @@ export const CashierMobileCard: React.FC<CashierMobileCardProps> = ({
               reg.balance > 0 ? 'text-red-600' : 'text-emerald-700'
             }`}
           >
-            {reg.balance > 0 ? formatCurrency(reg.balance) : 'Settled'}
+            {reg.balance > 0 ? formatCurrency(reg.balance, { exact: true }) : 'Settled'}
           </span>
           {/* A discounted order says so at a glance (its reason shows on hover). */}
           {reg.revenue_discount && reg.status !== 'cancelled' && (

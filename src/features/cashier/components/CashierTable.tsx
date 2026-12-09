@@ -13,9 +13,18 @@ import { discountRate } from '../../../utils/revenue';
 import { DataTable } from '../../../components/common/DataTable';
 import type { DataTableColumn } from '../../../components/common/DataTable';
 import { CashierMobileCard } from './CashierMobileCard';
+import { RowMenu, type RowMenuItem } from '../../../components/common/RowMenu';
+import { quickButtonChoices, type QuickButtonId } from '../cashierFilters';
 import { clientDetail, clientGroup, clientSummary } from '../../../utils/clientInfo';
 
+/** Cashiers see and collect exact amounts (never ₱12.4K). */
+const peso = (amount: number | undefined) => formatCurrency(amount, { exact: true });
+
+type NextAction = { tone: keyof typeof mainTones; icon: LucideIcon; label: string; run: () => void; title?: string };
+
 interface CashierTableProps {
+  /** Actions with their own button in each row; the rest are under "⋯". */
+  quickButtons: readonly QuickButtonId[];
   registrations: Registration[];
   request: DataRequestState;
   filtered: boolean;
@@ -46,11 +55,11 @@ interface CashierTableProps {
 
 export function CashierTable({
   registrations, request, filtered, searching, onOpenPayment, onOpenEdit, editableIds, onOpenDelete, deletableIds, onOpenPrint, onOpenRelease, onOpenAddOn, onOpenCounterPrice, onOpenRefund,
-  pickupMode = false, onOpenNotify, onOpenPriority, priorityOrder = false, visibleColumns,
+  pickupMode = false, onOpenNotify, onOpenPriority, priorityOrder = false, visibleColumns, quickButtons,
 }: CashierTableProps) {
   const columns: DataTableColumn<Registration>[] = [
     {
-      id: 'job', width: 128, header: 'JOB ORDER №', sortable: true, accessor: (reg) => reg.job_order_no,
+      id: 'job', width: 84, header: 'JO №', sortable: true, accessor: (reg) => reg.job_order_no,
       headerClassName: 'whitespace-nowrap',
       cell: (reg) => (
         <span className="whitespace-nowrap font-mono font-black text-red-600 text-sm">
@@ -60,7 +69,7 @@ export function CashierTable({
     },
     {
       // The stub number the client holds (the stations call clients in this order); ✎ corrects it.
-      id: 'priority', width: 96, header: 'PRIORITY', sortable: true, accessor: priorityKey,
+      id: 'priority', width: 104, header: 'PRIORITY', sortable: true, accessor: priorityKey,
       headerClassName: 'whitespace-nowrap',
       cell: (reg) => reg.queue_number ? (
         <span className="inline-flex items-center gap-1 whitespace-nowrap">
@@ -79,7 +88,7 @@ export function CashierTable({
       ) : <span className="text-neutral-400">—</span>,
     },
     {
-      id: 'name', minWidth: 176, header: 'Client Name', sortable: true,
+      id: 'name', minWidth: 144, header: 'Client Name', sortable: true,
       accessor: (reg) => `${reg.family_name} ${reg.given_name}`,
       cell: (reg) => <>{formatClientName(reg)}
         {!reg.job_order_no && <span className="mt-0.5 block break-all font-mono text-[10px] normal-case text-neutral-500">Ref {reg.id}</span>}
@@ -87,7 +96,7 @@ export function CashierTable({
       cellClassName: 'font-black uppercase text-sm',
     },
     {
-      id: 'school', minWidth: 166, header: 'School / Session', sortable: true, accessor: (reg) => clientSummary(reg, true),
+      id: 'school', minWidth: 132, header: 'School / Session', sortable: true, accessor: (reg) => clientSummary(reg, true),
       cell: (reg) => (
         <>
           <div className="font-bold text-ink">
@@ -101,7 +110,7 @@ export function CashierTable({
       ),
     },
     {
-      id: 'package', width: 110, header: 'Package', sortable: true, accessor: (reg) => reg.expand?.package?.code,
+      id: 'package', width: 100, header: 'Package', sortable: true, accessor: (reg) => reg.expand?.package?.code,
       cell: (reg) => (
         <span className="font-mono font-black text-xs bg-gold-wash border border-line text-ink px-2 py-0.5">
           {reg.expand?.package?.code || 'PKG'}
@@ -109,21 +118,19 @@ export function CashierTable({
       ),
     },
     {
-      id: 'total', width: 102, header: 'Total', sortable: true, accessor: (reg) => reg.total_amount,
-      cellClassName: 'font-mono font-black text-sm',
-      cell: (reg) => formatCurrency(reg.total_amount),
-    },
-    {
-      id: 'balance', width: 124, header: 'Paid / Balance', sortable: true, accessor: (reg) => reg.balance,
+      id: 'balance', width: 124, header: 'Payment', sortable: true, accessor: (reg) => reg.balance,
       cellClassName: 'font-mono',
       cell: (reg) => (
         <>
-          <div className="text-emerald-700 font-black">
-            {formatCurrency(reg.paid_amount)}
+          <div className="font-black text-sm" title="Job order total">
+            {peso(reg.total_amount)}
+          </div>
+          <div className="text-emerald-700 font-black text-[11px]">
+            Paid {peso(reg.paid_amount)}
           </div>
           {reg.balance > 0 ? (
             <div className="text-red-600 font-black text-[11px]">
-              Bal: {formatCurrency(reg.balance)}
+              Bal {peso(reg.balance)}
             </div>
           ) : (
             <div className="text-neutral-400 font-bold text-[10px] uppercase">
@@ -139,73 +146,86 @@ export function CashierTable({
           {/* paid_amount is net of refunds: say when money was given back, so ₱0 paid isn't mistaken for "never paid". */}
           {(reg.refunded_amount ?? 0) > 0 && (
             <div className="text-neutral-600 font-bold text-[10px]" title="Money given back to the client (recorded by an admin)">
-              Refunded {formatCurrency(reg.refunded_amount ?? 0)}
+              Refunded {peso(reg.refunded_amount ?? 0)}
             </div>
           )}
         </>
       ),
     },
     {
-      id: 'status', width: 136, header: 'Status', sortable: true, accessor: (reg) => reg.status,
+      id: 'status', width: 108, header: 'Status', sortable: true, accessor: (reg) => reg.status,
       cell: (reg) => (
         <RegistrationStatusBadge status={reg.status} />
       ),
     },
     {
-      id: 'pickup', minWidth: 164, header: 'Pickup Notice', sortable: true, visible: pickupMode,
+      id: 'pickup', minWidth: 140, header: 'Pickup Notice', sortable: true, visible: pickupMode,
       accessor: (reg) => reg.ready_at ?? '',
       cell: (reg) => <PickupNoticeInfo reg={reg} />,
     },
     {
-      // One row: the main action (what the cashier does next) then the small labelled tools, all the
-      // same height; it wraps only on a narrow screen.
-      id: 'actions', width: 430, header: 'Actions', align: 'right',
+      // One line: what the cashier does next, the chosen quick buttons, and the rest under "⋯".
+      id: 'actions', width: pickupMode ? 410 : 356, header: 'Actions', align: 'right',
       cell: (reg) => {
+        const name = formatClientName(reg);
         const unpriced = unpricedItems(reg).length > 0;
         const refundable = refundableOf(reg);
         const open = !['released', 'cancelled'].includes(reg.status);
         const canRelease = reg.status !== 'pending_payment' && open;
         const releaseReady = canRelease && reg.balance <= 0 && isReadyForRelease(reg);
+
+        // Money and release actions, most urgent first: the first is the main button.
+        const next: NextAction[] = [];
+        if (unpriced && onOpenCounterPrice) {
+          next.push({ tone: 'amber', icon: Tag, label: 'Set price', run: () => onOpenCounterPrice(reg), title: 'Type the price of the item priced at the counter (big frame)' });
+        } else if (reg.status === 'pending_payment') {
+          next.push({ tone: 'gold', icon: CreditCard, label: 'Pay now', run: () => onOpenPayment(reg) });
+        } else if (reg.balance > 0 && reg.status !== 'cancelled') {
+          next.push({ tone: 'red', icon: Banknote, label: `Settle ${peso(reg.balance)}`, run: () => onOpenPayment(reg) });
+        }
+        if (onOpenRefund && refundable > 0) {
+          next.push({ tone: 'redOutline', icon: Undo2, label: `Refund ${peso(refundable)}`, run: () => onOpenRefund(reg), title: 'Give back what the client paid above the total (or what a cancelled order holds)' });
+        }
+        if (releaseReady) {
+          next.push({ tone: 'green', icon: PackageCheck, label: 'Release', run: () => onOpenRelease(reg), title: 'Release the package to the client' });
+        }
+        const [main, ...others] = next;
+
+        const tools: Partial<Record<QuickButtonId, RowMenuItem>> = {};
+        if (reg.job_order_no) tools.print = { label: 'Print', icon: Printer, onClick: () => onOpenPrint(reg) };
+        if (onOpenEdit) {
+          const editable = editableIds.has(reg.id);
+          tools.edit = { label: 'Edit', icon: Pencil, disabled: !editable, note: editable ? undefined : 'Cancelled: restore it first', onClick: () => onOpenEdit(reg) };
+        }
+        if (onOpenAddOn && open) tools.addon = { label: 'Add-on', icon: Plus, onClick: () => onOpenAddOn(reg) };
+        const quick = quickButtonChoices.filter(({ id }) => quickButtons.includes(id) && tools[id]).map(({ id }) => tools[id]!);
+
+        const menu: RowMenuItem[] = [
+          ...others.map((action) => ({ label: action.label, icon: action.icon, onClick: action.run })),
+          ...quickButtonChoices.filter(({ id }) => !quickButtons.includes(id) && tools[id]).map(({ id }) => tools[id]!),
+        ];
+        if (onOpenCounterPrice && reg.status !== 'cancelled' && !unpriced && counterItems(reg).length > 0) {
+          menu.push({ label: 'Frame price', icon: Tag, onClick: () => onOpenCounterPrice(reg) });
+        }
+        if (canRelease && !releaseReady) {
+          menu.push({ label: 'Release', icon: PackageCheck, onClick: () => onOpenRelease(reg),
+            note: reg.balance > 0 ? 'Blocked: there is a balance' : releaseBlocker(reg) ?? undefined });
+        }
+        if (onOpenDelete && deletableIds.has(reg.id)) {
+          menu.push({ label: 'Delete', icon: Trash2, danger: true, note: 'This unpaid registration', onClick: () => onOpenDelete(reg) });
+        }
+
         return (
-          <div className="flex flex-wrap items-center justify-end gap-1.5">
-            <div className="contents">
-              {pickupMode && onOpenNotify && (
-                <MainButton tone="gold" icon={MessageSquare} onClick={() => onOpenNotify(reg)} title="Text the client that the order is ready">Notify</MainButton>
-              )}
-              {unpriced && onOpenCounterPrice ? (
-                <MainButton tone="amber" icon={Tag} onClick={() => onOpenCounterPrice(reg)} title="Type the price of the item priced at the counter (big frame)">Set price</MainButton>
-              ) : reg.status === 'pending_payment' ? (
-                <MainButton tone="gold" icon={CreditCard} onClick={() => onOpenPayment(reg)}>Pay now</MainButton>
-              ) : reg.balance > 0 && reg.status !== 'cancelled' ? (
-                <MainButton tone="red" icon={Banknote} onClick={() => onOpenPayment(reg)}>Settle {formatCurrency(reg.balance)}</MainButton>
-              ) : releaseReady ? (
-                <MainButton tone="green" icon={PackageCheck} onClick={() => onOpenRelease(reg)} title="Release the package to the client">Release</MainButton>
-              ) : null}
-              {onOpenRefund && refundable > 0 && (
-                <MainButton tone="redOutline" icon={Undo2} onClick={() => onOpenRefund(reg)}
-                  title="Give back what the client paid above the total (or what a cancelled order holds)">
-                  Refund {formatCurrency(refundable, { exact: true })}
-                </MainButton>
-              )}
-            </div>
-            <div className="contents">
-              {onOpenEdit && (
-                <ToolButton icon={Pencil} label="Edit" title={editableIds.has(reg.id) ? `Edit ${formatClientName(reg)}` : 'Cancelled: restore it first'}
-                  disabled={!editableIds.has(reg.id)} onClick={() => onOpenEdit(reg)} />
-              )}
-              {onOpenAddOn && open && <ToolButton icon={Plus} label="Add-on" title="Add an add-on the client asks for" onClick={() => onOpenAddOn(reg)} />}
-              {onOpenCounterPrice && reg.status !== 'cancelled' && !unpriced && counterItems(reg).length > 0 && (
-                <ToolButton icon={Tag} label="Frame" title="Change the price or note of the item priced at the counter" onClick={() => onOpenCounterPrice(reg)} />
-              )}
-              {reg.job_order_no && <ToolButton icon={Printer} label="Print" title="Print the job order or a receipt" onClick={() => onOpenPrint(reg)} />}
-              {canRelease && !releaseReady && (
-                <ToolButton icon={PackageCheck} label="Release" muted onClick={() => onOpenRelease(reg)}
-                  title={reg.balance > 0 ? 'Release blocked: there is a balance' : releaseBlocker(reg) ?? 'Release package to client'} />
-              )}
-              {onOpenDelete && deletableIds.has(reg.id) && (
-                <ToolButton icon={Trash2} label="Delete" danger title={`Delete the unpaid registration of ${formatClientName(reg)}`} onClick={() => onOpenDelete(reg)} />
-              )}
-            </div>
+          <div className="flex items-center justify-end gap-1.5">
+            {pickupMode && onOpenNotify && (
+              <ToolButton icon={MessageSquare} label="Notify" title="Text the client that the order is ready" onClick={() => onOpenNotify(reg)} />
+            )}
+            {main && <MainButton tone={main.tone} icon={main.icon} onClick={main.run} title={main.title}>{main.label}</MainButton>}
+            {quick.map((tool) => (
+              <ToolButton key={tool.label} icon={tool.icon} label={tool.label} disabled={tool.disabled}
+                title={tool.note ?? `${tool.label}: ${name}`} onClick={tool.onClick} />
+            ))}
+            <RowMenu label={`More actions for ${name}`} items={menu} />
           </div>
         );
       },
@@ -218,7 +238,8 @@ export function CashierTable({
       label={pickupMode ? 'Ready for Pickup' : 'Cashier & Receipt Desk'}
       rows={registrations}
       columns={columns}
-      visibleColumnIds={visibleColumns ? [...visibleColumns, 'actions'] : undefined}
+      visibleColumnIds={[...(visibleColumns ?? columns.map((column) => column.id)), 'actions']
+        .filter((id) => !pickupMode || !['package', 'priority'].includes(id))}
       getRowId={(reg) => reg.id}
       // Pickup list: longest-waiting orders first.
       defaultSort={pickupMode ? { column: 'pickup', direction: 'ascending' }
@@ -232,6 +253,7 @@ export function CashierTable({
       className="animate-enter-delay-1"
       headerClassName="font-mono uppercase tracking-wider"
       rowClassName={() => 'hover:bg-gold-wash/50 transition'}
+      compactBelow="xl"
       renderCompactRow={(reg) => (
         <CashierMobileCard registration={reg} onOpenPayment={onOpenPayment}
           onOpenPrint={onOpenPrint} onOpenRelease={onOpenRelease} onOpenAddOn={onOpenAddOn} onOpenCounterPrice={onOpenCounterPrice} onOpenRefund={onOpenRefund}
@@ -263,16 +285,13 @@ function MainButton({ tone, icon: Icon, onClick, title, children }: {
   );
 }
 
-/** A smaller action under the main one: an icon with its name. */
-function ToolButton({ icon: Icon, label, title, onClick, disabled, danger, muted }: {
-  icon: LucideIcon; label: string; title: string; onClick: () => void; disabled?: boolean; danger?: boolean; muted?: boolean;
+/** A smaller action beside the main one: an icon with its name. */
+function ToolButton({ icon: Icon, label, title, onClick, disabled }: {
+  icon: LucideIcon; label: string; title: string; onClick: () => void; disabled?: boolean;
 }) {
   return (
     <button type="button" onClick={onClick} disabled={disabled} title={title} aria-label={title}
-      className={`btn-tactile inline-flex h-11 min-w-[50px] flex-col items-center justify-center gap-0.5 border bg-panel px-1.5 text-[9px] font-black uppercase tracking-wider cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${
-        danger ? 'border-red-600 text-red-700 enabled:hover:bg-red-50'
-          : muted ? 'border-neutral-300 text-neutral-500 enabled:hover:border-gold'
-            : 'border-line text-gold-soft enabled:hover:border-gold enabled:hover:bg-gold-wash'}`}>
+      className="btn-tactile inline-flex h-11 min-w-[50px] flex-col items-center justify-center gap-0.5 border border-line bg-panel px-1.5 text-[9px] font-black uppercase tracking-wider text-gold-soft cursor-pointer enabled:hover:border-gold enabled:hover:bg-gold-wash disabled:cursor-not-allowed disabled:opacity-40">
       <Icon className="size-4" aria-hidden="true" />
       {label}
     </button>

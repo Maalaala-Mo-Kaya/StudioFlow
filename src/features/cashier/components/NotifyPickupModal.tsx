@@ -79,7 +79,7 @@ export const NotifyPickupModal: React.FC<NotifyPickupModalProps> = ({ registrati
             )}
           </div>
           {reg.balance > 0 && (
-            <div className="text-red-700 font-bold">Unpaid balance: {formatCurrency(reg.balance)}. The message tells the client to settle it upon pickup.</div>
+            <div className="text-red-700 font-bold">Unpaid balance: {formatCurrency(reg.balance, { exact: true })}. The message tells the client to settle it upon pickup.</div>
           )}
           <PickupNoticeInfo reg={reg} />
         </div>

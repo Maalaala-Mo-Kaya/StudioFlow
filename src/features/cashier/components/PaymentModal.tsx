@@ -31,7 +31,6 @@ interface PaymentModalProps {
   paymentMethod: 'cash' | 'gcash' | 'maya' | 'card';
   onPaymentMethodChange: (method: 'cash' | 'gcash' | 'maya' | 'card') => void;
   cashierName: string;
-  onCashierNameChange: (name: string) => void;
   remarks: string;
   onRemarksChange: (remarks: string) => void;
   cashReceived: string;
@@ -116,7 +115,6 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
   paymentMethod,
   onPaymentMethodChange,
   cashierName,
-  onCashierNameChange,
   remarks,
   onRemarksChange,
   cashReceived,
@@ -504,7 +502,8 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
                   id="pos-cashier-name"
                   type="text"
                   value={cashierName}
-                  onChange={(e) => onCashierNameChange(e.target.value)}
+                  readOnly
+                  title="The signed-in account"
                   className="w-full min-h-[44px] text-xs font-bold px-3 py-2 border border-neutral-400"
                 />
               </div>

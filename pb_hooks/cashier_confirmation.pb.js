@@ -107,7 +107,7 @@ routerAdd("POST", "/api/studioflow/registrations/{id}/confirm-payment", (e) => {
 
     let payment;
     if (paymentInput != null) {
-      const { amount, type, method, cash, cashierName, remarks } = paymentInput;
+      const { amount, type, method, cash, remarks } = paymentInput;
       if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0 ||
         Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-6 ||
         !["full", "initial", "additional"].includes(type) || !["cash", "gcash", "maya", "card"].includes(method) ||
@@ -122,7 +122,7 @@ routerAdd("POST", "/api/studioflow/registrations/{id}/confirm-payment", (e) => {
       }
       payment = new Record(tx.findCollectionByNameOrId("payments"), {
         registration: id, client_key: key, amount, payment_type: type, payment_method: method,
-        cashier_id: actor.id, cashier_name: typeof cashierName === "string" && cashierName.trim() || ledger.actorName(actor),
+        cashier_id: actor.id, cashier_name: ledger.actorName(actor),
         cash_tendered: method === "cash" ? cash : 0, remarks: typeof remarks === "string" ? remarks.trim() : "",
         discount_snapshot: firstCollection && after ? {
           studio: after.studio, mua: after.mua, reason: after.reason, ...(after.fixed ? { fixed: true } : {}),

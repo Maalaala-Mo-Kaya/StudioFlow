@@ -72,7 +72,7 @@ export const ReleaseDeliverableModal: React.FC<ReleaseDeliverableModalProps> = (
           </div>
           <div className="pt-2 flex justify-between border-t border-neutral-200">
             <span>Package: {registration.expand?.package?.name || 'Package'}</span>
-            <span className="font-black text-ink">{formatCurrency(registration.total_amount)}</span>
+            <span className="font-black text-ink">{formatCurrency(registration.total_amount, { exact: true })}</span>
           </div>
         </div>
 
@@ -100,7 +100,7 @@ export const ReleaseDeliverableModal: React.FC<ReleaseDeliverableModalProps> = (
             <div className="flex justify-between items-center pt-2 border-t border-red-200">
               <span className="font-bold text-neutral-700">Remaining Balance:</span>
               <span className="text-base font-black text-red-700">
-                {formatCurrency(registration.balance)}
+                {formatCurrency(registration.balance, { exact: true })}
               </span>
             </div>
             <button
@@ -111,7 +111,7 @@ export const ReleaseDeliverableModal: React.FC<ReleaseDeliverableModalProps> = (
               }}
               className="w-full mt-2 py-2 font-mono text-xs font-bold uppercase bg-red-600 text-white border-2 border-line shadow-lux hover:bg-red-700 transition-colors btn-tactile cursor-pointer"
             >
-              Collect Remaining Balance ({formatCurrency(registration.balance)})
+              Collect Remaining Balance ({formatCurrency(registration.balance, { exact: true })})
             </button>
           </div>
         ) : (
@@ -126,7 +126,7 @@ export const ReleaseDeliverableModal: React.FC<ReleaseDeliverableModalProps> = (
               )}
             </div>
             <p className="text-emerald-900">
-              Total of {formatCurrency(registration.total_amount)} has been settled in full.
+              Total of {formatCurrency(registration.total_amount, { exact: true })} has been settled in full.
             </p>
           </div>
         )}

@@ -593,6 +593,7 @@ export interface RefundRecord {
   reason: string;
   refund_no: string;
   refunded_by: string;
+  refunded_by_id?: string;
   /** The client's on-screen signature (protected file; open it with a file token). Set once. */
   signature?: string;
   signed_at?: string;

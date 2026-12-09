@@ -60,6 +60,7 @@ export const CashierPage: React.FC = () => {
         refundsToday={cashier.refundsToday}
         refundedToday={cashier.refundedToday}
         lastPaymentAt={cashier.lastPaymentAt}
+        ownToday={cashier.ownToday}
         onRefresh={cashier.fetchRegistrations}
         onCloseDay={() => setClosingDay(true)}
         onExpense={() => setRecordingExpense(true)}
@@ -76,6 +77,7 @@ export const CashierPage: React.FC = () => {
         paidCount={cashier.paidCount}
         balanceCount={cashier.balanceCount}
         readyCount={cashier.readyCount}
+        refundCount={cashier.refundCount}
         registrations={cashier.registrations}
         clientGroup={cashier.clientGroup}
         onClientGroupChange={cashier.setClientGroup}
@@ -91,6 +93,8 @@ export const CashierPage: React.FC = () => {
         visibleColumns={cashier.visibleColumns}
         onToggleColumn={cashier.toggleColumn}
         onResetColumns={cashier.resetColumns}
+        quickButtons={cashier.quickButtons}
+        onToggleQuickButton={cashier.toggleQuickButton}
       />
 
       <CashierTable
@@ -104,6 +108,7 @@ export const CashierPage: React.FC = () => {
         editableIds={cashier.editableIds}
         onOpenDelete={cashier.activeTab === 'pending' ? cashier.openDeleteModal : undefined}
         deletableIds={cashier.deletableIds}
+        quickButtons={cashier.quickButtons}
         onOpenPrint={(reg) => cashier.openPrintModal(reg)}
         onOpenRelease={cashier.openReleaseModal}
         onOpenAddOn={setAddOnReg}
@@ -224,7 +229,6 @@ export const CashierPage: React.FC = () => {
           paymentMethod={cashier.paymentMethod}
           onPaymentMethodChange={cashier.setPaymentMethod}
           cashierName={cashier.cashierName}
-          onCashierNameChange={cashier.setCashierName}
           remarks={cashier.remarks}
           onRemarksChange={cashier.setRemarks}
           cashReceived={cashier.cashReceived}

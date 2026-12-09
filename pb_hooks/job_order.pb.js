@@ -14,7 +14,10 @@ onRecordCreateRequest((e) => {
   e.record.set("discount_snapshot", null);
   // Who took the money is the signed-in account, never what the request says: the cashier day close
   // (studio_day_close.js) counts each payment in that account's drawer.
-  if (e.auth && e.auth.collection().name === "users") e.record.set("cashier_id", e.auth.id);
+  if (e.auth && e.auth.collection().name === "users") {
+    e.record.set("cashier_id", e.auth.id);
+    e.record.set("cashier_name", require(__hooks + "/studio_ledger.js").actorName(e.auth));
+  }
   return e.next();
 }, "payments");
 
@@ -89,6 +92,18 @@ onRecordCreate((e) => {
         const reference = e.record.getString("remarks").trim();
         if (reference.length < 4) throw new BadRequestError("Enter the " + paymentMethod.toUpperCase() + " reference number.");
         e.record.set("remarks", reference);
+        // One transfer pays once: a reference already on a counted payment is refused (a void frees it).
+        // Spaces and letter case are ignored.
+        const used = new DynamicModel({ receipt_no: "" });
+        try {
+          tx.db().newQuery("SELECT receipt_no FROM payments WHERE payment_method = {:method} AND COALESCE(status, '') != 'voided' AND UPPER(REPLACE(remarks, ' ', '')) = {:reference} LIMIT 1")
+            .bind({ method: paymentMethod, reference: reference.replace(/ /g, "").toUpperCase() }).one(used);
+        } catch (err) {
+          if (!String(err).includes("no rows")) throw err;
+        }
+        if (used.receipt_no) {
+          throw new BadRequestError("This " + paymentMethod.toUpperCase() + " reference number is already on receipt " + used.receipt_no + ". Check the number.");
+        }
         e.record.set("cash_tendered", 0);
         e.record.set("change_amount", 0);
       }

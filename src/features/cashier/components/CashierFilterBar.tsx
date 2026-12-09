@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Clock, CheckCircle2, Banknote, PackageCheck, ChevronDown, ChevronUp, SlidersHorizontal } from 'lucide-react';
+import { Clock, CheckCircle2, Banknote, PackageCheck, ChevronDown, ChevronUp, SlidersHorizontal, Undo2 } from 'lucide-react';
 import { ALL_CLIENTS, SCHOOL_CLIENTS, WALKIN_CLIENTS } from '../../../utils/clientGroup';
 import type { CashierTab } from '../useCashierState';
 import type { Registration } from '../../../types';
@@ -8,7 +8,8 @@ import { DayFilter } from '../../../components/common/DayFilter';
 import { dayLabel, type DayChoice } from '../../../utils/dayChoice';
 import { StudentDirectoryFilters } from '../../admin/components/StudentDirectoryFilters';
 import {
-  cashierColumns, cashierFilterSections, type CashierColumnId, type CashierFilterKey, type CashierFilters,
+  cashierColumns, cashierFilterSections, maxQuickButtons, quickButtonChoices,
+  type CashierColumnId, type CashierFilterKey, type CashierFilters, type QuickButtonId,
 } from '../cashierFilters';
 
 interface CashierFilterBarProps {
@@ -18,6 +19,7 @@ interface CashierFilterBarProps {
   paidCount: number;
   balanceCount: number;
   readyCount: number;
+  refundCount: number;
   /** All orders, for the school / walk-in picker and its counts. */
   registrations: Registration[];
   clientGroup: string;
@@ -36,6 +38,8 @@ interface CashierFilterBarProps {
   visibleColumns: CashierColumnId[];
   onToggleColumn: (id: CashierColumnId) => void;
   onResetColumns: () => void;
+  quickButtons: QuickButtonId[];
+  onToggleQuickButton: (id: QuickButtonId) => void;
 }
 
 const tabs: Array<{
@@ -46,6 +50,8 @@ const tabs: Array<{
   { id: 'balances', label: 'Balances', icon: Banknote, active: 'bg-red-700 text-white border-red-700', idle: 'bg-canvas text-red-700 border-neutral-300 hover:border-red-700', badgeActive: 'bg-panel text-red-700', badgeIdle: 'bg-red-100 text-red-800' },
   // Orders ready for the client to claim.
   { id: 'ready', label: 'Ready for Pickup', icon: PackageCheck, active: 'bg-emerald-700 text-white border-emerald-700', idle: 'bg-canvas text-emerald-700 border-neutral-300 hover:border-emerald-700', badgeActive: 'bg-panel text-emerald-700', badgeIdle: 'bg-emerald-100 text-emerald-800' },
+  // Overpaid or cancelled orders still holding the client's money.
+  { id: 'refunds', label: 'Refunds', icon: Undo2, active: 'bg-red-700 text-white border-red-700', idle: 'bg-canvas text-red-700 border-neutral-300 hover:border-red-700', badgeActive: 'bg-panel text-red-700', badgeIdle: 'bg-red-100 text-red-800' },
 ];
 
 /** Whether the cashier folded the filter rows away (this computer). */
@@ -56,11 +62,12 @@ const hiddenKey = 'studioflow-cashier-filters-hidden';
  * Advanced Filters (funnel), a type-to-search school / walk-in picker, and the search box.
  */
 export const CashierFilterBar: React.FC<CashierFilterBarProps> = ({
-  activeTab, onSelectTab, pendingCount, paidCount, balanceCount, readyCount,
+  activeTab, onSelectTab, pendingCount, paidCount, balanceCount, readyCount, refundCount,
   registrations, clientGroup, onClientGroupChange, day, onDayChange, hiddenByDay, searchQuery, onSearchChange,
   filters, filterOptions, onToggleFilter, onClearFilters, visibleColumns, onToggleColumn, onResetColumns,
+  quickButtons, onToggleQuickButton,
 }) => {
-  const counts: Record<CashierTab, number> = { pending: pendingCount, paid: paidCount, balances: balanceCount, ready: readyCount };
+  const counts: Record<CashierTab, number> = { pending: pendingCount, paid: paidCount, balances: balanceCount, ready: readyCount, refunds: refundCount };
   // The day, school and search rows fold away (per computer); the tabs always show.
   const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(hiddenKey) === '1'; } catch { return false; } });
   const toggle = () => setHidden((value) => {
@@ -106,9 +113,9 @@ export const CashierFilterBar: React.FC<CashierFilterBarProps> = ({
       ) : <div id="cashier-filter-rows" className="space-y-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <DayFilter id="cashier-day" value={day} onChange={onDayChange} />
-        {(activeTab === 'balances' || activeTab === 'ready' || searchQuery.trim()) && day === 'all' && (
+        {(activeTab === 'balances' || activeTab === 'ready' || activeTab === 'refunds' || searchQuery.trim()) && day === 'all' && (
           <p role="status" className="m-0 text-[11px] text-neutral-600">
-            {searchQuery.trim() ? 'Searching every day' : 'Balances and Ready for Pickup start on every day'}: a client may have registered before. Tap Today to narrow it.
+            {searchQuery.trim() ? 'Searching every day' : 'Balances, Ready for Pickup and Refunds start on every day'}: a client may have registered before. Tap Today to narrow it.
           </p>
         )}
         {hiddenByDay > 0 && (
@@ -141,6 +148,23 @@ export const CashierFilterBar: React.FC<CashierFilterBarProps> = ({
         visibleColumns={visibleColumns}
         onToggleColumn={onToggleColumn}
         onResetColumns={onResetColumns}
+        extra={(
+          <details className="group border-t border-neutral-200">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 bg-canvas px-3 py-2 font-bold uppercase [&::-webkit-details-marker]:hidden">
+              <span>Quick Buttons</span>
+              <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 -rotate-90 group-open:rotate-0" />
+            </summary>
+            {quickButtonChoices.map(({ id, label }) => (
+              <label key={id} className="flex min-h-8 cursor-pointer items-center gap-2 px-3 py-1.5 hover:bg-canvas">
+                <input type="checkbox" checked={quickButtons.includes(id)} onChange={() => onToggleQuickButton(id)}
+                  disabled={!quickButtons.includes(id) && quickButtons.length >= maxQuickButtons}
+                  className="size-4 shrink-0 accent-gold" />
+                {label}
+              </label>
+            ))}
+            <p className="px-3 pb-2 text-[10px] text-neutral-500">Up to {maxQuickButtons} beside the main button. The rest are under ⋯.</p>
+          </details>
+        )}
       />
       </div>
       </div>}
