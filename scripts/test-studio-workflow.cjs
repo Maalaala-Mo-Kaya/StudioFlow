@@ -657,6 +657,24 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.equal((await registrations(half)).payload.status, 'paid');
     await send(`${api}/registrations/${half.id}/cancel`, { method: 'POST', token: admin, body: { reason: 'done with unvoid checks' } });
   }
+  {
+    // A void frees the reference number; once it is on another payment, the void can't be undone.
+    const [mistake, real] = [await register(prepared), await register(prepared)];
+    const gcash = { payment_method: 'gcash', remarks: 'GC 555 000 111' };
+    const first = await pay(mistake, 400, 'initial', 200, gcash);
+    const flip = (action, status = 200) => send(`${api}/payments/${first.id}/${action}`,
+      { method: 'POST', token: admin, body: { reason: 'wrong client' }, status }).then((r) => r.payload);
+    await flip('void');
+    const second = await pay(real, 400, 'initial', 200, { ...gcash, remarks: 'gc555000111' });
+    const refused = await flip('unvoid', 400);
+    assert.ok(refused.message.includes(second.receipt_no), refused.message);
+    assert.equal((await registrations(mistake)).payload.paid_amount, 0);
+    await send(`${api}/payments/${second.id}/void`, { method: 'POST', token: admin, body: { reason: 'wrong client' } });
+    await flip('unvoid');
+    for (const order of [mistake, real]) {
+      await send(`${api}/registrations/${order.id}/cancel`, { method: 'POST', token: admin, body: { reason: 'done with reference checks' } });
+    }
+  }
   await contest(cancelledPayment, artists[2], 'claim', 409);
   assert.ok(!(await queue(artists[2])).some((row) => row.id === cancelledPayment.id));
   await contest(paused, admin, 'release', 200, { artistId: artists[0].id });
@@ -1033,7 +1051,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   const found = (await send(records('payments') + '?filter=' + encodeURIComponent(`client_key = '${key}'`), { token: cashier })).payload.items;
   assert.deepEqual(found.map((item) => [item.amount, item.cash_tendered, item.change_amount]), [[500, 0, 0]]);
   // The name on the receipt is the account's, not what the request typed.
-  assert.notEqual(found[0].cashier_name, 'Test cashier');
+  assert.equal(found[0].cashier_name, (await login('cashier', 'password123')).record.name);
   assert.equal((await registrations(retried)).payload.balance, 400);
   const waitingFor = async (student) => (await queue(artists[2])).filter((row) => row.id === student.id);
   await patchCatalog('packages', prepared, { is_active: false });

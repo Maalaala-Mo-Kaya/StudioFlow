@@ -76,6 +76,21 @@ function actorName(account) {
   return account.getString("name") || account.getString("username") || account.id;
 }
 
+/**
+ * One transfer pays once: the receipt of another counted GCash / Maya / card payment with this
+ * reference number ("" if none). A void frees the number. Spaces and letter case are ignored.
+ */
+function referenceReceipt(app, method, reference, exceptId) {
+  const used = new DynamicModel({ receipt_no: "" });
+  try {
+    app.db().newQuery("SELECT receipt_no FROM payments WHERE id != {:id} AND payment_method = {:method} AND COALESCE(status, '') != 'voided' AND UPPER(REPLACE(remarks, ' ', '')) = {:reference} LIMIT 1")
+      .bind({ id: exceptId || "", method, reference: String(reference).replace(/ /g, "").toUpperCase() }).one(used);
+  } catch (err) {
+    if (!String(err).includes("no rows")) throw err;
+  }
+  return used.receipt_no;
+}
+
 /** A required reason for a void, refund or cancellation (3–500 characters). */
 function readReason(value) {
   const reason = String(value ?? "").trim().replace(/\s+/g, " ");
@@ -120,4 +135,4 @@ function mismatches(app) {
   return { checked: rows.length, mismatches };
 }
 
-module.exports = { actorName, applyTotals, mismatches, assertDiscountChangeable, assertDiscountEditable, canEditDiscount, cents, ledger, nextNumber, readReason, refundable };
+module.exports = { actorName, applyTotals, mismatches, assertDiscountChangeable, assertDiscountEditable, canEditDiscount, cents, ledger, nextNumber, readReason, referenceReceipt, refundable };

@@ -92,17 +92,10 @@ onRecordCreate((e) => {
         const reference = e.record.getString("remarks").trim();
         if (reference.length < 4) throw new BadRequestError("Enter the " + paymentMethod.toUpperCase() + " reference number.");
         e.record.set("remarks", reference);
-        // One transfer pays once: a reference already on a counted payment is refused (a void frees it).
-        // Spaces and letter case are ignored.
-        const used = new DynamicModel({ receipt_no: "" });
-        try {
-          tx.db().newQuery("SELECT receipt_no FROM payments WHERE payment_method = {:method} AND COALESCE(status, '') != 'voided' AND UPPER(REPLACE(remarks, ' ', '')) = {:reference} LIMIT 1")
-            .bind({ method: paymentMethod, reference: reference.replace(/ /g, "").toUpperCase() }).one(used);
-        } catch (err) {
-          if (!String(err).includes("no rows")) throw err;
-        }
-        if (used.receipt_no) {
-          throw new BadRequestError("This " + paymentMethod.toUpperCase() + " reference number is already on receipt " + used.receipt_no + ". Check the number.");
+        // A reference already on a counted payment is refused.
+        const used = ledgerRules.referenceReceipt(tx, paymentMethod, reference, e.record.id);
+        if (used) {
+          throw new BadRequestError("This " + paymentMethod.toUpperCase() + " reference number is already on receipt " + used + ". Check the number.");
         }
         e.record.set("cash_tendered", 0);
         e.record.set("change_amount", 0);
@@ -174,6 +167,13 @@ onRecordUpdate((e) => {
     if (!String(entry.unvoidReason || "").trim() || !String(entry.unvoidedBy || "").trim()
       || e.record.getString("voided_at") || e.record.getString("voided_by") || e.record.getString("void_reason")) {
       throw new BadRequestError("An unvoid needs a reason and the name of the person undoing the void.");
+    }
+    // The void freed the reference number: another payment may be using it now.
+    const method = e.record.getString("payment_method");
+    const used = method === "cash" || !e.record.getString("remarks").trim() ? ""
+      : require(__hooks + "/studio_ledger.js").referenceReceipt(e.app, method, e.record.getString("remarks"), e.record.id);
+    if (used) {
+      throw new BadRequestError("This payment's " + method.toUpperCase() + " reference number is now on receipt " + used + ". Void that one first if this is the real payment.");
     }
   } else if (status !== beforeStatus) {
     if (beforeStatus !== "completed" || status !== "voided") {

@@ -66,7 +66,8 @@ export const CashierPage: React.FC = () => {
         onExpense={() => setRecordingExpense(true)}
       />
 
-      {closingDay && <DayCloseModal onClose={() => setClosingDay(false)} />}
+      {/* Reload on close: after a blind count, "Yours" under Collected Today shows again. */}
+      {closingDay && <DayCloseModal onClose={() => { setClosingDay(false); void cashier.fetchRegistrations(); }} />}
       {recordingExpense && <CashierExpenseModal onClose={() => setRecordingExpense(false)} />}
 
       {/* Filter Tabs & Search Bar */}
