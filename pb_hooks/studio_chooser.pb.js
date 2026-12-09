@@ -178,6 +178,14 @@ routerAdd("POST", "/api/studioflow/chooser/{id}/open", (e) => {
   return e.json(200, selection.details(e.app, id));
 }, $apis.requireAuth("users"));
 
+routerAdd("POST", "/api/studioflow/chooser/{id}/close", (e) => {
+  const workflow = require(__hooks + "/studio_workflow.js");
+  const selection = require(__hooks + "/studio_photo_selection.js");
+  workflow.staff(e.app, e.auth, ["admin", "chooser"]);
+  selection.releaseOpen(e.app, e.request.pathValue("id"), e.auth);
+  return e.json(200, { ok: true });
+}, $apis.requireAuth("users"));
+
 routerAdd("GET", "/api/studioflow/chooser/{id}", (e) => {
   const workflow = require(__hooks + "/studio_workflow.js");
   const selection = require(__hooks + "/studio_photo_selection.js");

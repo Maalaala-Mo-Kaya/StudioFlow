@@ -438,4 +438,17 @@ function details(app, id) {
   }));
 }
 
-module.exports = { canChoose, details, gallery, listItem, onFloor, queueMoves, readInventory, recover };
+// The Chooser closed the client's gallery without confirming: the "client is choosing" lock that
+// opening set is lifted, so it doesn't block a retake or a send to edits for 15 minutes.
+function releaseOpen(app, id, auth) {
+  workflow.withRegistration(app, id, (tx, record) => {
+    workflow.staff(tx, auth, ["admin", "chooser"]);
+    if (workflow.json(record, "photo_pending")) return;
+    if (record.getFloat("photo_edit_until") > 0) {
+      record.set("photo_edit_until", 0);
+      tx.save(record);
+    }
+  });
+}
+
+module.exports = { canChoose, details, gallery, listItem, onFloor, queueMoves, readInventory, recover, releaseOpen };

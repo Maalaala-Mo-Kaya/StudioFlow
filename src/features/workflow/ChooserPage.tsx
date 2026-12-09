@@ -210,7 +210,12 @@ export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
   return (
     <StationLayout title="Photo Chooser" badge="Photo Selection" liveLabel="Live Status"
       description="Manage client photo selections and completed selections." refresh={refresh} embedded={embedded}>
-      {gallery ? <PhotoGallery key={gallery.student.id} initial={gallery} close={() => { setGallery(undefined); setOpenId(null); refresh(); }} /> : <>
+      {gallery ? <PhotoGallery key={gallery.student.id} initial={gallery} close={() => {
+        const id = gallery.student.id;
+        setGallery(undefined); setOpenId(null);
+        // Lift the "client is choosing" lock that opening set (a retake waits on it otherwise).
+        pb.send(`${workflowApi}/chooser/${id}/close`, { method: 'POST' }).catch(() => undefined).finally(refresh);
+      }} /> : <>
         {/* Photo selection, or For Edits: send the chosen photos to the editor (studio_edits.js). */}
         <div role="tablist" aria-label="Chooser sections" className="mb-3 flex flex-wrap gap-2">
           {([['clients', 'Photo selection', Images], ['edits', 'For Edits', FolderOutput]] as const).map(([id, label, Icon]) => (
