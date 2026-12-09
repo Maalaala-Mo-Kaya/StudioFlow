@@ -172,7 +172,7 @@ test('date and OVERALL sheets: every formula recalculates, BALANCE ties to the j
   book.writeWholeBook(workbook, { ...input, students });
   const read = new ExcelJS.Workbook();
   await read.xlsx.load(await bytesModule.excelBytes(workbook));
-  assert.deepEqual(read.worksheets.map((s) => s.name), ['04-DEC-26', '05-DEC-26', 'FOR SHS-OVERALL', 'COLLEGE-OVERALL', 'EXPENSES', 'LISTS']);
+  assert.deepEqual(read.worksheets.map((s) => s.name), ['DEC 4', 'DEC 5', 'FOR SHS-OVERALL', 'COLLEGE-OVERALL', 'EXPENSES', 'LISTS']);
   assert.equal(read.getWorksheet('LISTS').state, 'hidden');
   const sheets = {};
   const formulas = [];
@@ -199,12 +199,12 @@ test('date and OVERALL sheets: every formula recalculates, BALANCE ties to the j
     assert.ok(typeof got === 'number' && typeof saved === 'number' ? Math.abs(got - saved) < 0.005 : got === saved, `${f.sheet}!${f.address} (=${f.formula}) saved ${JSON.stringify(saved)}, recalculates to ${JSON.stringify(got)}`);
   }
   // BALANCE = the job order's balance: total due − paid + refunded. Find the BALANCE column by its heading.
-  const day = read.getWorksheet('04-DEC-26');
+  const day = read.getWorksheet('DEC 4');
   const balanceCol = day.getRow(1).values.indexOf('BALANCE');
-  const balances = [4, 5].map((n) => hf.getCellValue({ sheet: hf.getSheetId('04-DEC-26'), row: n - 1, col: balanceCol - 1 }));
+  const balances = [4, 5].map((n) => hf.getCellValue({ sheet: hf.getSheetId('DEC 4'), row: n - 1, col: balanceCol - 1 }));
   assert.deepEqual(balances, [3095 - 2000, 1895 - 1895 + 50], 'Jane: 3,095 − 1,000 down − 1,000 later; Rick: 1,895 due, paid in full, ₱50 refunded back');
   assert.equal(day.getCell('E4').value, 'A');
-  assert.equal(read.getWorksheet('05-DEC-26').getCell('B4').value, '00003');
+  assert.equal(read.getWorksheet('DEC 5').getCell('B4').value, '00003');
   assert.ok(!JSON.stringify(sheets).includes('00004'), 'a cancelled order is on no sheet');
   // Dropdowns: package code and full payment on each sheet, from the LISTS names.
   const dv = day.dataValidations.model;
@@ -214,7 +214,7 @@ test('date and OVERALL sheets: every formula recalculates, BALANCE ties to the j
   const defined = read.definedNames.model.map((d) => d.name).sort();
   assert.deepEqual(defined, ['A', 'ARTISTCODE', 'B', 'C_', 'PACKAGECODE']);
   // Artist: Reggie Cruz gets ₱120 (₱150 less the ₱30 studio share).
-  assert.ok(formulas.some((f) => f.sheet === '04-DEC-26' && f.saved === 120));
+  assert.ok(formulas.some((f) => f.sheet === 'DEC 4' && f.saved === 120));
 });
 
 test('workbook names are safe: C and R and cell-like codes get an underscore', () => {

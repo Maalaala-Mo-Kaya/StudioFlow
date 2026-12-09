@@ -483,10 +483,10 @@ const sheetTitle = (wanted: string, used: Set<string>) => {
 };
 
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-/** "04-DEC-26": the date sheets are named by day. */
+/** "DEC 10": the date sheets are named by month and day (a second year with the same day gets DEC 10 2, from sheetTitle). */
 export const daySheetName = (day: string) => {
-  const [year, month, date] = day.split('-');
-  return `${date}-${MONTHS[Number(month) - 1]}-${year.slice(2)}`;
+  const [, month, date] = day.split('-');
+  return `${MONTHS[Number(month) - 1]} ${Number(date)}`;
 };
 
 /** Writes the date sheets, the OVERALL sheets and the hidden LISTS sheet; returns the sheet names used. */
