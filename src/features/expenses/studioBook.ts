@@ -466,12 +466,11 @@ function writeArtistTable(ws: Worksheet, context: BookContext, letters: Letters,
   });
 }
 
-/** The OVERALL sheet name of a level. */
+/** The OVERALL sheet of a school's level: "ACLC SHS-OVERALL", "ACLC COLLEGE-OVERALL"; walk-ins share one. */
 export function overallName(row: StudentExcelRow) {
-  if (row.level === 'shs') return 'FOR SHS-OVERALL';
-  if (row.level === 'college') return 'COLLEGE-OVERALL';
   if (row.level === 'walkin') return 'WALK-IN-OVERALL';
-  return `${(row.levelName || row.level).toUpperCase()}-OVERALL`;
+  const level = row.level === 'shs' ? 'SHS' : row.level === 'college' ? 'COLLEGE' : (row.levelName || row.level).toUpperCase();
+  return `${(row.schoolCode || row.schoolName || 'SCHOOL').toUpperCase()} ${level}-OVERALL`;
 }
 
 const sheetTitle = (wanted: string, used: Set<string>) => {
@@ -494,20 +493,20 @@ export function writeStudioSheets(workbook: Workbook, data: StudentExcelData, ra
   const context = prepareStudents(data, range);
   const days = [...new Set(context.students.map((student) => student.day))].sort();
   const written: { name: string; day?: string; rows: number; bal: number }[] = [];
+  const levels = new Map<string, Student[]>();
+  for (const student of context.students) levels.set(overallName(student.row), [...(levels.get(overallName(student.row)) ?? []), student]);
+  const order = (name: string) => (name.startsWith('WALK-IN') ? 9 : name.includes(' SHS-') ? 0 : name.includes(' COLLEGE-') ? 1 : 2);
+  for (const [wanted, rows] of [...levels].sort((a, b) => order(a[0]) === 9 || order(b[0]) === 9 ? order(a[0]) - order(b[0]) : a[0].split(' ')[0].localeCompare(b[0].split(' ')[0]) || order(a[0]) - order(b[0]) || a[0].localeCompare(b[0]))) {
+    const name = sheetTitle(wanted, used);
+    const { sums } = writeRoster(workbook, name, rows, context, 'overall', true);
+    written.push({ name, rows: rows.length, bal: sums.bal ?? 0 });
+  }
   days.forEach((day, index) => {
     const rows = context.students.filter((student) => student.day === day);
     const name = sheetTitle(daySheetName(day), used);
     const { sums } = writeRoster(workbook, name, rows, context, 'day', index === days.length - 1);
     written.push({ name, day, rows: rows.length, bal: sums.bal ?? 0 });
   });
-  const levels = new Map<string, Student[]>();
-  for (const student of context.students) levels.set(overallName(student.row), [...(levels.get(overallName(student.row)) ?? []), student]);
-  const order = (name: string) => (name.startsWith('FOR SHS') ? 0 : name.startsWith('COLLEGE') ? 1 : name.startsWith('WALK-IN') ? 3 : 2);
-  for (const [wanted, rows] of [...levels].sort((a, b) => order(a[0]) - order(b[0]) || a[0].localeCompare(b[0]))) {
-    const name = sheetTitle(wanted, used);
-    const { sums } = writeRoster(workbook, name, rows, context, 'overall', true);
-    written.push({ name, rows: rows.length, bal: sums.bal ?? 0 });
-  }
   return { context, written };
 }
 

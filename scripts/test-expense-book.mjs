@@ -172,7 +172,7 @@ test('date and OVERALL sheets: every formula recalculates, BALANCE ties to the j
   book.writeWholeBook(workbook, { ...input, students });
   const read = new ExcelJS.Workbook();
   await read.xlsx.load(await bytesModule.excelBytes(workbook));
-  assert.deepEqual(read.worksheets.map((s) => s.name), ['EXPENSES', 'DEC 4', 'DEC 5', 'FOR SHS-OVERALL', 'COLLEGE-OVERALL', 'LISTS']);
+  assert.deepEqual(read.worksheets.map((s) => s.name), ['EXPENSES', 'S SHS-OVERALL', 'S COLLEGE-OVERALL', 'DEC 4', 'DEC 5', 'LISTS']);
   assert.equal(read.getWorksheet('LISTS').state, 'hidden');
   const sheets = {};
   const formulas = [];
