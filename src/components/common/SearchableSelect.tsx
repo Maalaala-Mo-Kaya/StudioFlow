@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
+import { hasEveryWord } from '../../utils/wordSearch';
 
 export interface SearchableOption {
   value: string;
@@ -19,6 +20,7 @@ interface SearchableSelectProps {
   emptyText?: string;
   className?: string;
   'aria-invalid'?: boolean;
+  'aria-label'?: string;
   'aria-describedby'?: string;
 }
 
@@ -35,6 +37,8 @@ function rank(option: SearchableOption, query: string) {
     else if (key.split(/[\s—-]+/).some((word) => word.startsWith(query))) best = Math.min(best, 2);
     else if (key.includes(query)) best = Math.min(best, 3);
   }
+  // Last: the words in any order, across the label and keywords.
+  if (best === Infinity && hasEveryWord(`${option.label} ${option.keywords ?? ''}`, query)) best = 4;
   return best;
 }
 
@@ -117,7 +121,7 @@ export function SearchableSelect({
         aria-activedescendant={active ? `${listId}-${active.value}` : undefined}
         {...aria}
         disabled={disabled}
-        placeholder={selected ? selected.label : placeholder}
+        placeholder={open ? 'Type to search…' : selected?.label ?? placeholder}
         value={open ? query : selected?.label ?? ''}
         onFocus={openList}
         onClick={openList}
@@ -131,7 +135,7 @@ export function SearchableSelect({
         }}
         onKeyDown={onKeyDown}
         onBlur={close}
-        className={`${className} pl-10 pr-10 truncate ${open && selected ? 'placeholder:text-ink/60' : ''}`}
+        className={`${className} pl-10 pr-10 truncate`}
       />
       <ChevronDown aria-hidden className={`pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-neutral-500 transition-transform ${open ? 'rotate-180' : ''}`} />
       {open && (

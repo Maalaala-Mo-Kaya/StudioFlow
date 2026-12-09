@@ -17,6 +17,7 @@ import { clampDay, useStudioCalendar } from '../../hooks/useStudioCalendar';
 import { DataTable, tableActions, tableFilterControl, type DataTableColumn } from '../../components/common/DataTable';
 import { TablePagination } from '../../components/common/TablePagination';
 import { Modal } from '../../components/common/Modal';
+import { SearchableSelect } from '../../components/common/SearchableSelect';
 import { StationTabs } from './StationTabs';
 import { useClosePhotography } from './useClosePhotography';
 import { stationButton, stationCard, StationLayout, StationStudentDetails, type StationStudent } from './StationLayout';
@@ -246,23 +247,21 @@ export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
                       placeholder="Name, #priority, student ID, job order, school, course, company or session"
                       className={`${tableFilterControl} w-full`} />
                   </label>
-                  <label className="block lg:col-span-3">
-                    <span className="mb-1 block text-[11px] font-bold uppercase">School / client type</span>
-                    <select className={`${tableFilterControl} w-full`} value={school} disabled={!filters.data}
-                      onChange={(event) => { setSchool(event.target.value); setCourse(''); setPages({}); }}>
-                      <option value="">{filters.loading ? 'Loading schools…' : 'All schools & clients'}</option>
-                      {schools.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.clients})</option>)}
-                    </select>
-                  </label>
-                  <label className="block lg:col-span-2">
-                    <span className="mb-1 block text-[11px] font-bold uppercase">{chosenSchool?.walkin ? 'Session' : 'Course'}</span>
-                    <select aria-label={chosenSchool?.walkin ? 'Session' : 'Course'}
-                      className={`${tableFilterControl} w-full disabled:opacity-50`} value={course}
-                      disabled={!chosenSchool} onChange={(event) => change(setCourse)(event.target.value)}>
-                      <option value="">{chosenSchool ? `All ${chosenSchool.walkin ? 'sessions' : 'courses'}` : 'Choose a school first'}</option>
-                      {chosenSchool?.courses.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.clients})</option>)}
-                    </select>
-                  </label>
+                  <div className="block lg:col-span-3">
+                    <label htmlFor="chooser-school" className="mb-1 block text-[11px] font-bold uppercase">School / client type</label>
+                    <SearchableSelect id="chooser-school" className={`${tableFilterControl} w-full`} value={school} disabled={!filters.data}
+                      placeholder={filters.loading ? 'Loading schools…' : 'All schools & clients'}
+                      options={[{ value: '', label: 'All schools & clients' }, ...schools.map((item) => ({ value: item.id, label: `${item.name} (${item.clients})` }))]}
+                      onChange={(next) => { setSchool(next); setCourse(''); setPages({}); }} />
+                  </div>
+                  <div className="block lg:col-span-2">
+                    <label htmlFor="chooser-course" className="mb-1 block text-[11px] font-bold uppercase">{chosenSchool?.walkin ? 'Session' : 'Course'}</label>
+                    <SearchableSelect id="chooser-course" className={`${tableFilterControl} w-full disabled:opacity-50`} value={course}
+                      disabled={!chosenSchool} placeholder="Choose a school first"
+                      options={chosenSchool ? [{ value: '', label: `All ${chosenSchool.walkin ? 'sessions' : 'courses'}` },
+                        ...chosenSchool.courses.map((item) => ({ value: item.id, label: `${item.name} (${item.clients})` }))] : []}
+                      onChange={change(setCourse)} />
+                  </div>
                   <div className="block sm:col-span-2 lg:col-span-3">
                     <label htmlFor="chooser-day" className="mb-1 block text-[11px] font-bold uppercase">Job order created</label>
                     <div className="flex flex-wrap gap-2">

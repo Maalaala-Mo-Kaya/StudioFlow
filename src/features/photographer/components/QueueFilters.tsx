@@ -2,6 +2,7 @@ import { useId, useMemo } from 'react';
 import { Search, X } from 'lucide-react';
 import type { Registration } from '../../../types';
 import { ClientGroupFilter } from '../../../components/common/ClientGroupFilter';
+import { SearchableSelect } from '../../../components/common/SearchableSelect';
 import { matchesClientGroup } from '../../../utils/clientGroup';
 import { emptyQueueFilters, levelKey, queueFiltersActive, type QueueFilterValue } from '../queueFilters';
 
@@ -67,11 +68,12 @@ export function QueueFilters({ registrations, value, onChange, shown, total, inl
           {levels.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
         </select>
         <label htmlFor={`${id}-course`} className="sr-only">Course or strand</label>
-        <select id={`${id}-course`} value={value.course} onChange={(event) => set({ course: event.target.value })}
-          disabled={!courses.length} className={`${control} w-52 disabled:opacity-50`}>
-          <option value="">All courses / strands</option>
-          {courses.map(([courseId, label]) => <option key={courseId} value={courseId}>{label}</option>)}
-        </select>
+        <div className="w-52">
+          <SearchableSelect id={`${id}-course`} value={value.course} disabled={!courses.length} onChange={(course) => set({ course })}
+            placeholder="All courses / strands" emptyText="No course matches."
+            options={[{ value: '', label: 'All courses / strands' }, ...courses.map(([courseId, label]) => ({ value: courseId, label }))]}
+            className={`${control} w-full disabled:opacity-50`} />
+        </div>
         {active && (
           <button type="button" onClick={() => onChange(emptyQueueFilters)}
             className="btn-tactile inline-flex h-12 items-center gap-1.5 border-2 border-gold bg-gold-wash px-4 text-sm font-black text-ink cursor-pointer">

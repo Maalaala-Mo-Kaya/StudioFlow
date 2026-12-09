@@ -34,7 +34,8 @@ export function ClientGroupFilter({ id, value, onChange, registrations, organiza
       { value: ALL_CLIENTS, label: `All clients (${registrations.length})`, keywords: 'everyone' },
       { value: SCHOOL_CLIENTS, label: `All school clients (${registrations.length - walkIns})`, keywords: 'students graduation' },
       { value: WALKIN_CLIENTS, label: `Walk-in clients (${walkIns})`, keywords: 'family event' },
-      ...[...schools].sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([schoolId, school]) => ({
+      // Schools with clients first, then the empty ones.
+      ...[...schools].sort(([x, a], [y, b]) => Number(perSchool.has(y)) - Number(perSchool.has(x)) || a.name.localeCompare(b.name)).map(([schoolId, school]) => ({
         value: schoolId,
         label: `${school.name}${school.code ? ` (${school.code})` : ''} · ${perSchool.get(schoolId) ?? 0}`,
         keywords: school.code,

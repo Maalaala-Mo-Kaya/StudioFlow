@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, Filter, Search } from 'lucide-react';
+import { hasEveryWord } from '../../../utils/wordSearch';
 import { tableFilterControl } from '../../../components/common/DataTable';
 
 type FilterOption = { id: string; label: string };
@@ -53,6 +54,7 @@ export function StudentDirectoryFilters<Column extends string, Key extends strin
   extra,
 }: StudentDirectoryFiltersProps<Column, Key>) {
   const [open, setOpen] = useState(false);
+  const [schoolSearch, setSchoolSearch] = useState('');
   const [desktopMaxHeight, setDesktopMaxHeight] = useState<number>();
   const panelId = useId();
   const container = useRef<HTMLDivElement>(null);
@@ -177,7 +179,14 @@ export function StudentDirectoryFilters<Column extends string, Key extends strin
                 <span>{title}{filters[key].length > 0 && ` (${filters[key].length})`}</span>
                 <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 -rotate-90 group-open:rotate-0" />
               </summary>
-              {options[key].length ? options[key].map(({ id, label }) => (
+              {key === 'school' && options[key].length > 8 && (
+                <input type="search" aria-label="Find a school" placeholder="Type to find a school…" value={schoolSearch}
+                  onChange={(event) => setSchoolSearch(event.target.value)}
+                  className="mx-3 my-2 block min-h-9 w-[calc(100%-1.5rem)] border-2 border-gold bg-canvas px-2 text-ink" />
+              )}
+              {options[key].length ? options[key].filter(({ id, label }) => key !== 'school' || !schoolSearch.trim()
+                // A ticked school stays listed, so it can be unticked.
+                || filters[key].includes(id) || hasEveryWord(label, schoolSearch.trim())).map(({ id, label }) => (
                 <label key={id} className={optionClass}>
                   <input
                     type="checkbox"

@@ -4,6 +4,7 @@ import { UploadCloud, CheckCircle2, Search } from 'lucide-react';
 import { RecordActionButton } from '../../../components/common/RecordActionButton';
 import type { Organization, MasterListItem } from '../../../types';
 import { ConfirmModal } from '../../../components/common/ConfirmModal';
+import { SearchableSelect } from '../../../components/common/SearchableSelect';
 import { useToast } from '../../../context/ToastContext';
 import { DataTable, tableFilterControl } from '../../../components/common/DataTable';
 import type { DataTableColumn } from '../../../components/common/DataTable';
@@ -159,20 +160,16 @@ export const AdminRosterTab: React.FC<AdminRosterTabProps> = ({
             <label htmlFor="roster-school" className="block text-[11px] font-black uppercase mb-1">
               Target Organization / School
             </label>
-            <select
+            <SearchableSelect
               id="roster-school"
               value={rosterOrgId}
               disabled={importing}
-              onChange={(e) => onRosterOrgIdChange(e.target.value)}
+              onChange={onRosterOrgIdChange}
+              placeholder="Choose a school"
+              options={[...organizations.map((o) => ({ value: o.id, label: `${o.name} (${o.code || 'ORG'})` })),
+                { value: 'unassigned', label: 'No school assigned' }]}
               className="w-full p-2.5 bg-panel border border-line font-bold"
-            >
-              {organizations.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name} ({o.code || 'ORG'})
-                </option>
-              ))}
-              <option value="unassigned">No school assigned</option>
-            </select>
+            />
           </div>
 
           <div>
