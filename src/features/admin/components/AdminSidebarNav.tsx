@@ -109,36 +109,50 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
   // A group opens the page used last in it (the first page the first time).
   const openGroup = (group: AdminGroup) => select(group.id === activeGroup.id ? activeTab : lastPageOf(group));
 
+  // The name beside an icon, shown at once on hover or keyboard focus.
+  const tip = 'pointer-events-none absolute left-full top-1/2 z-50 ml-4 hidden -translate-y-1/2 whitespace-nowrap border-2 border-gold bg-panel px-2 py-1 text-[10px] font-black uppercase tracking-wider text-ink shadow-lux group-hover/tip:block group-focus-visible/tip:block';
   /** The groups, with the open group's pages under it. `compact`: the mobile drawer. `iconOnly`: the folded sidebar. */
   const menu = (compact: boolean, iconOnly = false) => ADMIN_GROUPS.map((group) => {
     const open = group.id === activeGroup.id;
     const Icon = group.icon;
     const badge = badgeOf(group);
     if (iconOnly) {
+      // The open group and its pages share one gold box; pages sit beside a gold line.
       return (
-        <div key={group.id} className="space-y-1">
-          <button type="button" onClick={() => openGroup(group)} aria-expanded={open} aria-label={group.label} title={group.label}
-            className={`btn-tactile relative w-full min-h-[44px] flex items-center justify-center border cursor-pointer ${open
-              ? 'bg-obsidian text-gold border-line shadow-lux-gold'
+        <div key={group.id} className={`border-2 ${open ? 'border-gold bg-gold-wash p-0.5' : 'border-transparent'}`}>
+          <button type="button" onClick={() => openGroup(group)} aria-expanded={open} aria-label={group.label}
+            className={`group/tip btn-tactile relative w-full min-h-[44px] flex items-center justify-center border cursor-pointer ${open
+              ? 'bg-gold text-on-gold border-gold'
               : 'bg-canvas text-neutral-700 border-neutral-300 hover:border-line hover:bg-neutral-100'}`}>
             <Icon className="w-5 h-5" />
             {badge !== undefined && badge > 0 && (
-              <span className="absolute right-0.5 top-0.5 bg-gold px-1 text-[8px] font-black leading-tight text-on-gold">{badge}</span>
+              <span className={`absolute right-0.5 top-0.5 px-1 text-[8px] font-black leading-tight ${open ? 'bg-panel text-ink' : 'bg-gold text-on-gold'}`}>{badge}</span>
             )}
+            {/* A closed group has pages inside. */}
+            {!open && <span aria-hidden="true" className="absolute bottom-1 right-1 size-1.5 rounded-full bg-gold" />}
+            <span aria-hidden="true" className={tip}>{group.label}</span>
           </button>
-          {open && group.pages.map((page) => {
-            const PageIcon = page.icon;
-            const selected = page.id === activeTab;
-            return (
-              <button key={page.id} type="button" onClick={() => select(page.id)} aria-current={selected ? 'page' : undefined}
-                aria-label={page.label} title={page.label}
-                className={`btn-tactile w-full min-h-[34px] flex items-center justify-center border cursor-pointer animate-enter ${selected
-                  ? 'bg-gold-wash text-ink border-gold'
-                  : page.danger ? 'bg-canvas text-red-700 border-red-300' : 'bg-canvas text-neutral-600 border-neutral-300 hover:border-line'}`}>
-                <PageIcon className="w-3.5 h-3.5" />
-              </button>
-            );
-          })}
+          {/* Always drawn, so the pages slide open and closed (clip, not hidden: the name label shows beside them). */}
+          <div className={`grid motion-safe:transition-[grid-template-rows,visibility] motion-safe:duration-200 ${open ? 'visible grid-rows-[1fr]' : 'invisible grid-rows-[0fr]'}`}>
+            <div className="min-h-0 overflow-y-clip">
+              <div className="mt-1 ml-0.5 space-y-0.5 border-l-[3px] border-gold pl-1">
+                {group.pages.map((page) => {
+                  const PageIcon = page.icon;
+                  const selected = page.id === activeTab;
+                  return (
+                    <button key={page.id} type="button" onClick={() => select(page.id)} aria-current={selected ? 'page' : undefined}
+                      aria-label={page.label}
+                      className={`group/tip relative w-full min-h-[32px] flex items-center justify-center cursor-pointer ${selected
+                        ? 'bg-gold text-on-gold'
+                        : page.danger ? 'text-red-700 hover:bg-canvas' : 'text-neutral-600 hover:bg-canvas hover:text-ink'}`}>
+                      <PageIcon className="w-3.5 h-3.5" />
+                      <span aria-hidden="true" className={tip}>{group.label} › {page.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
         </div>
       );
     }
@@ -255,7 +269,7 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
       {/* Desktop Persistent Vertical Sidebar */}
       <nav
         aria-label="Admin Sections"
-        className={`hidden lg:flex flex-col justify-between ${collapsed ? 'w-16 p-2' : 'w-64 p-3'} shrink-0 bg-panel border-2 border-line shadow-lux font-mono text-xs space-y-4 self-start sticky top-6 transition-[width]`}
+        className={`hidden lg:flex flex-col justify-between ${collapsed ? 'w-16 p-1.5 z-30' : 'w-64 p-3'} shrink-0 bg-panel border-2 border-line shadow-lux font-mono text-xs space-y-4 self-start sticky top-6 transition-[width]`}
       >
         <div>
           <div className={`pb-2.5 mb-3 border-b-2 border-line flex items-center ${collapsed ? 'justify-center' : 'justify-between gap-2'}`}>
