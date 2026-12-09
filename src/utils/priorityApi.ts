@@ -2,7 +2,7 @@ import type { Registration } from '../types';
 import { pb } from '../db/pocketbase';
 
 export interface PriorityHolder { id: string; name: string; jobOrder: string }
-export interface PriorityCheck { number: number; day: string; free: boolean; holder?: PriorityHolder }
+export interface PriorityCheck { number: number; day: string; free: boolean; holder?: PriorityHolder; next?: number }
 
 /** Is this number free on the client's day (today for a new one)? */
 export function checkPriorityNumber(number: number, id?: string, signal?: AbortSignal) {

@@ -37,8 +37,8 @@ export const CashierPage: React.FC = () => {
   // Add-ons the client asks for at the counter, then: print the updated job order or collect now.
   const [addOnReg, setAddOnReg] = useState<Registration | null>(null);
   const [afterAdd, setAfterAdd] = useState<{ reg: Registration; added: string[] } | null>(null);
-  // Add-ons priced at the counter (big frames): the cashier types the price and note. `thenPay`: the
-  // payment popup sent the cashier here (or a frame was just added), so it opens again after.
+  // Add-ons priced at the counter (big frames): the cashier types the price and note. `thenPay`: a
+  // frame was just added, so the payment popup opens after. (The payment popup prices them itself.)
   const [counter, setCounter] = useState<{ reg: Registration; thenPay: boolean } | null>(null);
   // Refunds at the counter (an overpaid order after a price change, or a cancelled one): the refund
   // popup, then its slip to print and have the client sign. It comes off this cashier's drawer.
@@ -234,7 +234,13 @@ export const CashierPage: React.FC = () => {
           onRemarksChange={cashier.setRemarks}
           cashReceived={cashier.cashReceived}
           onCashReceivedChange={cashier.setCashReceived}
-          onSetCounterPrice={(reg) => { cashier.closePaymentModal(); setCounter({ reg, thenPay: true }); }}
+          submitError={cashier.submitError}
+          onReload={() => void cashier.refreshPayment()}
+          onPriceSaved={() => {
+            const reg = cashier.selectedReg;
+            if (reg?.job_order_no) refreshClientDocuments(reg.id, toast.warning);
+            void cashier.refreshPayment();
+          }}
         />
       )}
       {counter && (

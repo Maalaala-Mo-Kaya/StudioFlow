@@ -130,6 +130,8 @@ export function useCashierState() {
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'gcash' | 'maya' | 'card'>('cash');
   const [cashierName] = useState(user?.name || user?.username || '');
   const [remarks, setRemarks] = useState('');
+  // Why the server refused the last Confirm, shown in the payment popup until something is changed.
+  const [submitError, setSubmitError] = useState('');
   const [cashReceived, setCashReceived] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const submittingPayment = useRef(false);
@@ -264,46 +266,53 @@ export function useCashierState() {
 
   useEffect(() => () => paymentRequest.current?.abort(), []);
 
+  // The order as the payment popup needs it: balance worked out from its receipts, read fresh.
+  const loadPaymentOrder = useCallback(async (reg: Registration, signal: AbortSignal) => {
+    const options = { requestKey: null, cache: 'no-store' as const, signal };
+    const [latest, payments, refunds] = await Promise.all([
+      pb.collection('registrations').getOne<Registration>(reg.id, {
+        ...options, expand: 'organization,level,course,package,session_type',
+      }),
+      pb.collection('payments').getFullList<PaymentRecord>({
+        filter: pb.filter('registration = {:registration}', { registration: reg.id }),
+        ...options,
+      }),
+      pb.collection('refunds').getFullList<RefundRecord>({
+        filter: pb.filter('registration = {:registration}', { registration: reg.id }),
+        ...options,
+      }).catch((error: unknown) => {
+        if (error instanceof ClientResponseError && error.status === 404) return [];
+        throw error;
+      }),
+    ]);
+    const refundedCentavos = refunds.reduce((sum, refund) => sum + toCentavos(refund.amount), 0);
+    // Net paid: counted payments minus money given back.
+    const paidCentavos = payments.reduce((sum, payment) =>
+      (payment.status || 'completed') === 'completed' ? sum + toCentavos(payment.amount) : sum, 0) - refundedCentavos;
+    const totalCentavos = toCentavos(latest.total_amount || 0);
+    const balanceCentavos = Math.max(0, totalCentavos - paidCentavos);
+    const hydrated = {
+      ...latest,
+      paid_amount: fromCentavos(paidCentavos),
+      refunded_amount: fromCentavos(refundedCentavos),
+      balance: fromCentavos(balanceCentavos),
+    };
+    return { latest, hydrated };
+  }, []);
+
   const openPaymentModal = useCallback(async (reg: Registration) => {
     if (submittingPayment.current) return;
     paymentRequest.current?.abort();
     const controller = new AbortController();
     paymentRequest.current = controller;
     const { signal } = controller;
-    const options = { requestKey: null, cache: 'no-store' as const, signal };
     setPaymentPreview(reg);
     setSelectedReg(null);
     setPaymentLoadError('');
+    setSubmitError('');
     try {
-      const [latest, payments, refunds] = await Promise.all([
-        pb.collection('registrations').getOne<Registration>(reg.id, {
-          ...options, expand: 'organization,level,course,package,session_type',
-        }),
-        pb.collection('payments').getFullList<PaymentRecord>({
-          filter: pb.filter('registration = {:registration}', { registration: reg.id }),
-          ...options,
-        }),
-        pb.collection('refunds').getFullList<RefundRecord>({
-          filter: pb.filter('registration = {:registration}', { registration: reg.id }),
-          ...options,
-        }).catch((error: unknown) => {
-          if (error instanceof ClientResponseError && error.status === 404) return [];
-          throw error;
-        }),
-      ]);
+      const { latest, hydrated } = await loadPaymentOrder(reg, signal);
       if (signal.aborted) return;
-      const refundedCentavos = refunds.reduce((sum, refund) => sum + toCentavos(refund.amount), 0);
-      // Net paid: counted payments minus money given back.
-      const paidCentavos = payments.reduce((sum, payment) =>
-        (payment.status || 'completed') === 'completed' ? sum + toCentavos(payment.amount) : sum, 0) - refundedCentavos;
-      const totalCentavos = toCentavos(latest.total_amount || 0);
-      const balanceCentavos = Math.max(0, totalCentavos - paidCentavos);
-      const hydrated = {
-        ...latest,
-        paid_amount: fromCentavos(paidCentavos),
-        refunded_amount: fromCentavos(refundedCentavos),
-        balance: fromCentavos(balanceCentavos),
-      };
       const mode: CollectionMode = !canUseCollectionMode(hydrated, 'full')
         ? 'additional' : latest.payment_type === 'downpayment' ? 'initial' : 'full';
       confirmationAttempt.current = null;
@@ -322,7 +331,30 @@ export function useCashierState() {
     } finally {
       if (paymentRequest.current === controller) paymentRequest.current = null;
     }
-  }, []);
+  }, [loadPaymentOrder]);
+
+  // Reload the open order without losing what was typed (after a price was set, or when the server
+  // says the order changed). The form stays mounted: only the order's figures are replaced.
+  const refreshPayment = useCallback(async () => {
+    if (!selectedReg || submittingPayment.current) return;
+    const controller = new AbortController();
+    paymentRequest.current?.abort();
+    paymentRequest.current = controller;
+    try {
+      const { hydrated } = await loadPaymentOrder(selectedReg, controller.signal);
+      if (controller.signal.aborted) return;
+      confirmationAttempt.current = null;
+      setSubmitError('');
+      setSelectedReg(hydrated);
+      setPaymentPreview(hydrated);
+      setPaymentType((mode) => canUseCollectionMode(hydrated, mode) ? mode : canUseCollectionMode(hydrated, 'full') ? 'full' : 'additional');
+      void fetchRegistrations();
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      console.error('Failed to reload the order:', error);
+      setSubmitError('Could not reload the order. Check the connection and try again.');
+    }
+  }, [selectedReg, loadPaymentOrder, fetchRegistrations]);
 
   const closePaymentModal = useCallback(() => {
     if (submittingPayment.current) return;
@@ -384,6 +416,7 @@ export function useCashierState() {
     const clientKey = confirmationAttempt.current.key;
     submittingPayment.current = true;
     setIsProcessing(true);
+    setSubmitError('');
     try {
       const confirm = () => pb.send<{ registration: Registration; paymentId: string; changeAmount: number }>(
         `${workflowApi}/registrations/${selectedReg.id}/confirm-payment`,
@@ -405,7 +438,7 @@ export function useCashierState() {
         : result.paymentId ? 'Payment recorded successfully.' : 'Discount settlement recorded.');
       void fetchRegistrations();
     } catch (error: unknown) {
-      toast.error(workflowError(error));
+      setSubmitError(workflowError(error));
     } finally {
       submittingPayment.current = false;
       setIsProcessing(false);
@@ -561,6 +594,8 @@ export function useCashierState() {
     paymentMethod,
     setPaymentMethod,
     cashierName,
+    submitError,
+    refreshPayment,
     remarks,
     setRemarks,
     cashReceived,

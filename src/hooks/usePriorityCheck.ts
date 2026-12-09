@@ -5,7 +5,7 @@ export type PriorityCheckState =
   | { state: 'idle' }
   | { state: 'checking' }
   | { state: 'free' }
-  | { state: 'taken'; holder: PriorityHolder }
+  | { state: 'taken'; holder: PriorityHolder; next?: number }
   | { state: 'error' };
 
 /**
@@ -22,7 +22,7 @@ export function usePriorityCheck(number: number, id?: string): PriorityCheckStat
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       checkPriorityNumber(number, id, controller.signal)
-        .then((answer) => setResult({ key, check: answer.free || !answer.holder ? { state: 'free' } : { state: 'taken', holder: answer.holder } }))
+        .then((answer) => setResult({ key, check: answer.free || !answer.holder ? { state: 'free' } : { state: 'taken', holder: answer.holder, next: answer.next } }))
         .catch((error: unknown) => {
           if (controller.signal.aborted || (error && typeof error === 'object' && 'isAbort' in error && error.isAbort)) return;
           setResult({ key, check: { state: 'error' } });

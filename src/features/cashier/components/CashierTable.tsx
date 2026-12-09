@@ -177,7 +177,9 @@ export function CashierTable({
         // Money and release actions, most urgent first: the first is the main button.
         const next: NextAction[] = [];
         if (unpriced && onOpenCounterPrice) {
-          next.push({ tone: 'amber', icon: Tag, label: 'Set price', run: () => onOpenCounterPrice(reg), title: 'Type the price of the item priced at the counter (big frame)' });
+          // With money due, the price is typed on the payment screen itself, then the payment follows.
+          const payable = reg.status === 'pending_payment' || (reg.balance > 0 && reg.status !== 'cancelled');
+          next.push({ tone: 'amber', icon: Tag, label: 'Set price', run: () => (payable ? onOpenPayment : onOpenCounterPrice)(reg), title: 'Type the price of the item priced at the counter (big frame)' });
         } else if (reg.status === 'pending_payment') {
           next.push({ tone: 'gold', icon: CreditCard, label: 'Pay now', run: () => onOpenPayment(reg) });
         } else if (reg.balance > 0 && reg.status !== 'cancelled') {

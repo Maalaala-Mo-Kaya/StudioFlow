@@ -103,7 +103,8 @@ function holderInfo(holder) {
 
 /**
  * Is a priority number free on the day it would belong to (the client's own day once numbered,
- * otherwise today)? For the cashier's live check while typing. { day, free, holder? }.
+ * otherwise today)? For the cashier's live check while typing. { day, free, holder?, next? } (next: the
+ * number after the highest given that day, offered when the typed one is taken).
  */
 function checkPriority(app, value, id) {
   let day = manilaDay();
@@ -111,7 +112,7 @@ function checkPriority(app, value, id) {
     try { day = app.findRecordById("registrations", id).getString("queue_day") || day; } catch (_) { /* a new order: today */ }
   }
   const holder = priorityHolder(app, day, value, id || "");
-  return { day, free: !holder, ...(holder ? { holder: holderInfo(holder) } : {}) };
+  return { day, free: !holder, ...(holder ? { holder: holderInfo(holder), next: nextPriorityNumber(app, day) } : {}) };
 }
 
 /**
