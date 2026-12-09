@@ -23,6 +23,7 @@ import { quickCashFor, wouldHandOver } from '../cashBills';
 
 /** The list entry for a discount reason that has to be typed. */
 const OTHER_REASON = '__other';
+const SHOW_ME = 'btn-tactile ml-1 inline-block min-h-8 bg-[#dc2626] px-3 align-middle text-[11px] font-black uppercase text-[#fff] cursor-pointer';
 
 interface PaymentModalProps {
   registration: Registration;
@@ -290,10 +291,13 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
   const quickCash = quickCashFor(due);
   const [noteOpen, setNoteOpen] = React.useState(false);
 
+  // The field "Show me" last pointed at; it flashes (index.css) until it is no longer the problem.
+  const [pointed, setPointed] = React.useState({ id: '', times: 0 });
   const showField = (id: string) => {
     const field = id ? document.getElementById(id) : null;
     field?.scrollIntoView({ block: 'nearest' });
     field?.focus();
+    setPointed((last) => ({ id, times: last.times + 1 }));
   };
 
   // Start where the cashier types first.
@@ -306,6 +310,15 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
   const refusal = submitError && sent === signature ? submitError : '';
   const refusalField = /reference number/i.test(refusal) ? 'pos-payment-reference'
     : /priority number/i.test(refusal) ? 'pos-priority-number' : '';
+  const flashing = pointed.id && (pointed.id === blocker?.[1] || pointed.id === refusalField) ? pointed.id : '';
+  React.useLayoutEffect(() => {
+    const field = flashing ? document.getElementById(flashing) : null;
+    if (!field) return;
+    const marked = [field, ...document.querySelectorAll<HTMLElement>(`label[for="${flashing}"]`)];
+    void field.offsetWidth; // so that pressing Show me again starts the flashing again
+    marked.forEach((element) => element.setAttribute('data-attention', ''));
+    return () => marked.forEach((element) => element.removeAttribute('data-attention'));
+  }, [flashing, pointed.times]);
 
   // A button beside a problem that solves it.
   const wholeStudio = Math.floor(eligibleBaseCents / 100);
@@ -586,11 +599,11 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
         <p role="status" className={`m-0 min-w-0 flex-1 basis-60 text-xs font-bold ${refusal || blocker ? 'text-red-600' : 'text-emerald-700'}`}>
           {refusal ? (<>
             Not saved: {refusal.replace(/Reopen payment to review.*$/, 'Press Reload order to see the latest. What you typed is kept.')}{' '}
-            {refusalField && <button type="button" onClick={() => showField(refusalField)} className="mr-2 underline cursor-pointer">Show me</button>}
+            {refusalField && <button type="button" onClick={() => showField(refusalField)} className={`mr-2 ${SHOW_ME}`}>Show me ➜</button>}
             <button type="button" onClick={onReload} className="underline cursor-pointer">Reload order</button>
           </>) : blocker ? (<>
             Can't confirm yet: {blocker[0]}{' '}
-            {blocker[1] && <button type="button" onClick={() => showField(blocker[1])} className="underline cursor-pointer">Show me</button>}
+            {blocker[1] && <button type="button" onClick={() => showField(blocker[1])} className={SHOW_ME}>Show me ➜</button>}
           </>) : canSubmit ? '✓ Ready to confirm. Press Enter.' : null}
         </p>
         <span id="pos-cashier-name" tabIndex={-1} className="text-[11px] text-neutral-600">Cashier: <b>{cashierName}</b></span>
