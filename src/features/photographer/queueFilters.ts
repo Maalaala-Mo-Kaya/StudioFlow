@@ -30,6 +30,22 @@ export function queueDayOf(reg: Registration, tab: 'queue' | 'history') {
   return reshot ? studioDayOf(reshot) : reg.queue_day || studioDayOf(reg.created);
 }
 
+/**
+ * The Waiting Queue order: priority-number order by studio day, but a client brought back by a
+ * re-shoot on a later day than their number is for goes behind everyone else of that day, so they
+ * never jump ahead of the clients waiting today.
+ */
+export function queueOrder(list: Registration[]): Registration[] {
+  const key = (reg: Registration) => {
+    const day = queueDayOf(reg, 'queue');
+    return { day, back: day > (reg.queue_day || studioDayOf(reg.created)) ? 1 : 0 };
+  };
+  return list.map((reg, index) => ({ reg, index, ...key(reg) }))
+    .sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1
+      : a.back - b.back || a.index - b.index)
+    .map((entry) => entry.reg);
+}
+
 /** True when the client is on the chosen day ('all' = every day). */
 export function matchesQueueDay(reg: Registration, day: DayChoice, tab: 'queue' | 'history') {
   const wanted = dayOf(day);

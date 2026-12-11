@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRightLeft, Check } from 'lucide-react';
 import { pb } from '../../../db/pocketbase';
 import { Modal } from '../../../components/common/Modal';
@@ -65,6 +65,16 @@ export const MoveShotsModal: React.FC<{
     ? (recent.data?.shots ?? []).filter((shot) => shot.registration !== target.id)
     : (byClient.data?.photos ?? []).map((shot) => ({ ...shot, registration: fromId, canMove: byClient.data?.canEdit }));
   const feed = mode === 'camera' ? recent : byClient;
+  // A shot that moved (or was deleted) meanwhile can no longer be moved: it leaves the selection.
+  const present = shots.map((shot) => shot.id).join('|');
+  useEffect(() => {
+    if (!feed.data) return;
+    const ids = new Set(present ? present.split('|') : []);
+    setTicked((current) => {
+      const kept = new Map([...current].filter(([id]) => ids.has(id)));
+      return kept.size === current.size ? current : kept;
+    });
+  }, [present, feed.data]);
   const chosen = [...ticked.values()];
   const nameOf = (shot: Shot) => shot.client ? `${shot.queueNumber ? formatQueueNumber(shot.queueNumber) + ' ' : ''}${shot.client}` : '';
 
@@ -92,6 +102,9 @@ export const MoveShotsModal: React.FC<{
       onMoved();
     } catch (failure) {
       toast.error(workflowError(failure) + (moved ? ` (${moved} moved before that.)` : ''));
+      // A move may have got part way (the server keeps what moved): read the list again; the ticks of
+      // shots that are gone are dropped below, so the rest can be tried again.
+      feed.refresh();
       if (moved) onMoved();
       setBusy(false);
     }

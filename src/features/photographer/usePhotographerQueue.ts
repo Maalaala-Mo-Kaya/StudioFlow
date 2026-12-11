@@ -3,6 +3,7 @@ import { pb } from '../../db/pocketbase';
 import type { RecordSubscription } from 'pocketbase';
 import { coalesce, mountSubscription, useRealtimeClient } from '../../hooks/useRealtimeClient';
 import type { Registration } from '../../types';
+import { queueOrder } from './queueFilters';
 import { playStudioChime } from '../../utils/audio';
 import { useToast } from '../../context/ToastContext';
 import { CAMERA_STAYED, isNoConnection, workflowError } from '../../hooks/useWorkflowData';
@@ -50,10 +51,11 @@ export function usePhotographerQueue() {
       ]);
 
       if (request !== queueRequest.current) return;
-      setPhotographyRecords([...queueRes, ...doneRes]);
+      const ordered = queueOrder(queueRes);
+      setPhotographyRecords([...ordered, ...doneRes]);
       // Every client on the floor (assigned sessions are not used on the floor any more: one camera
       // per client at a time instead). They stay until the Chooser marks them done.
-      setQueue(queueRes);
+      setQueue(ordered);
       setRecentlyDone(doneRes);
       setLoadError('');
       setReady(true);

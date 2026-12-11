@@ -149,8 +149,10 @@ export function useClosePhotography(onClosed: () => void) {
       onConfirm={async () => {
         if (!problem) return;
         const { id, name } = problem;
+        // Not awaited: the dialog closes itself when this returns, which would also clear a new
+        // problem popup opened by a second refusal.
         setProblem(null);
-        await close(id, name);
+        void close(id, name);
       }}
       onClose={() => setProblem(null)}
     />

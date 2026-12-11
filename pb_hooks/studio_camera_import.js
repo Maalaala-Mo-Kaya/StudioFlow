@@ -279,6 +279,17 @@ function resumeStaged(app, watch, activeId, errors, source) {
   return counts;
 }
 
+// Files a camera's last shots before it leaves a client. A scan that is already running holds the
+// lock (scan returns false): wait for it (a few seconds at most) and scan again, so the camera never
+// unlinks or switches with the last shots still in its folder (the next client's session would skip them).
+function flushScan(app, id) {
+  for (let attempt = 0; attempt < 60; attempt++) {
+    if (scan(app, id, true)) return true;
+    sleep(50);
+  }
+  return false;
+}
+
 // One pass over a station's folder. `flush` ignores the settle delay, used when
 // a session ends so the last shots still reach the client who was on set. `ready`: files (lower-case
 // paths in the watch folder) known to be complete, filed without the settle delay: a shot the
@@ -516,7 +527,7 @@ function startSession(app, id, registrationId, photographerId, options = {}) {
     }
   }
   // The previous client's last shots go to them before the camera switches.
-  if (before.getString("active_registration")) scan(app, id, true);
+  if (before.getString("active_registration")) flushScan(app, id);
   const station = findStation(app, id);
   let skip = [];
   try { skip = candidates(station).map((file) => file.key); } catch (_) { /* reported by the next scan */ }
@@ -584,7 +595,7 @@ function endSession(app, id, registrationId) {
   const active = station.getString("active_registration");
   if (!active || (registrationId && registrationId !== active)) return;
   if (station.getString("session_task")) throw new ApiError(409, "Use Mark Done to finish the assigned camera session.");
-  scan(app, id, true);
+  flushScan(app, id);
   const flushed = findStation(app, id);
   const ended = app.db().newQuery(`UPDATE camera_stations SET active_registration = '', session_photographer = '', session_skip = '[]'
       WHERE id = {:id} AND active_registration = {:reg} AND session_task = ''`).bind({ id, reg: active }).execute();
