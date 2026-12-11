@@ -950,6 +950,28 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.deepEqual(afterDrop.photos.filter((photo) => photo.selected).map((photo) => photo.name), [extra.name]);
   assert.equal((await forEdits()).state, 'sent');
 
+  // A photographer re-shoots after the send: the client can pick a new shot, which joins the same
+  // FOR EDITS folder, and the earlier pick stays there.
+  const afterSendReshoot = (await send(`${api}/shoot/${galleryStudent.id}/reshoot`, { method: 'POST', token: photographer, body: {} })).payload;
+  assert.equal(afterSendReshoot.status, 'shooting');
+  await writeFile(join(path, 'after-reshoot.png'), Buffer.concat([png, Buffer.from('after the re-shoot')]));
+  await shoot(galleryStudent, 'done_shooting');
+  const reshootOpen = (await send(route + '/open', { token: chooser.token, method: 'POST' })).payload;
+  const earlierPick = reshootOpen.photos.find((photo) => photo.group === 'sent');
+  const laterShot = reshootOpen.photos.find((photo) => photo.name === 'after-reshoot.png');
+  assert.deepEqual([earlierPick.name, earlierPick.selected], [extra.name, true]);
+  await send(route + '/confirm', { token: chooser.token, method: 'POST',
+    body: { version: reshootOpen.version, requestId: randomUUID(), selected: [earlierPick.id, laterShot.id] } });
+  assert.equal((await forEdits()).state, 'changed');
+  const reshootSend = await sendToEdits();
+  assert.deepEqual([reshootSend.moved, reshootSend.kept, reshootSend.folder], [1, 1, sentEdits.folder]);
+  assert.deepEqual((await readdir(editingDir)).filter((name) => name !== 'EDITOR_NOTES.txt').sort(), [extra.name, 'after-reshoot.png'].sort());
+  // (Un-picked again, so the retake below starts from one photo in FOR EDITS.)
+  const unpickLater = (await send(route + '/open', { token: chooser.token, method: 'POST' })).payload;
+  await send(route + '/confirm', { token: chooser.token, method: 'POST',
+    body: { version: unpickLater.version, requestId: randomUUID(), selected: [unpickLater.photos.find((photo) => photo.name === extra.name).id] } });
+  assert.equal((await forEdits()).state, 'sent');
+
   // RETAKE after a send. The FOR EDITS folder is made a day old first, as if sent another day.
   const oldDay = '2000-01-01';
   const olderDir = join(photos, 'FOR EDITS', oldDay, 'WORKFLOW ACADEMY', 'COLLEGE', 'MEDIA', '4A', basename(path).toUpperCase());
@@ -1653,6 +1675,10 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   const pairSecond = await pairApi(pairCameras[1], 'start', { registration: pair.id }, nextShift.token);
   assert.equal(pairSecond.photographerName, 'nextshift', 'The camera shows who linked it.');
   await pairShot(pairDirs[1], 'GROUP_001.jpg');
+  // A second photographer may shoot the same client too, once they say so (join).
+  await send(`${api}/camera/${pairCameras[0].id}/start`, { method: 'POST', token: photographer, body: { registration: pair.id }, status: 409 });
+  assert.equal((await pairApi(pairCameras[0], 'start', { registration: pair.id, join: true }, photographer)).client.id, pair.id);
+  await pairApi(pairCameras[0], 'end', { registration: pair.id }, photographer);
   // The admin may take the client over: the other camera files its last shot, then unlinks.
   await send(`${api}/camera/${pairCameras[0].id}/start`, { method: 'POST', token: admin, body: { registration: pair.id }, status: 409 });
   await send(`${api}/camera/${pairCameras[0].id}/start`, { method: 'POST', token: nextShift.token, body: { registration: pair.id, takeover: true }, status: 409 });
@@ -2058,7 +2084,9 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.ok(!keptForChooser.includes('fresh.jpg') && !keptForChooser.includes('IMG_0004_2.jpg'), 'Deleted shots never reach the Chooser.');
   assert.deepEqual((await readdir(join(clientDir, '_DELETED'))).sort(), ['IMG_0004_2.jpg', 'RAW', 'fresh.jpg'].sort(),
     'Deleted shots stay on disk.');
-  assert.match((await reshoot(photographer, 'Too late', 409)).message, /Chooser has already started/);
+  // A photographer may re-shoot at any time, also while the Chooser has the client open.
+  assert.equal((await reshoot(photographer, 'While choosing')).status, 'shooting');
+  await shoot(onSet, 'done_shooting');
   // Paid retake (admin only): after the Chooser picked, the client goes back to the photographers,
   // the saved selection is cleared and the files stay where they are.
   const retake = (token, reason, status = 200) =>
@@ -2071,7 +2099,16 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   const chooserItem = async () => (await send(`${api}/chooser?q=${encodeURIComponent(onSet.student_id)}`, { token: chooser.token }))
     .payload.items.find((item) => item.id === onSet.id);
   assert.equal((await chooserItem()).selectionState, 'completed');
-  await reshoot(photographer, 'Not after choosing', 409);
+  // Also after the client chose and production started: the choice stays, a framed order goes back
+  // to In production.
+  const chosenBefore = (await send(records('registrations', onSet.id), { token: admin })).payload.photo_selection;
+  await send(`${api}/production-status`, { method: 'POST', token: admin, body: { ids: [onSet.id], status: 'framed' } });
+  assert.equal((await reshoot(photographer, 'After choosing')).status, 'shooting');
+  const reopenedOrder = (await send(records('registrations', onSet.id), { token: admin })).payload;
+  assert.deepEqual([reopenedOrder.photo_status, reopenedOrder.framing_status], ['client_selected', 'in_production']);
+  assert.deepEqual(reopenedOrder.photo_selection, chosenBefore, 'A re-shoot keeps what the client chose.');
+  await shoot(onSet, 'done_shooting');
+  assert.equal((await chooserItem()).selectionState, 'completed');
   assert.equal((await retake(admin, 'Paid retake: eyes closed')).status, 'shooting');
   assert.equal((await chooserItem()).onFloor, true, 'After a paid retake the client is back on the floor (still in the Chooser, being shot).');
   const retaken = (await send(records('registrations', onSet.id), { token: admin })).payload;
@@ -2229,7 +2266,6 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
         const reshootTask = (actor, taskId, status = 200) => send(`${api}/shoot/${student.id}/reshoot`, {
           method: 'POST', token: actor.token || actor, status, body: { reason: 'Eyes closed', taskId },
         }).then((result) => result.payload);
-        await reshootTask(primary, undefined, 400);
         await reshootTask(chooser, familyTask, 403);
         assert.equal((await reshootTask(second, familyTask)).status, 'shooting');
         assert.deepEqual((await read(student)).photography.tasks.map((task) => task.status), ['completed', 'pending']);
@@ -2248,8 +2284,13 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
         assert.equal((await read(student)).status, 'done_shooting');
         assert.equal(await inChooser(student), 1);
         assert.equal((await readdir(dir)).filter((name) => name.endsWith('-RESHOOT_001.jpg')).length, 2);
+        // The Photo Floor's Re-shoot names no session: every finished one reopens.
+        assert.equal((await reshootTask(primary, undefined)).status, 'shooting');
+        assert.deepEqual((await read(student)).photography.tasks.map((task) => task.status), ['pending', 'pending']);
+        await send(`${api}/photography-done/${student.id}`, { method: 'POST', token: admin, body: { done: true, force: true } });
+        assert.equal((await read(student)).status, 'done_shooting');
         const log = (await send(records('registrations', student.id), { token: admin })).payload.photo_reshoots;
-        assert.deepEqual(log.map((entry) => [entry.task_name, entry.role]), [['Family Picture', 'photographer'], ['Graduation Portrait', 'photographer']]);
+        assert.deepEqual(log.map((entry) => [entry.task_name, entry.role]), [['Family Picture', 'photographer'], ['Graduation Portrait', 'photographer'], [undefined, 'photographer']]);
       }
     }
 

@@ -7,6 +7,7 @@ import { useClosePhotography } from '../workflow/useClosePhotography';
 import { CourseBadge } from './components/CourseBadge';
 import { clientDetail } from '../../utils/clientInfo';
 import { Modal } from '../../components/common/Modal';
+import { ConfirmModal } from '../../components/common/ConfirmModal';
 import { formatClientName, formatJobOrderNo, formatQueueNumber } from '../../utils/formatters';
 import { usePhotographerQueue } from './usePhotographerQueue';
 import { CopyPathButton } from '../../components/common/CopyPathButton';
@@ -168,6 +169,7 @@ export const PhotographerPage: React.FC = () => {
   const sendingHere = !!station?.enabled && !!selected && station.client?.id === selected.id;
   const [boughtOpen, setBoughtOpen] = useState(false);
   const [retaking, setRetaking] = useState<Registration>();
+  const [joining, setJoining] = useState<Registration>();
   // Shots that went to the wrong client (the next one wasn't selected): moved to the one on set.
   const [moveOpen, setMoveOpen] = useState(false);
   const moveCandidates = useMemo(() => {
@@ -200,15 +202,22 @@ export const PhotographerPage: React.FC = () => {
   const selectClient = (reg: Registration) => {
     if (reg.id === selected?.id) { openShots(reg); return; }
     if (!mayLeave()) return;
-    void runQueueAction(async () => {
-      if (reg.status !== 'shooting' && !await startPhotography(reg)) return;
-      if (station?.enabled) {
-        if (!await camera.linkClient(reg.id)) return;
-      } else {
-        setSelectedWithoutCamera(reg.id);
-      }
-      setOnSetOpenId(reg.id);
-    });
+    // Another camera is on them: shoot them too, once the photographer says so.
+    if (station?.enabled && lockedBy(reg)) { setJoining(reg); return; }
+    goOnSet(reg);
+  };
+  const goOnSet = (reg: Registration, join = false) => void runQueueAction(async () => {
+    if (reg.status !== 'shooting' && !await startPhotography(reg)) return;
+    await putOnSet(reg, join);
+  });
+  /** Links this camera to the client (or only selects them without a camera) and opens their shots. */
+  const putOnSet = async (reg: Registration, join = false) => {
+    if (station?.enabled) {
+      if (!await camera.linkClient(reg.id, join || !!lockedBy(reg))) return;
+    } else {
+      setSelectedWithoutCamera(reg.id);
+    }
+    setOnSetOpenId(reg.id);
   };
 
   // Back to the queue at their place (the queue is ordered by queue number). Their shots stay in
@@ -235,7 +244,7 @@ export const PhotographerPage: React.FC = () => {
     });
   };
   const resumeSending = (reg: Registration) => void runQueueAction(async () => {
-    if (!await camera.linkClient(reg.id)) return;
+    if (!await camera.linkClient(reg.id, !!lockedBy(reg))) return;
     setPausedId('');
   });
 
@@ -282,7 +291,7 @@ export const PhotographerPage: React.FC = () => {
     const review = floatingReview;
     void runQueueAction(async () => {
       if (linkedId !== reg.id) {
-        if (!await camera.linkClient(reg.id)) return;
+        if (!await camera.linkClient(reg.id, !!lockedBy(reg))) return;
         setPausedId('');
       }
       if (review.length) decide(review, { action: 'keep', forClient: reg.id });
@@ -294,8 +303,8 @@ export const PhotographerPage: React.FC = () => {
   };
 
   // Mark done: the camera sends the client's last shots and moves off them, then their photography is
-  // closed (the same checks as the Chooser's "Done with photos"). They go to Completed Today, where
-  // they can be re-shot until they start choosing.
+  // closed (the same checks as the Chooser's "Done with photos"). They go to the Done list, where
+  // they can be re-shot at any time until the order is released.
   const markDone = (reg: Registration) => {
     if (!mayLeave()) return;
     void runQueueAction(async () => {
@@ -314,17 +323,22 @@ export const PhotographerPage: React.FC = () => {
     });
   };
 
-  // Re-shoot a client marked done, before they start choosing (afterwards: a paid retake via the admin).
-  const reshoot = (reg: Registration) => void runQueueAction(async () => {
-    try {
-      await pb.send(`${workflowApi}/shoot/${reg.id}/reshoot`, { method: 'POST', body: { reason: 'Re-shoot' }, requestKey: null });
-      toast.success(`${formatClientName(reg)} is back in the queue for a re-shoot.`);
+  // Re-shoot a finished client, at any time: they go straight on set on this camera.
+  const reshoot = (reg: Registration) => {
+    if (!mayLeave()) return;
+    void runQueueAction(async () => {
+      try {
+        await pb.send(`${workflowApi}/shoot/${reg.id}/reshoot`, { method: 'POST', body: { reason: 'Re-shoot' }, requestKey: null });
+      } catch (error) {
+        toast.error(workflowError(error));
+        return;
+      }
+      toast.success(`${formatClientName(reg)} is on set again for a re-shoot.`);
       setActiveTab('queue');
       await fetchLiveQueue();
-    } catch (error) {
-      toast.error(workflowError(error));
-    }
-  });
+      await putOnSet({ ...reg, status: 'shooting' });
+    });
+  };
 
   const emptyText = finding && dayWaiting.length ? 'No client matches. Clear the search or filters.'
     : waiting.length && !dayWaiting.length ? 'Nobody numbered on this day. Pick another day or Show all days.'
@@ -378,7 +392,7 @@ export const PhotographerPage: React.FC = () => {
       <StationTabs label="Photo Floor lists" active={activeTab} onChange={setActiveTab} variant="underline"
         tabs={[
           { id: 'queue', label: 'Queue', count: dayWaiting.length },
-          { id: 'history', label: 'Completed today', count: dayDone.length },
+          { id: 'history', label: 'Done', count: dayDone.length },
         ]}
         toolbar={(activeTab === 'queue' ? waiting.length : recentlyDone.length) > 0 && (
           <QueueFilters registrations={activeTab === 'queue' ? dayWaiting : dayDone} value={find} onChange={setFind}
@@ -614,6 +628,10 @@ export const PhotographerPage: React.FC = () => {
             }} />
         )}
         {closePhotography.dialog}
+        <ConfirmModal isOpen={!!joining} title="Another camera is on this client" confirmText="Shoot them too"
+          message={joining && <><strong>{formatClientName(joining)}</strong> is being shot by {lockedBy(joining) || 'another photographer'}.
+            If you shoot them too, the shots from both cameras go to this client.</>}
+          onClose={() => setJoining(undefined)} onConfirm={() => { if (joining) goOnSet(joining, true); }} />
         {promptOpen && floatingShots.length > 0 && (
           <FloatingShotsPrompt shots={floatingShots} read={readLocal} targetName={selected ? formatClientName(selected) : ''}
             busy={busy} onSend={sendFloating} onClose={() => setPromptOpen(false)}

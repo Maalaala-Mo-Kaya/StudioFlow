@@ -18,6 +18,9 @@ export function usePhotographerQueue() {
   // Queue (everyone still on the floor; ones this camera shot are marked) and Completed Today (marked done).
   const [activeTab, setActiveTab] = useState<'queue' | 'history'>('queue');
   const queueRequest = useRef(0);
+  // The long Done list (every finished order, to re-shoot any) is loaded only while its tab is open;
+  // otherwise the newest few, so a busy shoot isn't reloading hundreds of orders.
+  const doneSize = useRef(20);
 
   const fetchLiveQueue = useCallback(async () => {
     const request = ++queueRequest.current;
@@ -32,8 +35,9 @@ export function usePhotographerQueue() {
           expand: 'organization,level,course,package,session_type',
           requestKey: null,
         }),
-        pb.collection('registrations').getList<Registration>(1, 20, {
-          filter: "status = 'done_shooting' || status = 'completed'",
+        // Finished orders not yet released, newest first: any of them can be re-shot.
+        pb.collection('registrations').getList<Registration>(1, doneSize.current, {
+          filter: "status = 'done_shooting' || status = 'completed' || status = 'ready_for_pickup'",
           sort: '-updated',
           expand: 'organization,level,course,package,session_type',
           requestKey: null,
@@ -79,6 +83,13 @@ export function usePhotographerQueue() {
     );
     return () => { queueRequest.current += 1; reload.cancel(); stop(); };
   }, [live, fetchLiveQueue]);
+
+  useEffect(() => {
+    const size = activeTab === 'history' ? 500 : 20;
+    if (size === doneSize.current) return;
+    doneSize.current = size;
+    if (size > 20) void fetchLiveQueue();
+  }, [activeTab, fetchLiveQueue]);
 
   const startPhotography = useCallback(
     async (reg: Registration) => {

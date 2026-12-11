@@ -80,7 +80,7 @@ export function useCameraLink() {
     return () => { active = false; window.clearInterval(timer); };
   }, [selectedId, enabled]);
 
-  const run = useCallback(async (action: 'start' | 'end' | 'claim-waiting' | 'scan', registration?: string) => {
+  const run = useCallback(async (action: 'start' | 'end' | 'claim-waiting' | 'scan', registration?: string, join?: boolean) => {
     if (!selectedId || actionPending.current) return false;
     actionPending.current = true;
     actionVersion.current++;
@@ -100,7 +100,7 @@ export function useCameraLink() {
         }
         noteLinkStart(selectedId);
       }
-      setLive(await cameraAction(selectedId, action, registration));
+      setLive(await cameraAction(selectedId, action, registration, undefined, join));
       setError('');
       setOffline(false);
       refresh();
@@ -149,7 +149,8 @@ export function useCameraLink() {
     /** The server can't be reached from here: the camera keeps its client until it can. */
     offline,
     busy,
-    linkClient: (registrationId: string) => run('start', registrationId),
+    /** `join`: another camera is on this client too, and both shoot them. */
+    linkClient: (registrationId: string, join?: boolean) => run('start', registrationId, join),
     unlinkClient: (registrationId?: string) => run('end', registrationId),
     claimWaiting: () => run('claim-waiting'),
   };

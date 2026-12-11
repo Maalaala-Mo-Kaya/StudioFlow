@@ -469,43 +469,35 @@ function retag(app, id, auth, photo, rawCode) {
   return result;
 }
 
-// Re-shoot: a client marked Done shooting goes back on set (status shooting), so the
-// photographer can take more shots into the same folder. Only before the Chooser has started
-// (a retake after choosing is a paid retake handled by the admin and cashier) and before
-// production. Each re-shoot is logged in registrations.photo_reshoots.
-const chooserStarted = "The Chooser has already started on this client's photos. A retake now goes through the admin.";
-
-// Orders with photography sessions (e.g. "Group shots" by one photographer, "Solo" by another)
-// reopen one finished session: the client may still be on the floor for another session.
-function reshootBlock(record, withSessions) {
-  const status = record.getString("status");
-  if (withSessions ? !["shooting", "done_shooting"].includes(status)
-    : status !== "done_shooting" || !record.getBool("shoot_completed")) {
-    return "Only a client marked Done shooting can be re-shot.";
-  }
-  if (!["", "none", "pending_framing"].includes(record.getString("framing_status"))) {
-    return "Production has started on this order, so it can't be re-shot here.";
-  }
-  if (!["", "pending_shoot", "shot_raw"].includes(record.getString("photo_status"))
-    || workflow.json(record, "photo_selection") || workflow.json(record, "photo_pending")
-    || record.getFloat("photo_edit_until") > 0) {
-    return chooserStarted;
-  }
-  return "";
-}
-
+// Re-shoot: any photographer (or admin) puts a finished client back on set at any time, to take more
+// shots into the same folder: also after the client has chosen, after the photos were sent to edits
+// and after production started. Nothing of the client's choice is touched: the photos picked stay
+// picked (and in FOR EDITS), and they may add new ones, which the next send brings along. A framed /
+// ready order goes back to In production, so it leaves Ready for Pickup until an admin marks it ready
+// again. Only released and cancelled orders are closed. Each re-shoot is logged in
+// registrations.photo_reshoots.
 // The reason is optional (photographers re-shoot freely); it is still logged when given.
 function reshoot(app, id, auth, rawReason, taskId) {
   const reason = String(rawReason || "").trim() || "Re-shoot";
   if (reason.length > 300) throw new BadRequestError("Keep the reason under 300 characters.");
   const photography = require(__hooks + "/studio_photography.js");
+  workflow.staff(app, auth, ["admin", "photographer"]);
+  // A selection left half-saved (the Chooser's tab closed mid-transfer) is finished first.
+  try { require(__hooks + "/studio_photo_selection.js").recover(app, id); } catch (_) { /* reported below */ }
   const result = workflow.withRegistration(app, id, (tx, record) => {
     const account = workflow.staff(tx, auth, ["admin", "photographer"]);
+    const status = record.getString("status");
+    if (status === "released" || status === "cancelled") {
+      throw new ApiError(409, "Released and cancelled orders can't be re-shot.");
+    }
+    if (workflow.json(record, "photo_pending")) {
+      throw new ApiError(409, "The client's photo selection is being saved. Try again in a moment.");
+    }
     const plan = photography.data(record);
     const sessions = photography.active(plan);
+    // Orders with photography sessions: one session can be named; otherwise all finished ones reopen.
     let task = null;
-    if (sessions.length) {
-      if (!taskId) throw new BadRequestError("Choose which photography session to re-shoot.");
+    if (taskId) {
       task = sessions.find((entry) => entry.id === String(taskId));
       if (!task) throw new NotFoundError("Photography session not found.");
       if (task.status !== "completed") throw new ApiError(409, "This session isn't finished yet.");
@@ -513,18 +505,14 @@ function reshoot(app, id, auth, rawReason, taskId) {
         { reg: record.id, task: task.id }).length) {
         throw new ApiError(409, "This session's photos are still syncing. Try again in a moment.");
       }
+    } else if (!(workflow.finishedShoot.includes(status) && record.getBool("shoot_completed"))) {
+      throw new ApiError(409, "This client is already on the Photo Floor: just select them.");
     }
-    const block = reshootBlock(record, !!task);
-    if (block) throw new ApiError(409, block);
     const photos = withFolder(tx, record, false, (root, folder) => {
       if (!root) return 0;
-      let inventory;
-      try { inventory = storage.inventory(root, folder); } catch (_) {
+      try { return storage.inventory(root, folder).length; } catch (_) {
         throw new ApiError(503, "The photo folder could not be read. Try again after storage is available.");
       }
-      // Photos in the selected / unselected folders mean the Chooser has opened this client.
-      if (inventory.some((photo) => photo.group)) throw new ApiError(409, chooserStarted);
-      return inventory.length;
     });
     const log = workflow.json(record, "photo_reshoots");
     record.set("photo_reshoots", [...(Array.isArray(log) ? log : []), {
@@ -536,18 +524,25 @@ function reshoot(app, id, auth, rawReason, taskId) {
       photos,
       ...(task ? { task: task.id, task_name: task.name, photographer: task.photographerName || "" } : {}),
     }]);
-    if (task) {
-      // The session is outstanding again; applyStatus (onRecordUpdate) then moves a finished
-      // order back to shooting, so it leaves the Chooser list until every session is done.
-      task.status = "pending";
-      task.reshoots = (task.reshoots || 0) + 1;
-      delete task.completedAt;
-      delete task.finishingAt;
-      record.set("photography", plan);
-    } else {
+    // The reopened sessions are outstanding again; applyStatus (onRecordUpdate) then moves a finished
+    // order back to shooting.
+    for (const entry of task ? [task] : sessions) {
+      if (entry.status !== "completed") continue;
+      entry.status = "pending";
+      entry.reshoots = (entry.reshoots || 0) + 1;
+      delete entry.completedAt;
+      delete entry.finishingAt;
+    }
+    if (plan) record.set("photography", plan);
+    if (!task) {
       record.set("status", "shooting");
       record.set("shoot_completed", false);
-      record.set("photo_status", "pending_shoot");
+      const photoStatus = record.getString("photo_status");
+      if (photoStatus === "shot_raw") record.set("photo_status", "pending_shoot");
+      if (photoStatus === "ready_to_print") record.set("photo_status", "client_selected");
+    }
+    if (["framed", "ready_for_pickup"].includes(record.getString("framing_status"))) {
+      record.set("framing_status", "in_production");
     }
     tx.save(record);
     return { status: record.getString("status"), photos, task: task ? task.id : "" };
@@ -708,18 +703,15 @@ const maxUploadBytes = 1 << 30;
 function uploadBlock(record) {
   const status = record.getString("status");
   if (["cancelled", "released"].includes(status)) return "This job order is closed.";
-  if (!["paid", "shooting", "done_shooting"].includes(status) || !workflow.paymentEligible(record)) {
+  if (workflow.finishedShoot.includes(status)) return photographyClosed;
+  if (!["paid", "shooting"].includes(status) || !workflow.paymentEligible(record)) {
     return "Only paid clients on the Photo Floor can receive photos.";
   }
   if (workflow.json(record, "photo_pending")) return "The gallery is being updated. Try again in a moment.";
-  if (!["", "none", "pending_framing"].includes(record.getString("framing_status"))) {
-    return "Production has started on this order, so photos can't be added here.";
-  }
-  if (status === "done_shooting") return photographyClosed;
   return "";
 }
 
-const photographyClosed = "Photography for this client is done (the Chooser closed it). A retake now goes through the admin.";
+const photographyClosed = "Photography for this client is done. Press Re-shoot (Done list) to add photos.";
 
 function upload(e) {
   const account = workflow.staff(e.app, e.auth, ["admin", "photographer"]);

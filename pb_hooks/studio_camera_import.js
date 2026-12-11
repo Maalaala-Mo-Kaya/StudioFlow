@@ -487,8 +487,9 @@ function status(app, station) {
   };
 }
 
-// One camera per client: a client another camera is linked to can't be selected (the Photo Floor
-// shows who is shooting them). The admin may take over (`options.takeover`): the other camera files
+// A client another camera is linked to is refused unless the photographer says to shoot them too
+// (`options.join`: both cameras then file to the client), so a wrong tap doesn't mix up two
+// photographers' shots. The admin may take over (`options.takeover`): the other camera files
 // its last shots to the client and is unlinked first. Assigned photography sessions are not used on
 // the floor any more: their clients are linked like everyone else.
 function startSession(app, id, registrationId, photographerId, options = {}) {
@@ -499,7 +500,7 @@ function startSession(app, id, registrationId, photographerId, options = {}) {
     throw new NotFoundError("Registration not found.");
   }
   if (registration.getString("status") === "done_shooting") {
-    throw new BadRequestError("Photography for this client is done (the Chooser closed it). A retake goes through the admin.");
+    throw new BadRequestError("Photography for this client is done. Press Re-shoot on the Done list first.");
   }
   if (!["paid", "shooting"].includes(registration.getString("status")) || !require(__hooks + "/studio_workflow.js").paymentEligible(registration)) {
     throw new BadRequestError("Only paid clients on the photo floor can receive camera photos.");
@@ -522,7 +523,7 @@ function startSession(app, id, registrationId, photographerId, options = {}) {
   workflow.withRegistration(app, registration.id, (tx, current) => {
     // Checked under the client's lock: two photographers selecting the same client at once can't both get them.
     const other = tx.findRecordsByFilter("camera_stations", "active_registration = {:reg} && id != {:id}", "", 1, 0, { reg: current.id, id })[0];
-    if (other) throw new ApiError(409, beingShot(tx, current, other));
+    if (other && !options.join) throw new ApiError(409, beingShot(tx, current, other));
     const linked = tx.db().newQuery(`UPDATE camera_stations SET active_registration = {:reg}, session_started = {:time},
         session_photographer = {:user}, session_imported = 0, session_skip = {:skip}, waiting_count = {:waiting}, last_error = ''
         WHERE id = {:id} AND enabled = true AND watch_folder = {:folder} AND session_task = '' AND active_registration = {:before}
@@ -554,7 +555,7 @@ function photographerName(app, station) {
 function beingShot(app, registration, station) {
   const who = photographerName(app, station);
   const name = [registration.getString("given_name"), registration.getString("family_name")].filter(Boolean).join(" ") || "This client";
-  return name + " is being shot" + (who ? " by " + who : "") + " on " + station.getString("name") + ". Wait until they are done, or pick another client.";
+  return name + " is being shot" + (who ? " by " + who : "") + " on " + station.getString("name") + ". Select them again to shoot them too, or pick another client.";
 }
 
 function endSession(app, id, registrationId) {

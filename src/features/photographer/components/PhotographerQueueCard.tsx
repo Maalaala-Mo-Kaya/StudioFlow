@@ -114,13 +114,13 @@ export const PhotographerQueueCard: React.FC<PhotographerQueueCardProps> = ({
       )}
       <button
         type="button"
-        disabled={busy || !!lockedBy}
-        title={lockedBy ? 'Another camera is on this client. Wait until they are done.' : undefined}
+        disabled={busy}
+        title={lockedBy ? 'Another camera is on this client. You can shoot them too.' : undefined}
         onClick={() => { setFullView(false); onSelect(reg); }}
         className="btn-tactile flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-1.5 border border-line bg-obsidian px-1 py-2.5 text-xs font-black uppercase tracking-wider text-white hover:border-gold disabled:cursor-default disabled:opacity-50"
       >
         <MousePointer2 className="size-4 shrink-0 text-gold" aria-hidden="true" />
-        <span>{shotHere ? 'Select · shoot again' : 'Select'}</span>
+        <span>{lockedBy ? 'Shoot too' : shotHere ? 'Select · shoot again' : 'Select'}</span>
       </button>
     </div>
   ));
@@ -128,10 +128,10 @@ export const PhotographerQueueCard: React.FC<PhotographerQueueCardProps> = ({
   if (compact) {
     // The whole card selects the client: one real button stretched over it (after:inset-0), so it
     // stays a single, keyboard-reachable control; only Details sits above it (z-10).
-    const blocked = busy || !!lockedBy || !onSelect;
+    const blocked = busy || !onSelect;
     return (
       <article className={`card-interactive relative min-w-0 border-2 p-3 flex flex-col gap-2 bg-panel text-ink ${
-        nextUp ? 'border-gold shadow-lux-gold' : 'border-line shadow-lux'} ${lockedBy ? 'opacity-60' : 'has-[button[data-select]:enabled]:hover:border-gold'}`}>
+        nextUp ? 'border-gold shadow-lux-gold' : 'border-line shadow-lux'} has-[button[data-select]:enabled]:hover:border-gold`}>
         <div className="flex items-center gap-1.5">
           <span className="font-mono text-sm font-black px-2 py-0.5 bg-obsidian text-gold">{formatQueueNumber(reg.queue_number)}</span>
           {nextUp && (
@@ -159,11 +159,11 @@ export const PhotographerQueueCard: React.FC<PhotographerQueueCardProps> = ({
         )}
         {onSelect && (
           <button type="button" data-select disabled={blocked}
-            title={lockedBy ? 'Another camera is on this client. Wait until they are done.' : undefined}
+            title={lockedBy ? 'Another camera is on this client. You can shoot them too.' : undefined}
             onClick={() => onSelect(reg)}
             className="mt-auto flex min-h-10 w-full cursor-pointer items-center justify-center gap-1.5 border border-line bg-obsidian text-xs font-black uppercase tracking-wider text-white after:absolute after:inset-0 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold disabled:cursor-default disabled:opacity-50">
             <MousePointer2 className="size-4 shrink-0 text-gold" aria-hidden="true" />
-            {lockedBy ? 'On another camera' : shotHere ? 'Shoot again' : 'Select'}
+            {lockedBy ? 'Shoot too' : shotHere ? 'Shoot again' : 'Select'}
           </button>
         )}
         {fullView && (
