@@ -3,7 +3,7 @@
 routerAdd("GET", "/api/studioflow/queue-count", (e) => {
   const { photoQueue } = require(__hooks + "/studio_workflow.js");
   return e.json(200, { count: e.app.countRecords("registrations", $dbx.exp(photoQueue)) });
-});
+}, $apis.requireAuth("users"));
 
 routerAdd("GET", "/api/studioflow/makeup", (e) => {
   const workflow = require(__hooks + "/studio_workflow.js");

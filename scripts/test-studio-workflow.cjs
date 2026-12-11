@@ -500,7 +500,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.ok((await stat(clientFolder(paidPlain))).isDirectory(), 'The first payment creates the client folder.');
   assert.deepEqual((await readdir(clientFolder(paidPlain))).sort(), [basename(clientFolder(paidPlain)), 'Unselected'].sort());
   assert.equal((await queue(artists[0])).length, 0);
-  assert.equal((await send(api + '/queue-count')).payload.count, 1);
+  assert.equal((await send(api + '/queue-count', { token: admin })).payload.count, 1);
   assert.equal((await send(records('registrations'))).payload.items.length, 0);
   assert.equal((await send(records('registrations'), { token: chooser.token })).payload.items.length, 0);
   await registrations(plain, chooser.token, { status: 'shooting' }, 404);
@@ -580,7 +580,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
       realtime.abort();
     }
     assert.equal((await queue(owner)).length, 0);
-    assert.equal((await send(api + '/queue-count')).payload.count, 1);
+    assert.equal((await send(api + '/queue-count', { token: admin })).payload.count, 1);
     assert.ok((await queue(admin)).some((item) => item.id === student.id && item.artistId === owner.id && item.completedAt));
     await shoot(student, 'shooting');
     await shoot(student, 'done_shooting');
@@ -1095,7 +1095,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.equal((await waitingFor(unflagged)).length, 0);
   await pay(updated, 1000);
   assert.equal((await waitingFor(updated)).length, 0);
-  const photoCount = () => send(api + '/queue-count').then(({ payload }) => payload.count);
+  const photoCount = () => send(api + '/queue-count', { token: admin }).then(({ payload }) => payload.count);
   const priorCount = await photoCount();
   await registrations(updated, cashier, { mua_correction: 'required' }, 403);
   await registrations(updated, admin, { mua_correction: 'required' });

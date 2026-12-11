@@ -64,3 +64,6 @@ pb_data_backup*/
 # Client port as one program (npm run build:gateway). ~96 MB build output, rebuilt from scripts/client-gateway.cjs:
 # kept out of git so each rebuild doesn't add ~96 MB to the history (and it sits just under GitHub's 100 MB limit). Ship it with the built folders.
 /studioflow-gateway.exe
+
+# Installers downloaded into the project folder
+*.msi
