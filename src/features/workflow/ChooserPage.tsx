@@ -20,6 +20,7 @@ import { Modal } from '../../components/common/Modal';
 import { SearchableSelect } from '../../components/common/SearchableSelect';
 import { StationTabs } from './StationTabs';
 import { useClosePhotography } from './useClosePhotography';
+import { ConfirmModal } from '../../components/common/ConfirmModal';
 import { stationButton, stationCard, StationLayout, StationStudentDetails, type StationStudent } from './StationLayout';
 
 const availability = {
@@ -152,6 +153,8 @@ export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
   // (not only after Send to edits). Refused while a camera or a laptop still has shots of them; an
   // offline laptop may be passed over on purpose (useClosePhotography).
   const { close: closePhotography, closing, dialog: closeDialog } = useClosePhotography(refresh);
+  // Done with photos for a client who has no photo in their folder: asked first, since it takes them off the Photo Floor.
+  const [noShotsAsk, setNoShotsAsk] = useState<{ id: string; name: string } | null>(null);
   const schools = filters.data?.schools ?? [];
   const chosenSchool = schools.find((item) => item.id === school);
   const filtered = !!(search.trim() || done !== 'not_selected' || school || course || filter || dayMode);
@@ -324,7 +327,10 @@ export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
                 </dl>
                 {chooserActions(student)}
                 {student.onFloor && (
-                  <button type="button" className={stationButton} disabled={closing} onClick={() => void closePhotography(student.id, student.name)}
+                  <button type="button" className={stationButton} disabled={closing} onClick={() => {
+                    if (['empty', 'missing'].includes(student.availability)) setNoShotsAsk({ id: student.id, name: student.name });
+                    else void closePhotography(student.id, student.name);
+                  }}
                     title="The client has all their photos: close the photography (they leave the Photo Floor)">
                     {closing ? 'Saving…' : 'Done with photos'}
                   </button>
@@ -340,6 +346,11 @@ export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
         )}
       </>}
       {closeDialog}
+      <ConfirmModal isOpen={!!noShotsAsk} title={noShotsAsk ? `${noShotsAsk.name} has no photos yet` : ''}
+        message="No shot of this client has been taken. Done with photos takes them off the Photo Floor. If they still need to be shot, cancel; a client marked done by mistake can be put back with Re-shoot."
+        confirmText="Yes, done with no photos" cancelText="Not yet"
+        onConfirm={() => { if (noShotsAsk) void closePhotography(noShotsAsk.id, noShotsAsk.name); }}
+        onClose={() => setNoShotsAsk(null)} />
     </StationLayout>
   );
 }

@@ -493,7 +493,8 @@ function reshoot(app, id, auth, rawReason, taskId) {
   const photography = require(__hooks + "/studio_photography.js");
   workflow.staff(app, auth, ["admin", "photographer"]);
   // A selection left half-saved (the Chooser's tab closed mid-transfer) is finished first.
-  try { require(__hooks + "/studio_photo_selection.js").recover(app, id); } catch (_) { /* reported below */ }
+  let stuck = "";
+  try { require(__hooks + "/studio_photo_selection.js").recover(app, id); } catch (error) { stuck = String(error?.message || error); }
   const result = workflow.withRegistration(app, id, (tx, record) => {
     const account = workflow.staff(tx, auth, ["admin", "photographer"]);
     const status = record.getString("status");
@@ -501,7 +502,8 @@ function reshoot(app, id, auth, rawReason, taskId) {
       throw new ApiError(409, "Released and cancelled orders can't be re-shot.");
     }
     if (workflow.json(record, "photo_pending")) {
-      throw new ApiError(409, "The client's photo selection is being saved. Try again in a moment.");
+      throw new ApiError(409, "The client's photo selection is being saved. Try again in a moment."
+        + (stuck ? " It could not be finished: " + stuck + " Ask the admin to check this client's photo folders." : ""));
     }
     const plan = photography.data(record);
     const sessions = photography.active(plan);

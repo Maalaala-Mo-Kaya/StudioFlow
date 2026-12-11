@@ -25,6 +25,10 @@ export function usePhotographerQueue() {
   const doneSize = useRef(20);
   const [searchingDone, setSearchingDone] = useState(false);
 
+  // Every finished order, read once when a search of Done starts (0 = all). A live event then reads only
+  // the newest few and merges them over it, instead of reloading thousands of orders per burst.
+  const fullDone = useRef<Registration[] | null>(null);
+
   const fetchLiveQueue = useCallback(async () => {
     const request = ++queueRequest.current;
     setLoading(true);
@@ -47,16 +51,28 @@ export function usePhotographerQueue() {
         // Finished orders not yet released, newest first: any of them can be re-shot.
         doneSize.current
           ? pb.collection('registrations').getList<Registration>(1, doneSize.current, done).then((page) => page.items)
-          : pb.collection('registrations').getFullList<Registration>(done),
+          : fullDone.current
+            ? pb.collection('registrations').getList<Registration>(1, 20, done).then((page) => page.items)
+            : pb.collection('registrations').getFullList<Registration>(done),
       ]);
 
       if (request !== queueRequest.current) return;
       const ordered = queueOrder(queueRes);
-      setPhotographyRecords([...ordered, ...doneRes]);
+      let doneList = doneRes;
+      if (!doneSize.current) {
+        if (fullDone.current) {
+          // The newest few replace their old copies; anyone back on the floor leaves the list.
+          const fresh = new Set(doneRes.map((reg) => reg.id));
+          const onFloor = new Set(queueRes.map((reg) => reg.id));
+          doneList = [...doneRes, ...fullDone.current.filter((reg) => !fresh.has(reg.id) && !onFloor.has(reg.id))];
+        }
+        fullDone.current = doneList;
+      }
+      setPhotographyRecords([...ordered, ...doneList]);
       // Every client on the floor (assigned sessions are not used on the floor any more: one camera
       // per client at a time instead). They stay until the Chooser marks them done.
       setQueue(ordered);
-      setRecentlyDone(doneRes);
+      setRecentlyDone(doneList);
       setLoadError('');
       setReady(true);
     } catch (err) {
@@ -96,6 +112,7 @@ export function usePhotographerQueue() {
     const before = doneSize.current;
     if (size === before) return;
     doneSize.current = size;
+    fullDone.current = null;
     if (size === 0 || (size === 500 && before === 20)) void fetchLiveQueue();
   }, [activeTab, searchingDone, fetchLiveQueue]);
 

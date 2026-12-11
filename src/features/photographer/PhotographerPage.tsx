@@ -404,7 +404,7 @@ export const PhotographerPage: React.FC = () => {
           { id: 'history', label: 'Done', count: dayDone.length },
         ]}
         toolbar={(activeTab === 'queue' ? waiting.length : recentlyDone.length) > 0 && (
-          <QueueFilters registrations={activeTab === 'queue' ? dayWaiting : dayDone} value={find} onChange={setFind}
+          <QueueFilters registrations={activeTab === 'queue' ? (waitingElsewhere ? waiting : dayWaiting) : (doneElsewhere ? recentlyDone : dayDone)} value={find} onChange={setFind}
             shown={activeTab === 'queue' ? shownWaiting.length : shownDone.length}
             total={activeTab === 'queue' ? (waitingElsewhere ? waiting : dayWaiting).length : (doneElsewhere ? recentlyDone : dayDone).length} inline />
         )}>
