@@ -27,6 +27,7 @@ import { CashierRegistrationEditor } from './components/CashierRegistrationEdito
 import { useStudioSettings } from '../../hooks/useStudioSettings';
 import { DayCloseModal } from './components/DayCloseModal';
 import { CashierExpenseModal } from '../expenses/CashierExpenseModal';
+import { CashTakenModal } from '../expenses/CashTaken';
 
 export const CashierPage: React.FC = () => {
   const cashier = useCashierState();
@@ -50,6 +51,7 @@ export const CashierPage: React.FC = () => {
   // Correcting a priority number typed wrong (the stub the client holds).
   const [priorityReg, setPriorityReg] = useState<Registration | null>(null);
   const [recordingExpense, setRecordingExpense] = useState(false);
+  const [takingCash, setTakingCash] = useState(false);
 
   return (
     <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-12 py-6 sm:py-8">
@@ -64,11 +66,13 @@ export const CashierPage: React.FC = () => {
         onRefresh={cashier.fetchRegistrations}
         onCloseDay={() => setClosingDay(true)}
         onExpense={() => setRecordingExpense(true)}
+        onCashTaken={() => setTakingCash(true)}
       />
 
       {/* Reload on close: after a blind count, "Yours" under Collected Today shows again. */}
       {closingDay && <DayCloseModal onClose={() => { setClosingDay(false); void cashier.fetchRegistrations(); }} />}
       {recordingExpense && <CashierExpenseModal onClose={() => setRecordingExpense(false)} />}
+      {takingCash && <CashTakenModal onClose={() => setTakingCash(false)} />}
 
       {/* Filter Tabs & Search Bar */}
       <CashierFilterBar

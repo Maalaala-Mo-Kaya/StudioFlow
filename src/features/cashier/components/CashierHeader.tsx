@@ -1,5 +1,5 @@
 import React from 'react';
-import { ClipboardCheck, Receipt, RotateCw } from 'lucide-react';
+import { ClipboardCheck, HandCoins, Receipt, RotateCw } from 'lucide-react';
 import { formatCurrency } from '../../../utils/formatters';
 
 interface CashierHeaderProps {
@@ -20,6 +20,8 @@ interface CashierHeaderProps {
   onCloseDay?: () => void;
   /** Opens Expense (cash taken from the drawer for the studio). */
   onExpense?: () => void;
+  /** Opens Cash taken (someone took money from the drawer; not an expense). */
+  onCashTaken?: () => void;
 }
 
 const MANILA = 'Asia/Manila';
@@ -46,6 +48,7 @@ export const CashierHeader: React.FC<CashierHeaderProps> = ({
   onRefresh,
   onCloseDay,
   onExpense,
+  onCashTaken,
 }) => {
   const last = lastPaymentAt ? lastPaymentLabel(lastPaymentAt) : '';
   const refundNote = refundsToday
@@ -94,6 +97,17 @@ export const CashierHeader: React.FC<CashierHeaderProps> = ({
           >
             <Receipt className="w-4 h-4" />
             <span>Expense</span>
+          </button>
+        )}
+        {onCashTaken && (
+          <button
+            type="button"
+            onClick={onCashTaken}
+            title="Someone took money from the drawer: it is not an expense, but it comes off Close my day"
+            className="btn-tactile min-h-[48px] flex items-center gap-2 px-4 py-2.5 bg-obsidian-2 hover:bg-neutral-800 border border-gold text-gold text-xs font-black uppercase tracking-widest cursor-pointer"
+          >
+            <HandCoins className="w-4 h-4" />
+            <span>Cash taken</span>
           </button>
         )}
         {onCloseDay && (

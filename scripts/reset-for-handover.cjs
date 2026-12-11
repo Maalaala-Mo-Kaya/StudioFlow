@@ -37,7 +37,7 @@ const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate()
 
 // Client records: removed in "keep" mode. Order matters only for readability (no SQL foreign keys).
 const CLIENT_TABLES = ['refunds', 'voided_refunds', 'payments', 'cashier_confirmations', 'cashier_registration_edits', 'mua_completions',
-  'mua_assignment_events', 'mua_payouts', 'shot_origins', 'cashier_day_closes', 'expenses', 'registrations'];
+  'mua_assignment_events', 'mua_payouts', 'shot_origins', 'cashier_day_closes', 'expenses', 'cash_takes', 'registrations'];
 
 function fail(message) {
   console.error('\n[STOPPED] ' + message);

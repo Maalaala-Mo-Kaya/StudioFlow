@@ -43,6 +43,9 @@ function summary(record) {
     voidedBy: record.getString("voided_by"),
     voidedAt: record.getString("voided_at"),
     receipt: record.getString("receipt"),
+    // A wage payment (studio_wages.js): who, and the days, rate, allowance and deduction.
+    worker: record.getString("worker"),
+    wage: JSON.parse(record.getString("wage") || "null"),
     collectionId: record.collection().id,
     collectionName: "expenses",
     created: record.getString("created"),
@@ -79,7 +82,8 @@ function readAmount(value) {
 }
 
 /** Records an expense for `account` (admin or cashier). A retry with the same client_key returns the first one. */
-function create(app, account, body) {
+// `wages` comes from studio_wages.js only, never from a request.
+function create(app, account, body, wages) {
   const role = account.getString("role");
   const key = clean(body?.client_key, 100);
   if (key && !KEY.test(key)) throw new BadRequestError("Invalid request key.");
@@ -128,6 +132,8 @@ function create(app, account, body) {
       recorded_role: role,
       voided: false,
       client_key: key,
+      worker: wages?.worker || "",
+      wage: wages?.wage || null,
     });
     tx.save(record);
     saved = summary(record);
@@ -169,7 +175,7 @@ function list(app, account, from, to) {
 
 /** What was spent before, most used first: one tap fills the form. */
 function suggestions(app) {
-  const recent = app.findRecordsByFilter("expenses", "voided = false", "-created", 500, 0);
+  const recent = app.findRecordsByFilter("expenses", "voided = false && worker = ''", "-created", 500, 0);
   const active = new Set(app.findRecordsByFilter("expense_categories", "is_active = true", "", 0, 0).map((record) => record.id));
   const items = new Map();
   for (const record of recent) {
@@ -188,4 +194,4 @@ function suggestions(app) {
   return [...items.values()].sort((a, b) => b.uses - a.uses || (a.last < b.last ? 1 : a.last > b.last ? -1 : 0)).slice(0, 60);
 }
 
-module.exports = { attachReceipt, create, list, suggestions, summary, today, validDay, voidExpense };
+module.exports = { attachReceipt, create, list, readAmount, suggestions, summary, today, validDay, voidExpense };

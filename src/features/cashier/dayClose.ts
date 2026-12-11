@@ -22,7 +22,7 @@ export interface DayCloseRecord {
   expected: MethodAmounts;
   /** counted − expected: negative is short, positive is over. */
   difference: MethodAmounts;
-  detail: { payments?: number; voids?: number; refunds?: number; receipts?: string[]; spent?: number; expenses?: number; expenseNos?: string[] };
+  detail: { payments?: number; voids?: number; refunds?: number; receipts?: string[]; spent?: number; expenses?: number; expenseNos?: string[]; taken?: number; takes?: number; takeNos?: string[] };
   note: string;
   closedAt: string;
 }
@@ -35,7 +35,7 @@ export interface DayCloseRow {
   collected: MethodAmounts;
   refunded: MethodAmounts;
   voided: MethodAmounts;
-  /** collected − refunded, and cash also − expenses paid from the drawer (no change fund). */
+  /** collected − refunded, and cash also − drawer expenses and cash taken (no change fund). */
   expected: MethodAmounts;
   expectedTotal: number;
   payments: number;
@@ -45,13 +45,17 @@ export interface DayCloseRow {
   spent?: number;
   expenses?: number;
   expenseNos?: string[];
+  /** Cash someone took from this drawer that day (not an expense; already taken off expected cash). */
+  taken?: number;
+  takes?: number;
+  takeNos?: string[];
   receipts: string[];
   /** The latest count, or null when the day isn't closed. */
   close: DayCloseRecord | null;
   closes: number;
   history: DayCloseRecord[];
   /** What changed after the latest count (payments recorded or voided after it). */
-  afterClose: null | { payments: number; refunds: number; voids: number; unvoids?: number; refundVoids?: number; expenses?: number; amount: number; receipts: string[] };
+  afterClose: null | { payments: number; refunds: number; voids: number; unvoids?: number; refundVoids?: number; expenses?: number; takes?: number; amount: number; receipts: string[] };
   /** The latest count against the records as they are now (the count's own difference is close.difference). */
   difference: MethodAmounts | null;
   /**
@@ -97,7 +101,7 @@ export const STATUS_LABEL: Record<DayCloseRow['status'], string> = {
 };
 /** Something was recorded or voided after the latest count. */
 export const changedAfterCount = (after: DayCloseRow['afterClose']) =>
-  Boolean(after && (after.payments > 0 || after.voids > 0 || (after.unvoids ?? 0) > 0 || (after.refundVoids ?? 0) > 0 || after.refunds > 0 || (after.expenses ?? 0) > 0));
+  Boolean(after && (after.payments > 0 || after.voids > 0 || (after.unvoids ?? 0) > 0 || (after.refundVoids ?? 0) > 0 || after.refunds > 0 || (after.expenses ?? 0) > 0 || (after.takes ?? 0) > 0));
 
 export const statusClass = (status: DayCloseRow['status']) => ({
   open: 'border-amber-400 text-amber-800', matched: 'border-emerald-500 text-emerald-700',

@@ -135,6 +135,7 @@ export const DayCloseModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
                 Since your last count: {row.afterClose.payments} payment{row.afterClose.payments === 1 ? '' : 's'} recorded
                 {row.afterClose.voids ? `, ${row.afterClose.voids} voided` : ''}{row.afterClose.unvoids ? `, ${row.afterClose.unvoids} unvoided` : ''}{row.afterClose.refundVoids ? `, ${row.afterClose.refundVoids} refund voided` : ''}{row.afterClose.refunds ? `, ${row.afterClose.refunds} refund${row.afterClose.refunds === 1 ? '' : 's'}` : ''}
                 {row.afterClose.expenses ? `, ${row.afterClose.expenses} expense${row.afterClose.expenses === 1 ? '' : 's'}` : ''}
+                {row.afterClose.takes ? `, ${row.afterClose.takes} cash taken` : ''}
                 {' '}({peso(row.afterClose.amount)}). Count again so the day closes on the final figures.
               </span>
             </p>
@@ -157,6 +158,7 @@ export const DayCloseModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
                       {method === 'cash' ? 'Cash in drawer' : METHOD_LABELS[method]}
                       {method === 'cash' && toNumber(float) > 0 && <span className="block text-[10px] font-normal normal-case text-neutral-500">with the {peso(toNumber(float))} change fund</span>}
                       {method === 'cash' && (figures?.spent ?? 0) > 0 && <span className="block text-[10px] font-normal normal-case text-neutral-500">less {peso(figures?.spent ?? 0)} expenses paid from the drawer</span>}
+                      {method === 'cash' && (figures?.taken ?? 0) > 0 && <span className="block text-[10px] font-normal normal-case text-neutral-500">less {peso(figures?.taken ?? 0)} cash taken from the drawer</span>}
                       {method === 'cash' && blind && <span className="block text-[10px] font-normal normal-case text-neutral-500">the whole drawer, change fund included</span>}
                     </td>
                     {!blind && <td className="py-2 pr-2 text-right font-mono">{peso(expected[method])}</td>}
@@ -183,7 +185,7 @@ export const DayCloseModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
               {last && lastFloat > 0 && <span className="mt-0.5 block text-[10px] font-normal normal-case tracking-normal text-neutral-500">From your last count ({peso(lastFloat)}). Change it if it was different.</span>}
             </label>
             <p className="m-0 self-end text-[11px] text-neutral-600">
-              {row ? `${row.payments} payment${row.payments === 1 ? '' : 's'}${row.voids ? `, ${row.voids} voided (not counted)` : ''}${row.refunds ? `, ${row.refunds} refund${row.refunds === 1 ? '' : 's'} given back` : ''}${row.expenses ? `, ${row.expenses} expense${row.expenses === 1 ? '' : 's'} paid from the drawer` : ''} recorded by you on this day.`
+              {row ? `${row.payments} payment${row.payments === 1 ? '' : 's'}${row.voids ? `, ${row.voids} voided (not counted)` : ''}${row.refunds ? `, ${row.refunds} refund${row.refunds === 1 ? '' : 's'} given back` : ''}${row.expenses ? `, ${row.expenses} expense${row.expenses === 1 ? '' : 's'} paid from the drawer` : ''}${row.takes ? `, ${row.takes} cash taken` : ''} recorded by you on this day.`
                 : 'No payments recorded by you on this day.'} Leave a method blank if you took none.
             </p>
           </div>

@@ -102,7 +102,7 @@ export const AdminActivityTab: React.FC = () => {
           <p className="m-0 font-mono text-xs text-neutral-700">
             {events.length} event{events.length === 1 ? '' : 's'}
             {' · '}money in <b className="text-emerald-700">{formatCurrency(moneyIn, { exact: true })}</b>
-            {' · '}out (refunds, voids, expenses) <b className="text-red-700">{formatCurrency(moneyOut, { exact: true })}</b>
+            {' · '}out (refunds, voids, expenses, cash taken) <b className="text-red-700">{formatCurrency(moneyOut, { exact: true })}</b>
             {shown.truncated && <span className="text-amber-700"> · showing the newest {shown.events.length} of {shown.total}: pick fewer days</span>}
           </p>
           <div className="overflow-x-auto border-2 border-line bg-panel">

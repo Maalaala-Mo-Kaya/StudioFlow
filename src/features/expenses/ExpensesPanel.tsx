@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { FileSpreadsheet, Image as ImageIcon, Plus, Receipt, Tags } from 'lucide-react';
+import { Banknote, FileSpreadsheet, Image as ImageIcon, Plus, Receipt, Tags, Users } from 'lucide-react';
 import { useWorkflowData, workflowError } from '../../hooks/useWorkflowData';
 import { Modal } from '../../components/common/Modal';
 import { pb } from '../../db/pocketbase';
@@ -13,6 +13,8 @@ import { peso } from '../cashier/dayClose';
 import { ExpenseForm } from './ExpenseForm';
 import { ExpenseCategoriesModal } from './ExpenseCategoriesModal';
 import { VoidExpenseModal } from './VoidExpenseModal';
+import { CashTakenSection } from './CashTaken';
+import { PayWageForm, StaffRatesModal } from './Wages';
 import { AttachReceiptButton } from './AttachReceiptButton';
 import { PAID_FROM_LABEL, byCategory, loadCategories, expensesTotal, manilaToday, openReceipt, type Expense, type ExpenseList } from './expenses';
 
@@ -39,6 +41,8 @@ export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ rows, loading, ref
   const today = manilaToday();
   const [range, setRange] = useState({ from: today.slice(0, 8) + '01', to: today });
   const [adding, setAdding] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const [editingStaff, setEditingStaff] = useState(false);
   const [editingCategories, setEditingCategories] = useState(false);
   const [voiding, setVoiding] = useState<Expense | null>(null);
   const [receiptError, setReceiptError] = useState('');
@@ -141,9 +145,11 @@ export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ rows, loading, ref
           <button type="button" className={`${stationButton} !bg-panel !text-ink`} onClick={() => setRange({ from: today.slice(0, 8) + '01', to: today })}>This month</button>
           <button type="button" className={`${stationButton} !bg-panel !text-ink`} onClick={() => setRange({ from: '', to: '' })}>All</button>
           <button type="button" className={`${stationButton} !bg-panel !text-ink`} onClick={() => setEditingCategories(true)}><Tags className="size-3.5" aria-hidden="true" /> Categories</button>
+          <button type="button" className={`${stationButton} !bg-panel !text-ink`} onClick={() => setEditingStaff(true)}><Users className="size-3.5" aria-hidden="true" /> Staff &amp; rates</button>
           <button type="button" className={`${stationButton} !bg-panel !text-ink`} disabled={bookBusy} onClick={() => void exportBook()}
             title="The owner's workbook: a sheet per pictorial date, the OVERALL sheets and EXPENSES, with the dropdowns and formulas">
             <FileSpreadsheet className="size-3.5" aria-hidden="true" /> {bookBusy ? 'Building…' : 'Studio book (Excel)'}</button>
+          <button type="button" className={stationButton} onClick={() => setPaying(true)}><Banknote className="size-3.5" aria-hidden="true" /> Pay wages</button>
           <button type="button" className={stationButton} onClick={() => setAdding(true)}><Plus className="size-3.5" aria-hidden="true" /> Record expense</button>
         </div>
       </div>
@@ -179,11 +185,19 @@ export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ rows, loading, ref
         loading={loading} refreshing={refreshing} error={error} onRetry={refresh} loadingMessage="Loading expenses…"
         emptyMessage="No expenses in this period." viewportClassName="min-h-44" headerClassName="uppercase" tableClassName="font-mono" />
 
+      <CashTakenSection from={range.from} to={range.to} />
+
       {adding && (
         <Modal title="Record an expense" icon={Receipt} size="lg" onClose={() => setAdding(false)}>
           <ExpenseForm admin onSaved={() => refresh()} recent={rows} />
         </Modal>
       )}
+      {paying && (
+        <Modal title="Pay a wage" icon={Banknote} size="lg" onClose={() => setPaying(false)}>
+          <PayWageForm admin onSaved={refresh} />
+        </Modal>
+      )}
+      {editingStaff && <StaffRatesModal onClose={() => setEditingStaff(false)} />}
       {editingCategories && <ExpenseCategoriesModal onClose={() => setEditingCategories(false)} />}
       {voiding && <VoidExpenseModal expense={voiding} onClose={() => setVoiding(null)} onVoided={() => { setVoiding(null); refresh(); }} />}
     </section>

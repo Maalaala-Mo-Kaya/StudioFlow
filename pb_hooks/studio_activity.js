@@ -1,7 +1,7 @@
 // Admin → Activity log: who did what, when, with money and orders, for a range of Manila days.
 // Nothing is stored for it: it reads the records the studio already keeps (payments and their voids,
 // refunds, each order's change history, cancellations and restores, releases, retakes, priority
-// corrections, cashier edits, expenses and their voids, cashier day closes). So it costs no storage,
+// corrections, cashier edits, expenses and their voids, cash taken from the drawer, cashier day closes). So it costs no storage,
 // and there is nothing to delete: those records are the studio's money trail and stay as they are.
 const workflow = require(__hooks + "/studio_workflow.js");
 
@@ -188,13 +188,23 @@ function activity(app, auth, from, to, kind) {
 
   // Expenses and day closes.
   for (const x of list(app, "expenses", "created >= {:a} && created < {:b}", range)) {
-    push({ at: iso(x.getString("created")), kind: "expense", title: "Expense recorded", amount: -x.getFloat("amount"),
+    push({ at: iso(x.getString("created")), kind: "expense", title: x.getString("worker") ? "Wage paid" : "Expense recorded", amount: -x.getFloat("amount"),
       detail: [x.getString("expense_no"), x.getString("description"), x.getString("category_name"), x.getString("paid_from") === "drawer" ? "From the drawer" : "Paid outside"].filter(Boolean).join(" · "),
       by: x.getString("recorded_by") });
   }
   for (const x of list(app, "expenses", "voided_at >= {:a} && voided_at < {:b}", range)) {
     push({ at: iso(x.getString("voided_at")), kind: "expense", title: "Expense voided", amount: x.getFloat("amount"),
       detail: [x.getString("expense_no"), x.getString("description"), x.getString("void_reason")].filter(Boolean).join(" · "), by: x.getString("voided_by") });
+  }
+  // Cash someone took from the cashier (not an expense).
+  for (const x of list(app, "cash_takes", "created >= {:a} && created < {:b}", range)) {
+    push({ at: iso(x.getString("created")), kind: "money", title: "Cash taken from the cashier", amount: -x.getFloat("amount"),
+      detail: [x.getString("take_no"), "Taken by " + x.getString("taken_by"), x.getString("reason"), x.getString("paid_from") === "drawer" ? "From the drawer" : "Not from a drawer"].filter(Boolean).join(" · "),
+      by: x.getString("recorded_by") });
+  }
+  for (const x of list(app, "cash_takes", "voided_at >= {:a} && voided_at < {:b}", range)) {
+    push({ at: iso(x.getString("voided_at")), kind: "money", title: "Cash taken: voided", amount: x.getFloat("amount"),
+      detail: [x.getString("take_no"), "Taken by " + x.getString("taken_by"), x.getString("void_reason")].filter(Boolean).join(" · "), by: x.getString("voided_by") });
   }
   for (const c of list(app, "cashier_day_closes", "created >= {:a} && created < {:b}", range)) {
     const difference = c.getFloat("difference");

@@ -26,6 +26,9 @@ export interface Expense {
   voidedAt: string;
   /** File name of the receipt photo ('' when none); a protected file. */
   receipt: string;
+  /** Set on a wage payment: the staff list entry and how the amount was worked out. */
+  worker?: string;
+  wage?: { days: number; rate: number; allowance: number; deduction: number } | null;
   collectionId: string;
   collectionName: string;
   created: string;

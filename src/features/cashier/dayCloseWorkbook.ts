@@ -24,7 +24,7 @@ export function addDayCloseSheets(workbook: Workbook, report: DayCloseReport) {
     ...DAY_CLOSE_METHODS.map((method) => `SYSTEM ${METHOD_LABELS[method].toUpperCase()}`), 'CHANGE FUND', 'SYSTEM TOTAL (with fund)',
     ...DAY_CLOSE_METHODS.map((method) => `COUNTED ${METHOD_LABELS[method].toUpperCase()}`), 'COUNTED TOTAL', 'DIFFERENCE',
     'PAYMENTS', 'VOIDED', 'REFUNDS', 'COUNTS', 'AFTER COUNT', 'COUNT NO.', 'COUNTED AT', 'NOTE',
-    'EXPENSES FROM DRAWER (already off SYSTEM CASH)'];
+    'EXPENSES FROM DRAWER (already off SYSTEM CASH)', 'CASH TAKEN FROM DRAWER (already off SYSTEM CASH)'];
   sheet.columns = headers.map((name, index) => ({ width: index === 1 ? 22 : name === 'NOTE' ? 50 : Math.max(12, Math.min(18, name.length + 2)) }));
   const head = sheet.addRow(headers);
   head.height = 32;
@@ -52,10 +52,11 @@ export function addDayCloseSheets(workbook: Workbook, report: DayCloseReport) {
       row.payments, row.voids, row.refunds, row.closes,
       changedAfterCount(row.afterClose) ? row.afterClose?.amount ?? null : null,
       close?.closeNo ?? '', close?.closedAt ? close.closedAt.slice(0, 19) + ' UTC' : '', close?.note ?? '',
-      row.spent ?? 0,
+      row.spent ?? 0, row.taken ?? 0,
     ]);
     for (let c = 4; c <= 15; c++) added.getCell(c).numFmt = money;
     added.getCell(20).numFmt = money;
+    added.getCell(headers.length - 1).numFmt = money;
     added.getCell(headers.length).numFmt = money;
     if (row.status === 'difference' || row.status === 'open') {
       added.getCell(3).font = { bold: true, color: { argb: row.status === 'difference' ? 'FFB91C1C' : 'FF92400E' } };

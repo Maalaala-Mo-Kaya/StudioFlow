@@ -30,7 +30,8 @@ export function DayCloseDetails({ row, onClose }: { row: DayCloseRow; onClose: (
               return (
                 <tr key={method} className="border-b border-line">
                   <td className="py-1.5 font-black uppercase">{METHOD_LABELS[method]}{method === 'cash' && close?.float ? <span className="block text-[10px] font-normal normal-case text-neutral-500">+ {peso(close.float)} change fund</span> : null}
-                    {method === 'cash' && row.spent ? <span className="block text-[10px] font-normal normal-case text-neutral-500">− {peso(row.spent)} expenses</span> : null}</td>
+                    {method === 'cash' && row.spent ? <span className="block text-[10px] font-normal normal-case text-neutral-500">− {peso(row.spent)} expenses</span> : null}
+                    {method === 'cash' && row.taken ? <span className="block text-[10px] font-normal normal-case text-neutral-500">− {peso(row.taken)} cash taken</span> : null}</td>
                   <td className="py-1.5 text-right">{peso(row.collected[method])}</td>
                   <td className="py-1.5 text-right">{row.refunded[method] ? `−${peso(row.refunded[method])}` : '—'}</td>
                   <td className="py-1.5 text-right">{peso(system)}</td>
@@ -46,12 +47,14 @@ export function DayCloseDetails({ row, onClose }: { row: DayCloseRow; onClose: (
           {row.refunds ? `, ${row.refunds} refund${row.refunds === 1 ? '' : 's'}` : ''}.
           {row.receipts.length > 0 && ` Receipts: ${row.receipts.join(', ')}.`}
           {row.expenses ? ` Expenses paid from the drawer: ${row.expenses} (${(row.expenseNos ?? []).join(', ')}), ${peso(row.spent ?? 0)}, already taken off the cash.` : ''}
+          {row.takes ? ` Cash taken from the drawer: ${row.takes} (${(row.takeNos ?? []).join(', ')}), ${peso(row.taken ?? 0)}, already taken off the cash.` : ''}
         </p>
         {row.afterClose && changedAfterCount(row.afterClose) && (
           <p role="alert" className="m-0 border border-amber-300 bg-amber-50 p-2.5 font-sans text-xs text-amber-900">
             After the count: {row.afterClose.payments} payment{row.afterClose.payments === 1 ? '' : 's'}{row.afterClose.receipts.length ? ` (${row.afterClose.receipts.join(', ')})` : ''}
             {row.afterClose.voids ? `, ${row.afterClose.voids} voided` : ''}{row.afterClose.unvoids ? `, ${row.afterClose.unvoids} unvoided` : ''}{row.afterClose.refundVoids ? `, ${row.afterClose.refundVoids} refund voided` : ''}{row.afterClose.refunds ? `, ${row.afterClose.refunds} refund${row.afterClose.refunds === 1 ? '' : 's'}` : ''}
-            {row.afterClose.expenses ? `, ${row.afterClose.expenses} expense${row.afterClose.expenses === 1 ? '' : 's'}` : ''}: {peso(row.afterClose.amount)}. The cashier should count again.
+            {row.afterClose.expenses ? `, ${row.afterClose.expenses} expense${row.afterClose.expenses === 1 ? '' : 's'}` : ''}
+            {row.afterClose.takes ? `, ${row.afterClose.takes} cash taken` : ''}: {peso(row.afterClose.amount)}. The cashier should count again.
           </p>
         )}
         {!close && <p className="m-0 font-sans text-xs text-amber-800">The cashier has not counted this day yet (Cashier → Close my day).</p>}

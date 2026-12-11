@@ -4156,6 +4156,108 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.deepEqual([listed[lunch.id].receipt, listed[water.id].receipt], [true, false]);
   });
 
+  await t.test('cash taken from the cashier: comes off the drawer, is not an expense, never deleted', async () => {
+    const me = (await login('cashier', 'password123')).record;
+    const myDay = async () => (await send(api + '/day-close', { token: cashier })).payload;
+    const take = (token, body, status = 200) => send(api + '/cash-takes', { method: 'POST', token, body, status }).then((r) => r.payload);
+    await send(api + '/cash-takes', { token: photographer, status: 403 });
+    const before = await myDay();
+    const cashBefore = before.row?.expected.cash ?? 0;
+    const expensesBefore = (await send(api + '/expenses', { token: admin })).payload.rows.length;
+    await take(cashier, { taken_by: '', reason: 'Personal', amount: 100 }, 400);
+    await take(cashier, { taken_by: 'Angelo', reason: '', amount: 100 }, 400);
+    await take(cashier, { taken_by: 'Angelo', reason: 'Personal', amount: 0 }, 400);
+
+    // A cashier's: today, from their drawer, whatever the request says. A retry saves nothing more.
+    const body = { taken_by: 'Angelo', reason: 'Personal', amount: 700, taken_on: '2020-01-01', paid_from: 'outside', client_key: 'take-key-0001' };
+    const first = await take(cashier, body);
+    assert.match(first.no, /^CT-\d{6}$/);
+    assert.deepEqual([first.day, first.paidFrom, first.byId, first.takenBy], [before.day, 'drawer', me.id, 'Angelo']);
+    assert.equal((await take(cashier, body)).id, first.id);
+    let day = await myDay();
+    assert.equal(day.row.expected.cash, Math.round((cashBefore - 700) * 100) / 100);
+    assert.deepEqual([day.row.taken, day.row.takes, day.row.takeNos], [700, 1, [first.no]]);
+    // Not an expense: neither the expense list nor the master Excel carries it.
+    assert.equal((await send(api + '/expenses', { token: admin })).payload.rows.length, expensesBefore);
+
+    // Taken after a count: the day shows as changed; voiding it afterwards is a change too.
+    await send(api + '/day-close', { method: 'POST', token: cashier, body: { counted: { cash: day.row.expected.cash }, float: 0, note: 'Counted for the test' } });
+    const later = await take(cashier, { taken_by: 'William', reason: 'Fare', amount: 50 });
+    day = await myDay();
+    assert.deepEqual([day.row.afterClose.takes, day.row.afterClose.amount], [1, -50]);
+    await send(`${api}/cash-takes/${first.id}/void`, { method: 'POST', token: cashier, status: 400, body: { reason: '' } });
+    await send(`${api}/cash-takes/${first.id}/void`, { method: 'POST', token: cashier, body: { reason: 'Recorded twice' } });
+    await send(`${api}/cash-takes/${first.id}/void`, { method: 'POST', token: admin, status: 409, body: { reason: 'Again' } });
+    day = await myDay();
+    assert.deepEqual([day.row.afterClose.takes, day.row.afterClose.amount], [2, 650]);
+    assert.equal(day.row.expected.cash, Math.round((cashBefore - 50) * 100) / 100);
+
+    // The admin: any day, may be money that didn't come from a drawer. The cashier can't see or void it.
+    const old = await take(admin, { taken_by: 'Owner', reason: 'Bank', amount: 1000, taken_on: '2026-01-10', paid_from: 'outside' });
+    assert.deepEqual([old.day, old.paidFrom], ['2026-01-10', 'outside']);
+    await take(admin, { taken_by: 'Owner', reason: 'Bank', amount: 1, taken_on: '2999-01-01' }, 400);
+    const mine = (await send(api + '/cash-takes', { token: cashier })).payload;
+    assert.ok(mine.rows.every((row) => row.byId === me.id) && mine.rows.some((row) => row.id === later.id));
+    assert.ok(mine.names.includes('William'));
+    await send(`${api}/cash-takes/${old.id}/void`, { method: 'POST', token: cashier, status: 403, body: { reason: 'Not mine' } });
+    await send(records('cash_takes'), { method: 'POST', token: admin, status: 403, body: { take_no: 'CT-999999' } });
+    await send(records('cash_takes', later.id), { method: 'PATCH', token: admin, status: 403, body: { amount: 1 } });
+    await send(records('cash_takes', later.id), { method: 'DELETE', token: admin, status: 403 });
+
+    // The activity log shows them as money.
+    const log = (await send(`${api}/activity?from=${before.day}&to=${before.day}&kind=money`, { token: admin })).payload.events;
+    assert.ok(log.some((event) => event.title === 'Cash taken from the cashier' && event.amount === -700));
+    assert.ok(log.some((event) => event.title === 'Cash taken: voided' && event.amount === 700));
+  });
+
+  await t.test('wages: days × rate from the staff list, saved as an expense under Wages', async () => {
+    const me = (await login('cashier', 'password123')).record;
+    const myDay = async () => (await send(api + '/day-close', { token: cashier })).payload;
+    const payWage = (token, body, status = 200) => send(api + '/wages/pay', { method: 'POST', token, body, status }).then((r) => r.payload);
+    const list = async (token) => (await send(api + '/wages', { token })).payload.workers;
+    await send(api + '/wages', { token: photographer, status: 403 });
+    await send(records('wage_workers'), { method: 'POST', token: cashier, status: 400, body: { name: 'Cashier made', daily_rate: 1, is_active: true } });
+    const eric = await create('wage_workers', { name: '  Eric   Test ', daily_rate: 650, is_active: true });
+    assert.equal(eric.name, 'Eric Test');
+    await send(records('wage_workers'), { method: 'POST', token: admin, status: 400, body: { name: 'eric test', daily_rate: 1, is_active: true } });
+    const off = await create('wage_workers', { name: 'Left Already', daily_rate: 300, is_active: false });
+
+    const cashBefore = (await myDay()).row?.expected.cash ?? 0;
+    await payWage(cashier, { worker: off.id, days: 1 }, 400);
+    await payWage(cashier, { worker: eric.id, days: 0 }, 400);
+    await payWage(cashier, { worker: eric.id, days: 1, deduction: 700 }, 400);
+    // The cashier pays at the listed rate, today, from their drawer, whatever the request says.
+    const body = { worker: eric.id, days: 4.5, rate: 9999, deduction: 163, spent_on: '2020-01-01', paid_from: 'outside', client_key: 'wage-key-0001' };
+    const paid = await payWage(cashier, body);
+    assert.deepEqual([paid.amount, paid.category, paid.description, paid.paidFrom, paid.byId, paid.worker],
+      [2762, 'Salaries & Wages', 'Eric Test: 4.5 days × 650 − 163 deduction', 'drawer', me.id, eric.id]);
+    assert.deepEqual(paid.wage, { days: 4.5, rate: 650, allowance: 0, deduction: 163 });
+    assert.equal((await payWage(cashier, body)).id, paid.id);
+    assert.equal((await myDay()).row.expected.cash, Math.round((cashBefore - 2762) * 100) / 100);
+    let row = (await list(cashier)).find((item) => item.id === eric.id);
+    assert.deepEqual([row.last.no, row.last.days, row.last.amount], [paid.no, 4.5, 2762]);
+    // Not offered as a one-tap expense.
+    assert.ok(!(await send(api + '/expenses/suggestions', { token: cashier })).payload.items.some((item) => item.description === paid.description));
+
+    // The admin may use another rate for one payment, date it back and add an allowance.
+    const old = await payWage(admin, { worker: eric.id, days: 0, allowance: 750, rate: 100, spent_on: '2026-01-05', paid_from: 'outside' });
+    assert.deepEqual([old.amount, old.day, old.description], [750, '2026-01-05', 'Eric Test: + 750 allowance']);
+    // A rate change doesn't touch what was already paid.
+    await send(records('wage_workers', eric.id), { method: 'PATCH', token: admin, body: { daily_rate: 700 } });
+    const mine = (await send(api + '/expenses', { token: admin })).payload.rows.find((item) => item.id === paid.id);
+    assert.deepEqual([mine.amount, mine.wage.rate], [2762, 650]);
+
+    // Voided like any expense: the cash comes back and the last payment is the one before.
+    await send(`${api}/expenses/${paid.id}/void`, { method: 'POST', token: cashier, body: { reason: 'Wrong person' } });
+    assert.equal((await myDay()).row.expected.cash, cashBefore);
+    row = (await list(admin)).find((item) => item.id === eric.id);
+    assert.equal(row.last.no, old.no);
+    await send(records('wage_workers', eric.id), { method: 'DELETE', token: admin, status: 400 });
+    await send(records('wage_workers', off.id), { method: 'DELETE', token: admin, status: 204 });
+    const log = (await send(`${api}/activity?from=${paid.day}&to=${paid.day}&kind=expense`, { token: admin })).payload.events;
+    assert.ok(log.some((event) => event.title === 'Wage paid' && event.amount === -2762));
+  });
+
   await t.test('photo floor: each shot keeps its own name and owner, goes to the client it was taken of, and is kept once', async () => {
     const photographer2 = await createStaff('floorsecond', 'photographer');
     const floorClient = async () => {
@@ -4470,6 +4572,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.ok(Object.values(done.after.clients).every((n) => n === 0), JSON.stringify(done.after.clients));
     assert.deepEqual(done.after.kept, before.kept);
     assert.equal(done.after.clients.expenses, 0);
+    assert.equal(done.after.clients.cash_takes, 0);
     assert.ok((await readdir(join(data, 'backups'))).includes(done.backup));
     assert.equal(done.photos.failed.length, 0);
     assert.deepEqual(await readdir(photos), []);
