@@ -548,6 +548,8 @@ function reshoot(app, id, auth, rawReason, taskId) {
       delete entry.completedAt;
       delete entry.finishingAt;
     }
+    // Back on the floor: the earlier "closed" mark must not file them under that day in Done.
+    if (plan && !task) delete plan.closed;
     if (plan) record.set("photography", plan);
     if (!task) {
       record.set("status", "shooting");
@@ -659,6 +661,7 @@ function retake(app, id, auth, rawReason, rawPaid, rawFee) {
     }
     if (plan) {
       delete plan.selectionReview;
+      delete plan.closed;
       record.set("photography", plan);
     }
     const log = workflow.json(record, "photo_reshoots");

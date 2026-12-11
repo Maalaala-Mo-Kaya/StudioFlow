@@ -993,6 +993,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.deepEqual([charged.status, charged.paid, charged.fee, charged.total, charged.balance],
     ['shooting', true, 300, beforeRetake.total_amount + 300, beforeRetake.balance + 300]);
   const afterRetake = (await send(records('registrations', galleryStudent.id), { token: admin })).payload;
+  assert.ok(!afterRetake.photography?.closed, 'A paid retake also clears the closed mark.');
   assert.equal(afterRetake.other_fees, (beforeRetake.other_fees || 0) + 300);
   assert.notEqual(afterRetake.payment_status, 'fully_paid', 'The retake fee is owed: the cashier sees it as a balance.');
   const feeChange = afterRetake.order_changes.at(-1);
@@ -2062,6 +2063,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   await reshoot(photographer, 'Again', 409);
   let reshot = (await send(records('registrations', onSet.id), { token: admin })).payload;
   assert.deepEqual([reshot.status, reshot.photo_status], ['shooting', 'pending_shoot']);
+  assert.ok(!reshot.photography?.closed, 'A re-shot client is no longer closed: Done must not file them under the old day.');
   assert.deepEqual((await send(`${api}/chooser?q=${encodeURIComponent(onSet.student_id)}`, { token: chooser.token })).payload.items.map((item) => item.onFloor), [true],
     'A client back on set stays in the Chooser list, as still being shot.');
   assert.ok((await readdir(clientDir)).includes('IMG_0001.jpg'), 'The shots so far stay in the folder.');
@@ -4606,11 +4608,14 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     await act('end', { registration: idle.id });
     await send(`${api}/photography-done/${idle.id}`, { method: 'POST', token: chooser.token, body: { done: true } });
     assert.equal(await statusOf(idle), 'done_shooting');
+    const closedAt = async (reg) => (await send(records('registrations', reg.id), { token: admin })).payload.photography?.closed?.at;
+    assert.ok(await closedAt(idle), 'Closing records when photography was closed.');
     const idleAdmin = await readyClient();
     await send(`${api}/photography-done/${idleAdmin.id}`, { method: 'POST', token: admin, body: { done: true } });
     assert.equal(await statusOf(idleAdmin), 'done_shooting', 'The admin can close a client with no shots too.');
     await send(`${api}/shoot/${idle.id}/reshoot`, { method: 'POST', token: shooter1.token, body: { reason: 'Re-shoot' } });
     assert.equal(await statusOf(idle), 'shooting', 'A photographer re-shoots a client closed with no shots.');
+    assert.ok(!await closedAt(idle), 'A re-shot client is no longer closed: Done must not file them under the old day.');
 
     // Selecting a client waits for a scan that holds the camera instead of failing with "busy".
     const db = new DatabaseSync(join(data, 'data.db'));
