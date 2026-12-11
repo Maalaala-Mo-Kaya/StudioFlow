@@ -130,7 +130,7 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
           </span>
 
           <h3
-            className={`text-sm sm:text-base font-black uppercase mt-1 mb-2 line-clamp-1 ${
+            className={`text-sm sm:text-base font-black uppercase mt-1 mb-2 line-clamp-2 ${
               isSelected ? 'text-white' : 'text-ink'
             }`}
           >
@@ -427,7 +427,7 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
       <div className="mt-6 p-4 sm:p-5 bg-obsidian text-white border-2 border-line flex flex-col sm:flex-row items-start justify-between gap-4">
         <div className="w-full sm:w-auto shrink-0">
           <span className="font-mono text-[10px] text-gold uppercase font-bold tracking-widest block mb-2">
-            COUNTER SETTLEMENT MODE
+            How will you pay?
           </span>
           <div className="grid grid-cols-2 sm:flex gap-2">
             <button

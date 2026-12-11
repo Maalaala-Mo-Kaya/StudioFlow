@@ -26,7 +26,7 @@ export const ContactDetailsSection: React.FC<ContactDetailsSectionProps> = ({
         >
           Contact Details
         </h2>
-        <span className="font-mono text-[10px] text-neutral-500 uppercase">SMS &amp; Drive Link</span>
+        <span className="font-mono text-[10px] text-neutral-500 uppercase">For your photo updates</span>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

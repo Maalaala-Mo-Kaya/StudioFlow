@@ -192,11 +192,12 @@ export const RegisterPage: React.FC = () => {
   );
 
   return (
-    <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-12 py-6 sm:py-8">
+    <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-12 py-3 sm:py-8">
       {/* Architectural Masthead Banner */}
-      <div ref={top} className="scroll-mt-24 animate-enter bg-obsidian text-white p-6 sm:p-8 border-2 border-b-0 border-line shadow-lux-gold">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-neutral-800">
-          <div>
+      <div ref={top} className="scroll-mt-24 animate-enter bg-obsidian text-white p-3 sm:p-8 border-2 border-b-0 border-line shadow-lux-gold">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 sm:pb-5 sm:border-b border-neutral-800">
+          {/* Phones show only the step line and progress, so the step itself is on the first screen. */}
+          <div className="max-sm:sr-only">
             <span className="font-mono text-[10px] font-bold uppercase tracking-[0.25em] text-gold block mb-1.5">
               FORM // {form.isWalkIn ? 'PORTRAIT & EVENT JOB ORDER' : form.clientKind === 'school' ? 'GRADUATION PICTORIAL JOB ORDER' : 'GRADUATION, PORTRAIT & EVENT JOB ORDER'}
             </span>
@@ -204,7 +205,7 @@ export const RegisterPage: React.FC = () => {
               Client <span className="text-gold">Registration</span>
             </h1>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="font-mono text-[11px] text-neutral-400 uppercase tracking-widest">
               Step {index + 1} of {stepIds.length} · {labels[current]}
             </span>
@@ -214,7 +215,7 @@ export const RegisterPage: React.FC = () => {
               className="min-h-9 border border-gold px-3 text-xs font-bold text-gold hover:bg-gold-wash disabled:opacity-40">Load Form Update</button>}
           </div>
         </div>
-        <p className="text-xs sm:text-sm text-neutral-300 mt-4 max-w-3xl leading-relaxed">
+        <p className="max-sm:hidden text-xs sm:text-sm text-neutral-300 mt-4 max-w-3xl leading-relaxed">
           Choose your level and package, tell us about you, then review, agree to the Studio Terms &amp; Conditions and sign. One step at a time.
         </p>
       </div>
@@ -413,7 +414,6 @@ export const RegisterPage: React.FC = () => {
               ))}
 
               {current === 'extras' && (<>
-                <h2 className="pb-2.5 border-b-2 border-line text-xs sm:text-sm font-black uppercase tracking-[0.15em] text-ink">Add-ons &amp; payment</h2>
                 <PackageSelectionSection
                   part="extras"
                   downpayment={form.downpayment}
@@ -485,10 +485,11 @@ export const RegisterPage: React.FC = () => {
             {/* Back / Next, pinned to the bottom of the screen on phones, with the running total. */}
             {/* Three fixed columns (Back · total · Next) so the total is never covered on a narrow phone:
                 the buttons say just "Back" / "Next" there, and "Next: <step>" from sm up. */}
-            <div className="sticky bottom-0 z-20 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 sm:gap-3 border-t-2 border-line bg-panel/95 backdrop-blur-xs p-2.5 sm:p-3 sm:px-8">
+            {/* On a phone the first step has no bar: tapping a card is what moves on. */}
+            <div className={`${current === 'start' ? 'max-sm:hidden ' : ''}sticky bottom-0 z-20 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 sm:gap-3 border-t-2 border-line bg-panel/95 backdrop-blur-xs p-2.5 sm:p-3 sm:px-8`}>
               <button type="button" disabled={index === 0} onClick={() => goTo(index - 1)} aria-label="Back"
                 className="btn-tactile min-h-[48px] px-3 sm:px-4 inline-flex items-center gap-1.5 border-2 border-line bg-canvas text-ink text-xs font-black uppercase tracking-wider cursor-pointer disabled:opacity-30 disabled:cursor-default">
-                <ArrowLeft className="w-4 h-4 shrink-0" /> <span className="hidden min-[380px]:inline">Back</span>
+                <ArrowLeft className="w-4 h-4 shrink-0" /> <span className="hidden min-[340px]:inline">Back</span>
               </button>
               <div className="min-w-0 text-center">
                 <div aria-live="polite" className={`font-mono text-[9px] font-bold uppercase tracking-widest ${stepReady ? 'text-gold-soft' : 'text-neutral-500'}`}>

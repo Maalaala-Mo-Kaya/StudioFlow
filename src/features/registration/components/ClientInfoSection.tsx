@@ -95,9 +95,9 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
         >
           {part === 'school' ? 'School details' : part === 'person' ? 'About you' : 'Client Information'}
         </h2>
-        <span id="registration-name-limit" className="font-mono text-[10px] text-neutral-500">
+        {part !== 'school' && <span id="registration-name-limit" className="max-sm:sr-only font-mono text-[10px] text-neutral-500">
           Up to {registrationNameLimit} characters per name field
-        </span>
+        </span>}
       </div>
 
       {part !== 'school' && (<>
@@ -111,7 +111,7 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
             aria-describedby={errors.family_name ? 'registration-family_name-error registration-name-limit' : 'registration-name-limit'}
             type="text"
             required
-            placeholder="OTADOY"
+            placeholder="e.g. DELA CRUZ"
             value={familyName}
             onChange={(e) => upperCase(e, onFamilyNameChange)}
             className={`w-full min-h-[48px] text-sm px-3.5 py-2.5 border border-neutral-400 focus:border-line bg-canvas focus:bg-panel uppercase font-bold transition ${invalidBorder}`}
@@ -127,7 +127,7 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
             aria-describedby={errors.given_name ? 'registration-given_name-error registration-name-limit' : 'registration-name-limit'}
             type="text"
             required
-            placeholder="KENT JAY"
+            placeholder="e.g. MARIA"
             value={givenName}
             onChange={(e) => upperCase(e, onGivenNameChange)}
             className={`w-full min-h-[48px] text-sm px-3.5 py-2.5 border border-neutral-400 focus:border-line bg-canvas focus:bg-panel uppercase font-bold transition ${invalidBorder}`}
@@ -142,7 +142,7 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
             {...validationProps('middle_name', errors.middle_name)}
             aria-describedby={errors.middle_name ? 'registration-middle_name-error registration-name-limit' : 'registration-name-limit'}
             type="text"
-            placeholder="DORIA"
+            placeholder="e.g. SANTOS"
             value={middleName}
             onChange={(e) => upperCase(e, onMiddleNameChange)}
             className={`w-full min-h-[48px] text-sm px-3.5 py-2.5 border border-neutral-400 focus:border-line bg-canvas focus:bg-panel uppercase font-bold transition ${invalidBorder}`}

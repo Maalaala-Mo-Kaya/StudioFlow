@@ -11,29 +11,33 @@ export const StartPicker: React.FC<{
   onChoose: (choice: StartChoice) => void;
   errors: RegistrationErrors;
 }> = ({ choices, value, onChoose, errors }) => (
-  <section aria-labelledby="sec-start" className="py-2">
+  <section aria-labelledby="sec-start" className="sm:py-2">
     <h2 id="sec-start" className="m-0 text-center text-xl sm:text-3xl font-black uppercase tracking-tight text-ink">
       Who is <span className="text-gold">registering?</span>
     </h2>
-    <p className="mt-2 mb-6 text-center text-sm text-neutral-600">Tap one to see your packages.</p>
+    <p className="mt-1 mb-4 sm:mt-2 sm:mb-6 text-center text-sm text-neutral-600">Tap one to see your packages.</p>
     <div {...validationProps('client_kind', errors.client_kind)} role="radiogroup" aria-labelledby="sec-start" tabIndex={-1}
-      className={`mx-auto grid max-w-4xl gap-4 outline-none ${choices.length >= 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+      className={`mx-auto grid max-w-4xl gap-3 sm:gap-4 outline-none ${choices.length >= 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
       {choices.map((choice) => {
         const selected = value === choice.id;
         const Icon = choice.kind === 'walkin' ? Camera : choice.level === 'shs' ? School : GraduationCap;
         return (
           <button key={choice.id} type="button" role="radio" aria-checked={selected} onClick={() => onChoose(choice)}
-            className={`btn-tactile group flex flex-col items-center gap-3 border-2 px-5 py-7 sm:py-9 text-center cursor-pointer transition ${
+            className={`btn-tactile group flex items-center gap-3 border-2 p-3 text-left sm:flex-col sm:px-5 sm:py-9 sm:text-center cursor-pointer transition ${
               selected ? 'border-gold bg-gold-wash shadow-lux-gold' : 'border-line bg-canvas hover:border-gold hover:shadow-lux-gold'
             }`}>
-            <span className={`flex size-16 items-center justify-center transition ${
+            <span className={`flex size-12 shrink-0 sm:size-16 items-center justify-center transition ${
               selected ? 'bg-gold text-on-gold' : 'bg-obsidian text-gold group-hover:bg-gold group-hover:text-on-gold'
             }`}>
-              <Icon className="size-8" aria-hidden="true" />
+              <Icon className="size-6 sm:size-8" aria-hidden="true" />
             </span>
-            <span className="text-lg sm:text-xl font-black uppercase tracking-wide text-ink">{choice.title}</span>
-            <span className="text-xs sm:text-sm text-neutral-600">{choice.hint}</span>
-            <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-black uppercase tracking-widest text-gold-soft group-hover:text-gold">
+            {/* A row on phones, so every choice is on the screen; a tall card from sm up. */}
+            <span className="flex min-w-0 flex-1 flex-col sm:contents">
+              <span className="text-base sm:text-xl font-black uppercase tracking-wide text-ink">{choice.title}</span>
+              <span className="text-xs sm:text-sm text-neutral-600">{choice.hint}</span>
+            </span>
+            <ArrowRight className="size-5 shrink-0 text-gold sm:hidden" aria-hidden="true" />
+            <span className="mt-1 hidden sm:inline-flex items-center gap-1 text-[11px] font-black uppercase tracking-widest text-gold-soft group-hover:text-gold">
               See packages <ArrowRight className="size-3.5" aria-hidden="true" />
             </span>
           </button>

@@ -66,7 +66,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onSelectTab, queueCo
                   {STUDIO_INFO.shortAddress}
                 </span>
               </div>
-              <StudioStatus queueCount={user ? queueCount : 0} />
+              {user && <StudioStatus queueCount={queueCount} />}
             </div>
           </button>
 
@@ -124,9 +124,12 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onSelectTab, queueCo
           </div>
         </div>
 
-        <div className="pb-1.5 md:hidden">
-          <StudioStatus queueCount={user ? queueCount : 0} />
-        </div>
+        {/* The system status is for staff; a client registering never sees it. */}
+        {user && (
+          <div className="pb-1.5 md:hidden">
+            <StudioStatus queueCount={queueCount} />
+          </div>
+        )}
 
         {/* Station navigation on smaller screens */}
         {stations.length > 0 && (
