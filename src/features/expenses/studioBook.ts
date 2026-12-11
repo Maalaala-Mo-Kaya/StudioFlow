@@ -13,8 +13,9 @@ import { borrow } from './bookStyle';
 // the owner's, with its slips corrected (see CLAUDE.md → Expense book) and made to tie to StudioFlow:
 //   package column = the package's price when the PACKAGE CODE matches; ADDITIONAL = Studio add-ons;
 //   MUA SERVICES = the makeup add-ons (typed in the artists' block on the right); OTHER FEES; DISCOUNT;
-//   TOTAL PAYMENT = full + additional + down; BALANCE = charges − discount − total payment − 2nd payments onward
-//   + refunds, which is the balance StudioFlow shows for the same job order.
+//   TOTAL PAYMENT = full + additional + down + 2nd payment onward − refunded (the owner master list's TOTAL
+//   PAYMENT RECEIVED); BALANCE = charges − discount − total payment, which is the balance StudioFlow shows
+//   for the same job order.
 
 const ACCOUNTING = '_-[$₱-464]* #,##0.00_-;-[$₱-464]* #,##0.00_-;_-[$₱-464]* "-"??_-;_-@_-';
 const DAY_FORMAT = '[$-3409]dd-mmm-yy;@';
@@ -193,7 +194,7 @@ function layout(context: BookContext, withMua: boolean) {
     { id: 'full', header: 'FULLPAYMENT\n(MUST BE SELECTED WHEN STUDENT PAID IN FULL)', from: 'M' },
     { id: 'extra', header: ' ADDITIONAL PAYMENT', from: 'N' },
     { id: 'down', header: 'DOWN PAYMENT\n(1ST PAYMENT)', from: 'O' },
-    { id: 'total', header: 'TOTAL PAYMENT', from: 'P' },
+    { id: 'total', header: 'TOTAL PAYMENT\n(LESS REFUNDS)', from: 'P' },
     // Every payment after the first, added into this one column.
     { id: 'later', header: '2ND PAYMENT ONWARD', from: 'Q' },
     { id: 'laterOn', header: 'DATE OF LATEST\n2ND PAYMENT ONWARD', from: 'R' },
@@ -335,15 +336,17 @@ function writeRoster(workbook: Workbook, title: string, students: Student[], con
     if (student && payments?.full) money('full', pesos(payments.full)); else at('full').numFmt = ACCOUNTING;
     money('extra', 0);
     money('down', pesos(payments?.down));
-    const paid = round2(pesos(payments?.full) + pesos(payments?.down));
-    money('total', { formula: `${letters.full}${r}+${letters.extra}${r}+${letters.down}${r}`, result: paid });
+    // TOTAL PAYMENT is what the client has paid in all (the owner master list's TOTAL PAYMENT RECEIVED):
+    // full + downpayment + 2nd payment onward, less what was refunded.
+    const paid = round2(pesos(payments?.full) + pesos(payments?.down) + pesos(payments?.additional) - pesos(payments?.refunded));
+    money('total', { formula: `ROUND(${letters.full}${r}+${letters.extra}${r}+${letters.down}${r}+${letters.later}${r}-${letters.refund}${r},2)`, result: paid });
     money('later', pesos(payments?.additional));
     if (payments?.additionalOn) { at('laterOn').value = dayDate(payments.additionalOn); at('laterOn').numFmt = DAY_FORMAT; }
     money('refund', pesos(payments?.refunded));
     const firstCharge = pkgCols.length ? letters[pkgCols[0].id] : letters.addl;
-    const balance = round2(charged - (student?.discount ?? 0) - paid - pesos(payments?.additional) + pesos(payments?.refunded));
+    const balance = round2(charged - (student?.discount ?? 0) - paid);
     money('bal', {
-      formula: `ROUND(SUM(${firstCharge}${r}:${letters.fees}${r})-${letters.disc}${r}-${letters.total}${r}-${letters.later}${r}+${letters.refund}${r},2)`,
+      formula: `ROUND(SUM(${firstCharge}${r}:${letters.fees}${r})-${letters.disc}${r}-${letters.total}${r},2)`,
       result: balance,
     });
     money('hU', 0);

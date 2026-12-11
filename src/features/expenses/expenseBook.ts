@@ -306,7 +306,7 @@ export function writeExpenseBook(workbook: Workbook, input: BookWorkbookInput) {
     money(row.getCell(3));
     return row;
   };
-  const paidRow = figure('Paid by these clients (date sheets: TOTAL PAYMENT + 2ND PAYMENT ONWARD − REFUNDED)', pesos(system.clientsPaid));
+  const paidRow = figure('Paid by these clients (date sheets: TOTAL PAYMENT)', pesos(system.clientsPaid));
   const makeupRow = figure('Less makeup money (for the MUA team)', pesos(system.makeup));
   figure('SALES', { formula: `ROUND(C${paidRow.number}-C${makeupRow.number},2)`, result: pesos(system.sales) }).font = { bold: true };
   if (system.cancelledHeld) figure('Kept on cancelled orders: not in SALES', pesos(system.cancelledHeld));

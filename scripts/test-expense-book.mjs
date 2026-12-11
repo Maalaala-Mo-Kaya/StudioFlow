@@ -223,14 +223,17 @@ test('date and OVERALL sheets: every formula recalculates, BALANCE ties to the j
     const saved = f.saved ?? 0;
     assert.ok(typeof got === 'number' && typeof saved === 'number' ? Math.abs(got - saved) < 0.005 : got === saved, `${f.sheet}!${f.address} (=${f.formula}) saved ${JSON.stringify(saved)}, recalculates to ${JSON.stringify(got)}`);
   }
-  // EXPENSES says what these clients paid = TOTAL PAYMENT + 2ND PAYMENT ONWARD − REFUNDED on the date sheets: add the cells up.
+  // EXPENSES says what these clients paid = TOTAL PAYMENT on the date sheets (full + down + 2nd onward − refunded): add the cells up.
   let onSheets = 0;
   for (const name of ['DEC 4', 'DEC 5']) {
     const headers = read.getWorksheet(name).getRow(1).values;
+    for (const header of ['TOTAL PAYMENT\n(LESS REFUNDS)', '2ND PAYMENT ONWARD', 'REFUNDED', 'DOWN PAYMENT\n(1ST PAYMENT)', ' ADDITIONAL PAYMENT']) assert.ok(headers.includes(header), name + ' has the column ' + header);
     sheets[name].forEach((cells, index) => {
       if (index < 3 || !/^\d{5}$/.test(String(cells[1] ?? ''))) return;
       const value = (header) => Number(hf.getCellValue({ sheet: hf.getSheetId(name), row: index, col: headers.indexOf(header) - 1 })) || 0;
-      onSheets += value('TOTAL PAYMENT') + value('2ND PAYMENT ONWARD') - value('REFUNDED');
+      onSheets += value('TOTAL PAYMENT\n(LESS REFUNDS)');
+      // ... which is the same money as the columns it is made of.
+      assert.ok(Math.abs(value('TOTAL PAYMENT\n(LESS REFUNDS)') - (value('FULLPAYMENT\n(MUST BE SELECTED WHEN STUDENT PAID IN FULL)') + value(' ADDITIONAL PAYMENT') + value('DOWN PAYMENT\n(1ST PAYMENT)') + value('2ND PAYMENT ONWARD') - value('REFUNDED'))) < 0.005);
     });
   }
   const paidRow = sheets.EXPENSES.find((cells) => String(cells[1] ?? '').startsWith('Paid by these clients'));
