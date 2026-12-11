@@ -123,8 +123,6 @@ export const PhotographerPage: React.FC = () => {
     .map((entry) => [entry.client!.id, `${entry.photographerName || 'another photographer'} · ${entry.name}`]));
   const lockedBy = (reg: Registration) => lockedClients.get(reg.id) ?? '';
   const waiting = queue.filter((reg) => reg.id !== selectedId);
-  // Next up: the first in line not shot here yet and not on another camera.
-  const nextUpId = waiting.find((reg) => !shotHere(reg) && !lockedBy(reg))?.id;
   // Find a client fast: search and school / level / course pickers (both tabs).
   const [find, setFind] = useState<QueueFilterValue>(emptyQueueFilters);
   const finding = queueFiltersActive(find);
@@ -132,6 +130,9 @@ export const PhotographerPage: React.FC = () => {
   // must not turn up when today's #77 is searched. Filters, counts and the pickers follow the day.
   const dayWaiting = waiting.filter((reg) => matchesQueueDay(reg, find.day, 'queue'));
   const dayDone = recentlyDone.filter((reg) => matchesQueueDay(reg, find.day, 'history'));
+  // Next up: the first in line of the day shown, not shot here yet and not on another camera (a leftover of
+  // another day, hidden by the day filter, doesn't hold the mark where it can't be seen).
+  const nextUpId = dayWaiting.find((reg) => !shotHere(reg) && !lockedBy(reg))?.id;
   // A typed search with nobody on the chosen day looks at every day, so any client can be found and
   // shot again.
   const searching = !!find.search.trim();

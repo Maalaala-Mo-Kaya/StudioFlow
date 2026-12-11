@@ -150,6 +150,25 @@ function copyInto(source, student, rel) {
 // has (studio_shot_files.js). `source` ({ station, photographer }) is recorded in shot_origins, so
 // each photographer reviews only their own shots. Returns { rel, duplicate }: `duplicate` when the
 // same file was already filed for the client (the staged copy is then removed).
+// Who took a staged shot, kept beside it (<staged>.sfowner) until it is filed. A shot whose filing failed
+// is resumed by a later scan, possibly while another photographer is linked: it is still credited to the
+// one who took it, not to whoever happens to be on the camera then.
+const ownerSuffix = ".sfowner";
+function stageOwner(staged, source) {
+  if (!source?.photographer) return;
+  try { $os.writeFile(staged + ownerSuffix, JSON.stringify({ station: source.station || "", photographer: source.photographer }), 0o640); } catch (_) { /* resumed under the current link */ }
+}
+function stagedOwner(staged, fallback) {
+  try {
+    const saved = JSON.parse(toString($os.readFile(staged + ownerSuffix), 300));
+    if (saved && typeof saved.photographer === "string" && saved.photographer) {
+      return { station: typeof saved.station === "string" && saved.station ? saved.station : fallback?.station || "", photographer: saved.photographer };
+    }
+  } catch (_) { /* none (older staged shots) */ }
+  return fallback;
+}
+function dropStagedOwner(staged) { try { $os.remove(staged + ownerSuffix); } catch (_) { /* none */ } }
+
 function deliver(app, staged, registration, source) {
   const files = require(__hooks + "/studio_shot_files.js");
   const name = $filepath.base(staged);
@@ -174,9 +193,11 @@ function deliver(app, staged, registration, source) {
     });
     if (plan.duplicate) {
       $os.remove(staged);
+      dropStagedOwner(staged);
       return { rel: plan.rel, duplicate: true };
     }
     place(student, folder, staged, plan.rel);
+    dropStagedOwner(staged);
     return { rel: plan.rel, duplicate: false };
   } finally { student.close(); }
 }
@@ -238,6 +259,7 @@ function importFile(app, watch, file, registration, prefix, shotType, source) {
   try { $os.rename(file.abs, staged); } catch (_) {
     return "busy";
   }
+  stageOwner(staged, source);
   return deliver(app, staged, registration, source).duplicate ? "duplicate" : "imported";
 }
 
@@ -265,9 +287,10 @@ function resumeStaged(app, watch, activeId, errors, source) {
     let entries;
     try { entries = $os.readDir(dir); } catch (error) { fail(text(error)); continue; }
     for (const entry of entries) {
-      if (!entry.type().isRegular() || entry.name().endsWith(".studioflow-partial")) continue;
+      if (!entry.type().isRegular() || entry.name().endsWith(".studioflow-partial") || entry.name().endsWith(ownerSuffix)) continue;
       try {
-        if (!deliver(app, $filepath.join(dir, entry.name()), registration, source).duplicate) {
+        const file = $filepath.join(dir, entry.name());
+        if (!deliver(app, file, registration, stagedOwner(file, source)).duplicate) {
           counts[registration.id] = (counts[registration.id] || 0) + 1;
         }
       } catch (error) {
@@ -1029,6 +1052,7 @@ function fileUpload(app, id, partial, name, shotTime, options) {
     }
   }
   const source = { station: id, photographer: link.photographer || options.uploader || "" };
+  stageOwner(staged, source);
   const filed = withScanLock(app, id, () => deliver(app, staged, registration, source));
   if (!filed.done) {
     // A long scan holds the camera: that scan (or the next) files it from the staging folder.
