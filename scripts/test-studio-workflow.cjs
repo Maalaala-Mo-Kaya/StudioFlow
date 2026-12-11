@@ -2340,16 +2340,33 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     await cameraApi('start', { registration: midShoot.id });
     await shootImage(primary, 'legacy-primary.jpg');
     await scan(primary);
+    // An item needing a photographer, added mid-shoot, never takes over the camera on the client.
     await registrations(midShoot, cashier, { add_ons: [{ id: familyAddOn.id }] });
     const midShootTasks = (await read(midShoot)).photography.tasks;
-    assert.equal(midShootTasks[0].photographerId, primary.id);
-    assert.equal((await scan(primary)).taskId, 'primary');
-    await act(midShoot, second, 'start', midShootTasks[1].id);
+    assert.deepEqual([midShootTasks[0].photographerId, midShootTasks[0].status], ['', 'pending']);
+    assert.equal((await scan(primary)).taskId, '');
+    const nextClient = await register(standard);
+    await pay(nextClient, 1000);
+    await cameraApi('start', { registration: nextClient.id });
+    await cameraApi('end');
+    await send(`${api}/photography-done/${midShoot.id}`, { method: 'POST', token: primary.token, body: { done: true, force: true } });
+    const midShootDone = await read(midShoot);
+    assert.equal(midShootDone.status, 'done_shooting');
+    assert.ok(midShootDone.photography.tasks.every((task) => task.status === 'completed'));
+    assert.equal(await inChooser(midShoot), 1);
+
+    const together = await register(standard, [{ id: familyAddOn.id }]);
+    await pay(together, 1300);
+    const togetherTask = (await read(together)).photography.tasks[1].id;
+    await act(together, primary, 'start', 'primary');
+    await act(together, second, 'start', togetherTask);
+    await shootImage(primary, 'concurrent-primary.jpg');
     await shootImage(second, 'concurrent-family.jpg');
+    await scan(primary);
     await scan(second);
-    await Promise.all([act(midShoot, primary, 'done', 'primary'), act(midShoot, second, 'done', midShootTasks[1].id)]);
-    await Promise.all([finish(midShoot, primary, 'primary'), finish(midShoot, second, midShootTasks[1].id)]);
-    assert.equal(await inChooser(midShoot), 1, 'Concurrent camera finalization releases one order.');
+    await Promise.all([act(together, primary, 'done', 'primary'), act(together, second, 'done', togetherTask)]);
+    await Promise.all([finish(together, primary, 'primary'), finish(together, second, togetherTask)]);
+    assert.equal(await inChooser(together), 1, 'Concurrent camera finalization releases one order.');
 
     await patchCatalog('catalog_items', family, { required_photographers: [primary.id, second.id] });
     const both = await register(standard, [{ id: familyAddOn.id }]);

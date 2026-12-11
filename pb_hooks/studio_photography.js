@@ -84,20 +84,8 @@ function updatePlan(app, record, before) {
       photographerId: "", photographerName: "", status: before?.getBool("shoot_completed") ? "completed" : "pending",
       ...attribution,
     };
-    if (before?.getString("status") === "shooting") {
-      const linked = app.findRecordsByFilter("camera_stations",
-        "active_registration = {:reg} && session_task = ''", "", 2, 0, { reg: record.id });
-      const station = linked.length === 1 && linked[0];
-      const owner = station && enabledPhotographer(app, station.getString("session_photographer"));
-      if (owner) {
-        primary.photographerId = owner.id;
-        primary.photographerName = label(owner);
-        primary.status = "in_progress";
-        primary.adoptedCamera = true;
-        app.db().newQuery("UPDATE camera_stations SET session_task = 'primary' WHERE id = {:id}")
-          .bind({ id: station.id }).execute();
-      }
-    }
+    // A camera already on the client keeps its ordinary link: turning it into an assigned session
+    // would leave the Photo Floor unable to move it (it has no way to finish one).
     tasks.push(primary);
   }
   const now = new Date().toISOString();
