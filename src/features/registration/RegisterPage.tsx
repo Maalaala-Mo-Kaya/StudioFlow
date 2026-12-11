@@ -165,6 +165,7 @@ export const RegisterPage: React.FC = () => {
   const studioAddOns = chosenAddOns.filter((addon) => !isMakeupArtistService(addon));
   const addOnLine = (list: typeof chosenAddOns) => list.map((addon) => `${addon.name} (${addon.counter_priced ? COUNTER_PRICE_LABEL.toLowerCase() : `+${formatCurrency(addon.amount)}`})`).join(' · ');
   const isLast = index === stepIds.length - 1;
+  const showSummary = form.studioLoaded && !closed && current !== 'start';
 
   const genderPicker = (
     <section aria-labelledby="sec-gender">
@@ -192,20 +193,15 @@ export const RegisterPage: React.FC = () => {
   );
 
   return (
-    <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-12 py-3 sm:py-8">
-      {/* Architectural Masthead Banner */}
-      <div ref={top} className="scroll-mt-24 animate-enter bg-obsidian text-white p-3 sm:p-8 border-2 border-b-0 border-line shadow-lux-gold">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 sm:pb-5 sm:border-b border-neutral-800">
-          {/* Phones show only the step line and progress, so the step itself is on the first screen. */}
-          <div className="max-sm:sr-only">
-            <span className="font-mono text-[10px] font-bold uppercase tracking-[0.25em] text-gold block mb-1.5">
-              FORM // {form.isWalkIn ? 'PORTRAIT & EVENT JOB ORDER' : form.clientKind === 'school' ? 'GRADUATION PICTORIAL JOB ORDER' : 'GRADUATION, PORTRAIT & EVENT JOB ORDER'}
-            </span>
-            <h1 className="text-2xl sm:text-4xl font-black tracking-tight uppercase text-white leading-none">
-              Client <span className="text-gold">Registration</span>
-            </h1>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-12 py-3 sm:py-5">
+      {/* A short masthead, so the step itself is on the first screen. */}
+      <div ref={top} className="scroll-mt-24 animate-enter bg-obsidian text-white p-3 sm:px-6 sm:py-4 border-2 border-b-0 border-line shadow-lux-gold">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {/* Phones show only the step line and progress. */}
+          <h1 className="max-sm:sr-only text-2xl font-black tracking-tight uppercase text-white leading-none">
+            Client <span className="text-gold">Registration</span>
+          </h1>
+          <div className="flex flex-1 flex-wrap items-center justify-between gap-3 sm:flex-none">
             <span className="font-mono text-[11px] text-neutral-400 uppercase tracking-widest">
               Step {index + 1} of {stepIds.length} · {labels[current]}
             </span>
@@ -215,9 +211,6 @@ export const RegisterPage: React.FC = () => {
               className="min-h-9 border border-gold px-3 text-xs font-bold text-gold hover:bg-gold-wash disabled:opacity-40">Load Form Update</button>}
           </div>
         </div>
-        <p className="max-sm:hidden text-xs sm:text-sm text-neutral-300 mt-4 max-w-3xl leading-relaxed">
-          Choose your level and package, tell us about you, then review, agree to the Studio Terms &amp; Conditions and sign. One step at a time.
-        </p>
       </div>
       <RegistrationStepBar steps={stepIds.map((id) => ({ id, label: labels[id] }))} current={index} reached={reached} onSelect={goTo} />
 
@@ -251,7 +244,7 @@ export const RegisterPage: React.FC = () => {
         cancelText="Keep Editing" onClose={() => setConfirmReset(false)} onConfirm={form.resetForm} />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        <div className="min-w-0 lg:col-span-8 space-y-6">
+        <div className={`min-w-0 space-y-6 ${showSummary ? 'lg:col-span-8' : 'lg:col-span-12'}`}>
           {closed && (
             <div role="alert" className="bg-panel border-2 border-line p-6 text-center text-sm font-bold text-ink shadow-lux">
               Registration is closed right now. Please ask the studio staff.
@@ -485,8 +478,8 @@ export const RegisterPage: React.FC = () => {
             {/* Back / Next, pinned to the bottom of the screen on phones, with the running total. */}
             {/* Three fixed columns (Back · total · Next) so the total is never covered on a narrow phone:
                 the buttons say just "Back" / "Next" there, and "Next: <step>" from sm up. */}
-            {/* On a phone the first step has no bar: tapping a card is what moves on. */}
-            <div className={`${current === 'start' ? 'max-sm:hidden ' : ''}sticky bottom-0 z-20 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 sm:gap-3 border-t-2 border-line bg-panel/95 backdrop-blur-xs p-2.5 sm:p-3 sm:px-8`}>
+            {/* The first step has no bar: tapping a card is what moves on. */}
+            {current !== 'start' && <div className={`sticky bottom-0 z-20 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 sm:gap-3 border-t-2 border-line bg-panel/95 backdrop-blur-xs p-2.5 sm:p-3 sm:px-8`}>
               <button type="button" disabled={index === 0} onClick={() => goTo(index - 1)} aria-label="Back"
                 className="btn-tactile min-h-[48px] px-3 sm:px-4 inline-flex items-center gap-1.5 border-2 border-line bg-canvas text-ink text-xs font-black uppercase tracking-wider cursor-pointer disabled:opacity-30 disabled:cursor-default">
                 <ArrowLeft className="w-4 h-4 shrink-0" /> <span className="hidden min-[340px]:inline">Back</span>
@@ -509,12 +502,13 @@ export const RegisterPage: React.FC = () => {
                 )}
                 <ArrowRight className="w-4 h-4 shrink-0" />
               </button>
-            </div>
+            </div>}
           </form>}
         </div>
 
-        {/* Live job order summary (desktop); phones see the total in the bottom bar and the review step. */}
-        <aside className="hidden lg:block lg:col-span-4 lg:sticky lg:top-24 space-y-6">
+        {/* Live order summary (desktop), once there is something to sum up; phones see the total in the
+            bottom bar and the review step. */}
+        {showSummary && <aside className="hidden lg:block lg:col-span-4 lg:sticky lg:top-24 space-y-6">
           <RegistrationSummarySidebar
             familyName={form.familyName}
             givenName={form.givenName}
@@ -530,17 +524,15 @@ export const RegisterPage: React.FC = () => {
             selectedAddOns={form.selectedAddOns}
             totalAmount={form.totalAmount}
             amountDueNow={amountDueNow}
-            paymentType={form.paymentType}
-            onPaymentTypeChange={form.setPaymentType}
+            signing={isLast}
             termsAccepted={form.termsAccepted}
             hasSignature={form.hasSignature}
-            isSubmitting={form.isSubmitting}
             optionLines={optionLines}
             profileLine={form.isWalkIn
               ? [form.clientOrg.trim() || 'Walk-in', form.selectedSession?.name || 'Session not selected'].join(' • ')
               : form.clientKind ? undefined : 'Choose the type of client'}
           />
-        </aside>
+        </aside>}
       </div>
     </div>
   );

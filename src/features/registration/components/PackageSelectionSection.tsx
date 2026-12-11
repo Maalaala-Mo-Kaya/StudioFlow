@@ -138,21 +138,43 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
           </h3>
 
           <div
-            className={`font-mono text-2xl font-black ${summary.tagline ? 'mb-0.5' : 'mb-3'} ${
+            className={`font-mono text-2xl font-black mb-0.5 ${
               isSelected ? 'text-gold' : 'text-ink'
             }`}
           >
             {formatCurrency(pkg.amount)}
           </div>
-          {summary.tagline && (
-            <p className={`mb-3 text-xs font-bold line-clamp-1 ${isSelected ? 'text-neutral-200' : 'text-neutral-700'}`}>{summary.tagline}</p>
-          )}
+          {/* A line even without a tagline, so the buttons of the cards line up. */}
+          <p className={`mb-3 min-h-4 text-xs font-bold line-clamp-1 ${isSelected ? 'text-neutral-200' : 'text-neutral-700'}`}>{summary.tagline}</p>
+
+          {/* Under the price, so it is on the screen without scrolling on a laptop or a small phone. */}
+          <div className="mb-3 space-y-2">
+            <button
+              type="button"
+              aria-pressed={isSelected}
+              onClick={(event) => { event.stopPropagation(); onSelectPackage(pkg.id); }}
+              className={`btn-tactile w-full min-h-14 px-3 flex items-center justify-center gap-2 border-2 text-sm font-black uppercase tracking-widest cursor-pointer ${
+                isSelected
+                  ? 'bg-transparent text-gold border-gold'
+                  : 'bg-gold text-on-gold border-gold shadow-lux-gold hover:bg-gold-bright'
+              }`}
+            >
+              {isSelected
+                ? <><Check className="w-5 h-5 shrink-0" strokeWidth={3} aria-hidden="true" /> Chosen</>
+                : <><Hand className="w-5 h-5 shrink-0" aria-hidden="true" /> Choose this package</>}
+            </button>
+            {isSelected && (
+              <p className="text-center text-[10px] font-bold uppercase tracking-wider text-neutral-300">
+                Tap Next below to continue
+              </p>
+            )}
+          </div>
 
           {(summary.frame || summary.prints > 0 || summary.shots || freebieCount > 0) && (
             <div className="flex flex-wrap gap-1 mb-3">
               {summary.frame && <span className={chip}><Frame className="w-3 h-3" /> Frame</span>}
               {summary.prints > 0 && <span className={chip}><Printer className="w-3 h-3" /> {summary.prints} prints</span>}
-              {summary.shots && <span className={chip}><Camera className="w-3 h-3" /> {summary.pick ? `Pick ${summary.pick} shots` : 'Unlimited shots'}</span>}
+              {summary.shots && <span className={chip}><Camera className="w-3 h-3" /> {summary.pick ? `Pick ${summary.pick} shot${summary.pick === 1 ? '' : 's'}` : 'Unlimited shots'}</span>}
               {freebieCount > 0 && <span className={chip}><Gift className="w-3 h-3" /> {freebieCount} free</span>}
             </div>
           )}
@@ -211,26 +233,6 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
               <span className="flex items-center gap-1 no-underline">· <Images className="w-3.5 h-3.5" /> {photoCount} photo{photoCount === 1 ? '' : 's'}</span>
             )}
           </button>
-
-          <button
-            type="button"
-            aria-pressed={isSelected}
-            onClick={(event) => { event.stopPropagation(); onSelectPackage(pkg.id); }}
-            className={`btn-tactile w-full min-h-14 px-3 flex items-center justify-center gap-2 border-2 text-sm font-black uppercase tracking-widest cursor-pointer ${
-              isSelected
-                ? 'bg-transparent text-gold border-gold'
-                : 'bg-gold text-on-gold border-gold shadow-lux-gold hover:bg-gold-bright'
-            }`}
-          >
-            {isSelected
-              ? <><Check className="w-5 h-5 shrink-0" strokeWidth={3} aria-hidden="true" /> Chosen</>
-              : <><Hand className="w-5 h-5 shrink-0" aria-hidden="true" /> Choose this package</>}
-          </button>
-          {isSelected && (
-            <p className="text-center text-[10px] font-bold uppercase tracking-wider text-neutral-300">
-              Tap Next below to continue
-            </p>
-          )}
         </div>
       </div>
     );

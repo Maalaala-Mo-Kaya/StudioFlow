@@ -23,7 +23,7 @@ export const StartPicker: React.FC<{
         const Icon = choice.kind === 'walkin' ? Camera : choice.level === 'shs' ? School : GraduationCap;
         return (
           <button key={choice.id} type="button" role="radio" aria-checked={selected} onClick={() => onChoose(choice)}
-            className={`btn-tactile group flex items-center gap-3 border-2 p-3 text-left sm:flex-col sm:px-5 sm:py-9 sm:text-center cursor-pointer transition ${
+            className={`btn-tactile group flex items-center gap-3 border-2 p-3 text-left sm:flex-col sm:px-5 sm:py-6 sm:text-center cursor-pointer transition ${
               selected ? 'border-gold bg-gold-wash shadow-lux-gold' : 'border-line bg-canvas hover:border-gold hover:shadow-lux-gold'
             }`}>
             <span className={`flex size-12 shrink-0 sm:size-16 items-center justify-center transition ${
