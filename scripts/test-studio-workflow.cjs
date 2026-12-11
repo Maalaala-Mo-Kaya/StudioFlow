@@ -4638,6 +4638,11 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
       // A lock left behind by a scan that died long ago does not block the camera.
       setLock(Date.now() - 5 * 60 * 1000);
       assert.equal((await act('end', { registration: second.id })).client, null);
+      // An owner's name left on a camera with nobody linked (a session that ended without clearing it)
+      // does not lock another photographer out; with a client linked, the camera is still the owner's.
+      db.prepare('UPDATE camera_stations SET session_photographer = ? WHERE id = ?').run(shooter2.id, cam.id);
+      assert.equal((await act('start', { registration: second.id })).client.id, second.id, 'A stale owner does not block selecting.');
+      assert.equal((await act('scan')).photographerId, shooter1.id, 'The camera is now the new photographer\'s.');
     } finally {
       setLock(0);
       db.close();

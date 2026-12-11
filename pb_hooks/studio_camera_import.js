@@ -567,7 +567,7 @@ function startSession(app, id, registrationId, photographerId, options = {}) {
       const result = tx.db().newQuery(`UPDATE camera_stations SET active_registration = {:reg}, session_started = {:time},
           session_photographer = {:user}, session_imported = 0, session_skip = {:skip}, waiting_count = {:waiting}, last_error = ''
           WHERE id = {:id} AND enabled = true AND watch_folder = {:folder} AND session_task = '' AND active_registration = {:before}
-            AND (session_photographer = '' OR session_photographer = {:user})
+            AND (active_registration = '' OR session_photographer = '' OR session_photographer = {:user})
             AND (scan_lock IS NULL OR scan_lock = 0 OR scan_lock < {:stale})`)
         .bind({ id, reg: current.id, user: photographerId, before: before.getString("active_registration"), folder: station.getString("watch_folder"),
           time: now(), skip: JSON.stringify(skip), waiting: skip.length, stale: stamp - lockMs }).execute();
@@ -577,11 +577,14 @@ function startSession(app, id, registrationId, photographerId, options = {}) {
     // Why not: a scan still running (wait and try again), or the camera really changed under us.
     const current = findStation(app, id);
     const scanning = Number(current.getInt("scan_lock")) > 0;
+    // A photographer is the camera's owner only while a client is linked: with nobody linked, a name left
+    // in session_photographer (a session that ended without clearing it) must not lock everyone else out.
+    const heldByOther = !!current.getString("active_registration") && !!current.getString("session_photographer")
+      && current.getString("session_photographer") !== photographerId;
     const changed = current.getString("active_registration") !== before.getString("active_registration")
-      || !current.getBool("enabled") || current.getString("session_task")
-      || (current.getString("session_photographer") && current.getString("session_photographer") !== photographerId);
+      || !current.getBool("enabled") || current.getString("session_task") || heldByOther;
     if (changed || !scanning || attempt >= 60) {
-      throw new ApiError(409, changed && current.getString("session_photographer") && current.getString("session_photographer") !== photographerId
+      throw new ApiError(409, heldByOther
         ? "This camera is in use by " + (photographerName(app, current) || "another photographer") + ". Ask them to return their client to the queue first."
         : "The camera is busy. Check its active session and try again.");
     }

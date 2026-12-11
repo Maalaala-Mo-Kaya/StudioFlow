@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ClientResponseError } from 'pocketbase';
 import { ArrowRightLeft, Check } from 'lucide-react';
 import { pb } from '../../../db/pocketbase';
 import { Modal } from '../../../components/common/Modal';
@@ -101,7 +102,11 @@ export const MoveShotsModal: React.FC<{
       toast.success(`Moved ${moved} shot${moved === 1 ? '' : 's'} to ${formatClientName(target)}.`);
       onMoved();
     } catch (failure) {
-      toast.error(workflowError(failure) + (moved ? ` (${moved} moved before that.)` : ''));
+      // "Only Ana can change IMG_0001.JPG": shots of another photographer are theirs or the admin's to move.
+      const notYours = failure instanceof ClientResponseError && failure.status === 403
+        && /^Only .* can change /.test(failure.message);
+      toast.error(workflowError(failure) + (notYours ? ' Ask them, or the admin, to move it.' : '')
+        + (moved ? ` (${moved} moved before that.)` : ''));
       // A move may have got part way (the server keeps what moved): read the list again; the ticks of
       // shots that are gone are dropped below, so the rest can be tried again.
       feed.refresh();
