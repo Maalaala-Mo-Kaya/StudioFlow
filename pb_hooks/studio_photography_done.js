@@ -121,12 +121,17 @@ function setDone(app, id, auth, done, force = false, report = null) {
         task.completedAt = now;
         delete task.finishingAt;
       }
-      plan.closed = { at: now, by: account.id, by_name: name };
+      // The Chooser (or admin) closing a client whose folder holds no photo: they took their pictures
+      // by hand, so the client counts as already picked (the server looks, nothing is taken on trust).
+      // Kept inside `closed`, so a re-shoot or retake (which clear it) puts them back to "not yet".
+      const byHand = ["admin", "chooser"].includes(account.getString("role"))
+        && require(__hooks + "/studio_photo_selection.js").photoCount(tx, record) === 0;
+      plan.closed = { at: now, by: account.id, by_name: name, ...(byHand ? { noPhotos: true } : {}) };
       record.set("photography", plan);
       record.set("status", "done_shooting");
       if (["", "pending_shoot"].includes(record.getString("photo_status"))) record.set("photo_status", "shot_raw");
       tx.save(record);
-      return { done: true };
+      return { done: true, ...(byHand ? { noPhotos: true } : {}) };
     }
     if (status !== "done_shooting") throw new ApiError(409, "This client is still on the Photo Floor.");
     if (!["", "none", "pending_framing"].includes(record.getString("framing_status"))) {

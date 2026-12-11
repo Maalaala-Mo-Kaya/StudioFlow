@@ -73,12 +73,14 @@ export function useClosePhotography(onClosed: () => void) {
 
   /** `laptop`: this laptop's own report for its camera (Mark done), so the server needn't wait for its heartbeat. */
   const send = (id: string, force: boolean, laptop?: { station: string; held: number }) =>
-    pb.send(`${workflowApi}/photography-done/${id}`, {
+    pb.send<{ noPhotos?: boolean }>(`${workflowApi}/photography-done/${id}`, {
       method: 'POST', requestKey: null, body: { done: true, ...(force ? { force } : {}), ...(laptop ? { laptop } : {}) },
     });
 
-  const done = (name: string) => {
-    toast.success(`${name} is done with photos and leaves the Photo Floor.`);
+  const done = (name: string, byHand = false) => {
+    toast.success(byHand
+      ? `${name} is done with photos and counted as already picked: no photos were in the folder, so they chose by hand.`
+      : `${name} is done with photos and leaves the Photo Floor.`);
     onClosed();
   };
 
@@ -90,17 +92,18 @@ export function useClosePhotography(onClosed: () => void) {
   const close = async (id: string, name: string, settle = false, laptop?: { station: string; held: number }) => {
     setClosing(true);
     const started = Date.now();
+    let result: { noPhotos?: boolean } = {};
     try {
       for (;;) {
         try {
-          await send(id, false, laptop);
+          result = await send(id, false, laptop);
           break;
         } catch (error) {
           if (!settle || !justMovedOff(error) || Date.now() - started > SETTLE_MS) throw error;
           await new Promise((resolve) => setTimeout(resolve, 1000));
         }
       }
-      done(name);
+      done(name, result.noPhotos);
       return true;
     } catch (error) {
       if (offlineLaptop(error)) setAsk({ id, name, message: workflowError(error) });
@@ -121,8 +124,8 @@ export function useClosePhotography(onClosed: () => void) {
       onConfirm={async () => {
         if (!ask) return;
         try {
-          await send(ask.id, true);
-          done(ask.name);
+          const result = await send(ask.id, true);
+          done(ask.name, result.noPhotos);
         } catch (error) {
           toast.error(workflowError(error));
         }

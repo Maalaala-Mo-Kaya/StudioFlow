@@ -62,8 +62,11 @@ routerAdd("GET", "/api/studioflow/chooser", (e) => {
     AND ({:dayFrom} = '' OR (r.created >= {:dayFrom} AND r.created < {:dayTo}))`;
   const bind = { q, priority, number, pattern: escaped, school, course, dayFrom: from_, dayTo: to_ };
   // An order can keep its previous selection and still need a review after a new shoot.
-  const CHOOSER_SAVED = "COALESCE(r.photo_selection, '') NOT IN ('', 'null', '[]')"
-    + " AND (CASE WHEN json_valid(r.photography) THEN COALESCE(json_extract(r.photography, '$.selectionReview'), '') ELSE '' END) = ''";
+  // A client closed with "Done with photos" while their folder held none chose by hand: counted as
+  // already picked too (photography.closed.noPhotos, studio_photography_done.js).
+  const CHOOSER_SAVED = "((COALESCE(r.photo_selection, '') NOT IN ('', 'null', '[]')"
+    + " AND (CASE WHEN json_valid(r.photography) THEN COALESCE(json_extract(r.photography, '$.selectionReview'), '') ELSE '' END) = '')"
+    + " OR (CASE WHEN json_valid(r.photography) THEN COALESCE(json_extract(r.photography, '$.closed.noPhotos'), 0) ELSE 0 END) = 1)";
 
   // Today's clients first, each day in priority-number order; clients without a number after the
   // numbered ones of their day.
@@ -96,6 +99,37 @@ routerAdd("GET", "/api/studioflow/chooser", (e) => {
     hasMore: (state ? items.length : rows.length) > 24,
     counts: { all: tally.total, selected: tally.selected, notSelected: tally.total - tally.selected },
   });
+}, $apis.requireAuth("users"));
+
+// The Chooser's record for a studio day (Manila), or for every day when `day` is empty: how many
+// clients picked, how many were closed with no photos (picked by hand), how many were sent to edits.
+// Not narrowed by the list's school / course / search filters. Times are the ISO strings saved in the
+// order's JSON fields (a "T" between date and time), so the day's bounds are ISO strings too.
+//   picked    photography.chosen.at (when the selection was saved); selections saved before that was
+//             kept count by the day they were sent to edits (for_edits.at), else under All days only
+//   byHand    photography.closed.at of a client closed with no photos (closed.noPhotos)
+//   sent      for_edits.at: the latest send (a re-send moves it), only sends that finished
+routerAdd("GET", "/api/studioflow/chooser-summary", (e) => {
+  const workflow = require(__hooks + "/studio_workflow.js");
+  workflow.staff(e.app, e.auth, ["admin", "chooser"]);
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(e.request.url.query().get("day")) ? e.request.url.query().get("day") : "";
+  const dayStart = day ? Date.parse(day + "T00:00:00Z") - 8 * 3600000 : NaN;
+  if (day && !Number.isFinite(dayStart)) throw new BadRequestError("Invalid date.");
+  const bind = day ? { from: new Date(dayStart).toISOString(), to: new Date(dayStart + 24 * 3600000).toISOString() } : { from: "", to: "" };
+  const plan = "(CASE WHEN json_valid(r.photography) THEN r.photography ELSE '{}' END)";
+  const edits = "(CASE WHEN json_valid(r.for_edits) THEN r.for_edits ELSE '{}' END)";
+  const within = (time) => `({:from} = '' OR (${time} >= {:from} AND ${time} < {:to}))`;
+  const pickedAt = `COALESCE(NULLIF(json_extract(${plan}, '$.chosen.at'), ''), json_extract(${edits}, '$.at'))`;
+  const tally = new DynamicModel({ picked: 0, byHand: 0, sent: 0 });
+  e.app.db().newQuery(`SELECT
+      COALESCE(SUM(CASE WHEN COALESCE(r.photo_selection, '') NOT IN ('', 'null', '[]') AND ${within(pickedAt)} THEN 1 ELSE 0 END), 0) AS picked,
+      COALESCE(SUM(CASE WHEN COALESCE(json_extract(${plan}, '$.closed.noPhotos'), 0) = 1
+        AND ${within(`json_extract(${plan}, '$.closed.at')`)} THEN 1 ELSE 0 END), 0) AS byHand,
+      COALESCE(SUM(CASE WHEN COALESCE(json_extract(${edits}, '$.moved'), 0) = 1 AND COALESCE(json_extract(${edits}, '$.pending'), 0) = 0
+        AND ${within(`json_extract(${edits}, '$.at')`)} THEN 1 ELSE 0 END), 0) AS sent
+    FROM registrations r WHERE r.status != 'cancelled'`).bind(bind).one(tally);
+  e.response.header().set("Cache-Control", "private, no-store");
+  return e.json(200, { day, picked: tally.picked, byHand: tally.byHand, sent: tally.sent });
 }, $apis.requireAuth("users"));
 
 // Choices for the chooser's School / Course filters: every active school with all its courses,

@@ -12,6 +12,8 @@ import { priorityKey, priorityWord } from '../../utils/priority';
 import { untagged } from '../camera/shotTypes';
 import { ChooserGroupViewer, type ViewerPhoto } from '../workflow/ChooserGroupViewer';
 import { useClosePhotography } from '../workflow/useClosePhotography';
+import { DayFilter } from '../../components/common/DayFilter';
+import { dayLabel, dayOf, type DayChoice } from '../../utils/dayChoice';
 
 /** A client whose chosen photos can go (or went) to the editor (pb_hooks/studio_edits.js). */
 interface ForEditsItem {
@@ -27,6 +29,9 @@ interface ForEditsItem {
   selectedCount: number;
   /** ready: chosen, not sent yet · sent: sent as chosen · changed: chosen again since it was sent. */
   state: 'ready' | 'sent' | 'changed';
+  /** The studio day (Manila) the job order was made, YYYY-MM-DD. */
+  day?: string;
+
   /** Why it can't be sent now ('' = it can). */
   block: string;
   /** moved: the photos were cut there (older sends were copies, read from the client's folder). */
@@ -58,6 +63,10 @@ export function ForEditsPanel() {
   const { data, loading, refreshing, error, refresh } = useWorkflowData<Listing>('/for-edits', 15_000, true);
   const [view, setView] = useState<View>('todo');
   const [search, setSearch] = useState('');
+  // Which clients to show and to send: the day their job order was made, or every day.
+  const [dayChoice, setDayChoice] = useState<DayChoice>('all');
+  const [sendingAll, setSendingAll] = useState<{ done: number; total: number } | null>(null);
+  const [askAll, setAskAll] = useState(false);
   const [sending, setSending] = useState('');
   const [asking, setAsking] = useState<ForEditsItem | null>(null);
   const [viewing, setViewing] = useState<ForEditsItem | null>(null);
@@ -70,17 +79,43 @@ export function ForEditsPanel() {
     if (!await close(item.id, item.name)) setDoneAsk(null);
   };
 
+  const dayItems = useMemo(() => {
+    const wanted = dayOf(dayChoice);
+    return (data?.items ?? []).filter((item) => !wanted || item.day === wanted);
+  }, [data, dayChoice]);
   const items = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    return (data?.items ?? []).filter((item) => (view === 'all' || (view === 'sent' ? item.state === 'sent' : item.state !== 'sent'))
+    return dayItems.filter((item) => (view === 'all' || (view === 'sent' ? item.state === 'sent' : item.state !== 'sent'))
       // "#45" = priority number 45 exactly; a plain number also finds it (and job orders).
       && (!needle || (priorityWord(needle) !== null ? item.queueNumber === priorityWord(needle)
         : [item.name, item.jobOrderNo, String(item.queueNumber ?? ''), item.school, item.course].some((text) => text.toLowerCase().includes(needle)))));
-  }, [data, view, search]);
+  }, [dayItems, view, search]);
   const counts = useMemo(() => {
-    const all = data?.items ?? [];
+    const all = dayItems;
     return { todo: all.filter((item) => item.state !== 'sent').length, sent: all.filter((item) => item.state === 'sent').length, all: all.length };
-  }, [data]);
+  }, [dayItems]);
+  // Every client of the chosen day (or of every day) whose photos can go now.
+  const sendable = useMemo(() => dayItems.filter((item) => item.state !== 'sent' && !item.block), [dayItems]);
+
+  const sendAll = async () => {
+    const queue = [...sendable];
+    const failed: string[] = [];
+    let moved = 0;
+    for (const [index, item] of queue.entries()) {
+      setSendingAll({ done: index, total: queue.length });
+      try {
+        const result = await pb.send<{ moved: number }>(`${workflowApi}/for-edits/${item.id}/send`, { method: 'POST', requestKey: null });
+        moved += result.moved;
+      } catch (err) {
+        failed.push(`${item.name}: ${workflowError(err)}`);
+      }
+    }
+    setSendingAll(null);
+    refresh();
+    const sent = queue.length - failed.length;
+    if (sent) toast.success(`${sent} client${sent === 1 ? '' : 's'} sent to edits (${moved} photo${moved === 1 ? '' : 's'} moved).`);
+    if (failed.length) toast.error(`${failed.length} could not be sent. ${failed.slice(0, 3).join(' · ')}${failed.length > 3 ? ' …' : ''}`);
+  };
 
   const send = async (item: ForEditsItem) => {
     setSending(item.id);
@@ -164,6 +199,13 @@ export function ForEditsPanel() {
                 </button>
               ))}
             </div>
+            <DayFilter id="for-edits-day" value={dayChoice} onChange={setDayChoice} label="Job order made" />
+            <button type="button" className={`${button} bg-gold text-on-gold`} disabled={!sendable.length || !!sendingAll || !!sending}
+              title={sendable.length ? `Send every client below that is ready (${dayLabel(dayChoice)})` : 'Nobody is ready to send for this day'}
+              onClick={() => setAskAll(true)}>
+              <Send className="size-3.5" aria-hidden="true" />
+              {sendingAll ? `Sending ${sendingAll.done + 1} of ${sendingAll.total}…` : `Send all (${sendable.length})`}
+            </button>
             <label className="block min-w-48 flex-1">
               <span className="mb-1 block text-[11px] font-bold uppercase">Search</span>
               <input type="search" value={search} onChange={(event) => setSearch(event.target.value)}
@@ -182,6 +224,18 @@ export function ForEditsPanel() {
         confirmText={asking?.state === 'changed' ? 'Send again' : 'Send to edits'}
         onConfirm={async () => { const item = asking; setAsking(null); if (item) await send(item); }}
         onClose={() => setAsking(null)}
+      />
+      <ConfirmModal
+        isOpen={askAll}
+        title="Send all to edits"
+        message={<>
+          Send the chosen photos of <strong>{sendable.length} client{sendable.length === 1 ? '' : 's'}</strong> to FOR EDITS
+          {' '}({dayChoice === 'all' ? 'every day' : <>job orders made <strong>{dayLabel(dayChoice)}</strong></>})?
+          {' '}The photos are cut, not copied. A client who can&apos;t be sent (still choosing, for example) is skipped and listed afterwards.
+        </>}
+        confirmText={`Send ${sendable.length}`}
+        onConfirm={async () => { setAskAll(false); await sendAll(); }}
+        onClose={() => setAskAll(false)}
       />
       {viewing && <ChosenPhotos item={viewing} onClose={() => setViewing(null)} />}
       {doneAsk && (

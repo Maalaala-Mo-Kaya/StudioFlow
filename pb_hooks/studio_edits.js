@@ -311,6 +311,8 @@ function list(app, auth) {
         onFloor: require(__hooks + "/studio_photo_selection.js").onFloor(record),
         sent: done ? { at: sent.at, byName: sent.by_name || "", count: sent.count || 0, path: displayFolder(sent.folder || ""), moved: !!sent.moved } : null,
         chosenAt: record.getString("updated"),
+        // The studio day (Manila) the job order was made: the Chooser's day filter and Send all use it.
+        day: new Date(Date.parse(record.getString("created").replace(" ", "T")) + 8 * 3600000).toISOString().slice(0, 10),
       });
     }
   }

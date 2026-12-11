@@ -3,6 +3,7 @@ import { DataFeedback } from '../../components/common/DataFeedback';
 import { useRef, useState } from 'react';
 import { Check, Columns2, FolderOutput, ImageOff, Images, Maximize2, StickyNote, Tags } from 'lucide-react';
 import { ForEditsPanel } from '../edits/ForEditsPanel';
+import { ChooserDayRecord } from './ChooserDayRecord';
 import { ChooserGroupViewer } from './ChooserGroupViewer';
 import { untagged, type ShotType } from '../camera/shotTypes';
 import { ClientResponseError } from 'pocketbase';
@@ -37,6 +38,8 @@ const selectionStates = {
   completed: 'Selection completed',
   needs_review: 'Selection needs review',
   recovering: 'Transfer paused',
+  // Done with photos while the folder held none: they chose by hand, so they count as already picked.
+  done_no_photos: 'Picked by hand · no photos',
 };
 interface ChooserStudent extends StationStudent {
   availability: keyof typeof availability;
@@ -200,7 +203,7 @@ export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
     </> },
     { id: 'package', minWidth: 148, header: 'Package', accessor: (student) => student.packageName },
     { id: 'status', width: 166, header: 'Photo selection status', cell: (student) => (<>
-      <span className={`inline-block border px-1.5 py-0.5 font-bold ${student.selectionState === 'completed' ? 'border-emerald-600/40 text-emerald-700' : 'border-line text-ink'}`}>
+      <span className={`inline-block border px-1.5 py-0.5 font-bold ${['completed', 'done_no_photos'].includes(student.selectionState) ? 'border-emerald-600/40 text-emerald-700' : 'border-line text-ink'}`}>
         {selectionStates[student.selectionState]}
       </span>
       {student.onFloor && (
@@ -228,7 +231,8 @@ export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
             </button>
           ))}
         </div>
-        {section === 'edits' ? <ForEditsPanel /> : (
+        {section === 'edits' ? <ForEditsPanel /> : (<>
+        <ChooserDayRecord />
         <StationTabs label="Photo selection views" active={done} onChange={setDone} tabs={[
           { id: 'not_selected', label: 'Not Yet Selected', count: data?.counts?.notSelected },
           { id: 'selected', label: 'Already Selected', count: data?.counts?.selected },
@@ -343,12 +347,12 @@ export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
             previous={page > 1 ? () => setPages((current) => ({ ...current, [done]: page - 1 })) : undefined}
             next={data?.hasMore ? () => setPages((current) => ({ ...current, [done]: page + 1 })) : undefined} />
         </StationTabs>
-        )}
+        </>)}
       </>}
       {closeDialog}
       <ConfirmModal isOpen={!!noShotsAsk} title={noShotsAsk ? `${noShotsAsk.name} has no photos yet` : ''}
-        message="No shot of this client has been taken. Done with photos takes them off the Photo Floor. If they still need to be shot, cancel; a client marked done by mistake can be put back with Re-shoot."
-        confirmText="Yes, done with no photos" cancelText="Not yet"
+        message="No shot of this client is in their folder. Done with photos takes them off the Photo Floor and records them as already picked (they chose by hand, from photos copied from the camera). If they still need to be shot, cancel; a client marked done by mistake can be put back with Re-shoot."
+        confirmText="Yes, picked by hand" cancelText="Not yet"
         onConfirm={() => { if (noShotsAsk) void closePhotography(noShotsAsk.id, noShotsAsk.name); }}
         onClose={() => setNoShotsAsk(null)} />
     </StationLayout>

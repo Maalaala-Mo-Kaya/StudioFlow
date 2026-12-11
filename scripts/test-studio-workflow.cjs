@@ -876,6 +876,15 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   const pickedName = picked[0].name;
   const pickedBytes = await readFile(join(path, basename(path), pickedName));
   assert.deepEqual([(await forEdits()).state, (await forEdits()).selectedCount], ['ready', 1]);
+  // The Chooser's record for a day: this pick is counted on today (photography.chosen.at), not on another day.
+  const recordDay = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  const dayRecord = async (day = recordDay) => (await send(`${api}/chooser-summary?day=${day}`, { token: chooser.token })).payload;
+  await send(`${api}/chooser-summary`, { token: photographer, status: 403 });
+  const pickedToday = await dayRecord();
+  assert.ok(pickedToday.picked >= 1, JSON.stringify(pickedToday));
+  assert.deepEqual(await dayRecord('2020-01-01'), { day: '2020-01-01', picked: 0, byHand: 0, sent: 0 });
+  assert.ok((await dayRecord('')).picked >= pickedToday.picked, 'All days counts every pick.');
+  const sentBefore = pickedToday.sent;
   await send(api + '/for-edits', { token: cashier, status: 403 });
   await sendToEdits(cashier, 403);
   // Filed by the Manila day of the send, then school name, level, course code and section (typed "4a": capitals).
@@ -892,6 +901,10 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.ok(!leftInSelected.includes(pickedName) && !leftInSelected.includes('EDITOR_NOTES.txt'), JSON.stringify(leftInSelected));
   assert.equal((await forEdits()).state, 'sent');
   assert.match((await sendToEdits(chooser.token, 409)).message, /already sent/);
+  assert.equal((await dayRecord()).sent, sentBefore + 1, 'The send to edits is counted on its day.');
+  assert.equal((await dayRecord('2020-01-01')).sent, 0);
+  // Bulk send: the For Edits list carries each job order's day, for "Send all" of a day.
+  assert.match((await forEdits()).day, /^\d{4}-\d{2}-\d{2}$/);
   // The client can still choose again: the photo already in FOR EDITS shows as picked (group "sent"),
   // with its note, and its picture comes from FOR EDITS.
   const sentGallery = (await send(route + '/open', { token: chooser.token, method: 'POST' })).payload;
@@ -1732,6 +1745,37 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.deepEqual([pairRecord.status, pairRecord.photo_status, pairRecord.photography.closed.by], ['done_shooting', 'shot_raw', chooser.id]);
   // Closed: a camera can't add shots any more ...
   await send(`${api}/camera/${pairCameras[1].id}/start`, { method: 'POST', token: nextShift.token, body: { registration: pair.id }, status: 400 });
+  // "Done with photos" for a client whose folder holds no photo: they chose by hand (copied from the
+  // folder), so they count as already picked. The server looks at the folder; a photographer's Mark
+  // done is not that; a re-shoot puts the client back to "not yet".
+  const handDay = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  const handBefore = (await send(`${api}/chooser-summary?day=${handDay}`, { token: chooser.token })).payload;
+  const chooserTabs = async (done, id) => (await send(`${api}/chooser?` + new URLSearchParams({ q: id.student_id, done }), { token: chooser.token }))
+    .payload.items.find((item) => item.id === id.id);
+  const byHand = await register(standard);
+  await pay(byHand, 1000);
+  await shoot(byHand, 'shooting');
+  assert.ok(await chooserTabs('not_selected', byHand), 'Not picked yet while still being shot.');
+  assert.ok(!await chooserTabs('selected', byHand));
+  const handClosed = (await send(`${api}/photography-done/${byHand.id}`, { method: 'POST', token: chooser.token, body: { done: true } })).payload;
+  assert.deepEqual(handClosed, { done: true, noPhotos: true });
+  assert.equal((await chooserTabs('selected', byHand)).selectionState, 'done_no_photos');
+  assert.ok(!await chooserTabs('not_selected', byHand));
+  assert.equal((await send(`${api}/chooser-summary?day=${handDay}`, { token: chooser.token })).payload.byHand, handBefore.byHand + 1);
+  const handCounts = (await send(`${api}/chooser`, { token: chooser.token })).payload.counts;
+  assert.equal(handCounts.all, handCounts.selected + handCounts.notSelected);
+  assert.equal((await send(records('registrations', byHand.id), { token: admin })).payload.photography.closed.noPhotos, true);
+  // Back on the floor (re-shoot): no longer picked.
+  await send(`${api}/shoot/${byHand.id}/reshoot`, { method: 'POST', token: photographer, body: {} });
+  assert.ok(await chooserTabs('not_selected', byHand));
+  assert.ok(!await chooserTabs('selected', byHand));
+  assert.equal((await send(`${api}/chooser-summary?day=${handDay}`, { token: chooser.token })).payload.byHand, handBefore.byHand);
+  // The photographer's Mark done on a client with no photos is only a close: nothing is recorded as picked.
+  const markedDone = await register(standard);
+  await pay(markedDone, 1000);
+  await shoot(markedDone, 'shooting');
+  assert.deepEqual((await send(`${api}/photography-done/${markedDone.id}`, { method: 'POST', token: photographer, body: { done: true } })).payload, { done: true });
+  assert.equal((await chooserTabs('not_selected', markedDone)).selectionState, 'awaiting');
   // Admin → Storage: for the clients the Chooser marked done that day, deleted shots, previews and the
   // photos not chosen are MOVED into <photo root>/_CLEANUP/<day>/<client>/ (admin password; nothing erased).
   const cleanDay = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);

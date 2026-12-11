@@ -192,6 +192,9 @@ function describe(record, photos) {
     || (saved && selected && selectionKey(saved) !== selectionKey(selected.map(({ path, fingerprint }) => [path, fingerprint])))) {
     selectionState = "needs_review";
   } else if (saved) selectionState = "completed";
+  // Done with photos while the folder held none: the client chose by hand (copied from the folder), so
+  // they count as already picked (set in studio_photography_done.js, cleared by a re-shoot).
+  else if (workflow.json(record, "photography")?.closed?.noPhotos) selectionState = "done_no_photos";
   return { selectionState, selectedCount: selected?.length ?? saved?.length ?? 0, unselectedCount: selected ? photos.length - selected.length : 0 };
 }
 
@@ -285,11 +288,14 @@ function recover(app, id) {
           throw new Error("The selected folder changed during the transfer.");
         }
         current.set("photo_selection", selected);
-        const plan = workflow.json(current, "photography");
-        if (plan?.selectionReview && plan.selectionReview === pending.selectionReview) {
-          delete plan.selectionReview;
-          current.set("photography", plan);
-        }
+        // When the client picked, and who saved it: the Chooser's day record counts picks by this time
+        // (older selections have none: they count under All days, or by the day they were sent to edits).
+        const plan = workflow.json(current, "photography") || { sources: {}, tasks: [] };
+        if (plan.selectionReview && plan.selectionReview === pending.selectionReview) delete plan.selectionReview;
+        let by = "";
+        try { by = tx.findRecordById("users", pending.request.actor).getString("name"); } catch (_) { /* account gone */ }
+        plan.chosen = { at: new Date().toISOString(), by: pending.request.actor, by_name: by };
+        current.set("photography", plan);
         const notes = (Array.isArray(pending.notes) ? pending.notes : [])
           .filter((item) => selected.some(([path]) => path === item.path));
         current.set("photo_notes", notes);
@@ -455,4 +461,14 @@ function releaseOpen(app, id, auth) {
   });
 }
 
-module.exports = { canChoose, details, gallery, listItem, onFloor, queueMoves, readInventory, recover, releaseOpen };
+/**
+ * How many photos the client's folder holds (the ones already sent to edits count): -1 when that can't
+ * be told (storage unavailable), 0 for a folder that is empty or not there.
+ */
+function photoCount(app, record) {
+  try { return gallery(app, record, (root, folder) => allPhotos(app, record, root, folder).length); } catch (error) {
+    return error.status === 404 ? 0 : -1;
+  }
+}
+
+module.exports = { canChoose, details, gallery, listItem, onFloor, photoCount, queueMoves, readInventory, recover, releaseOpen };
