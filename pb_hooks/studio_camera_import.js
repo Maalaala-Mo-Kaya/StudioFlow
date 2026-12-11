@@ -520,18 +520,39 @@ function startSession(app, id, registrationId, photographerId, options = {}) {
   const station = findStation(app, id);
   let skip = [];
   try { skip = candidates(station).map((file) => file.key); } catch (_) { /* reported by the next scan */ }
-  workflow.withRegistration(app, registration.id, (tx, current) => {
-    // Checked under the client's lock: two photographers selecting the same client at once can't both get them.
-    const other = tx.findRecordsByFilter("camera_stations", "active_registration = {:reg} && id != {:id}", "", 1, 0, { reg: current.id, id })[0];
-    if (other && !options.join) throw new ApiError(409, beingShot(tx, current, other));
-    const linked = tx.db().newQuery(`UPDATE camera_stations SET active_registration = {:reg}, session_started = {:time},
-        session_photographer = {:user}, session_imported = 0, session_skip = {:skip}, waiting_count = {:waiting}, last_error = ''
-        WHERE id = {:id} AND enabled = true AND watch_folder = {:folder} AND session_task = '' AND active_registration = {:before}
-          AND (session_photographer = '' OR session_photographer = {:user}) AND scan_lock = 0`)
-      .bind({ id, reg: current.id, user: photographerId, before: before.getString("active_registration"), folder: station.getString("watch_folder"),
-        time: now(), skip: JSON.stringify(skip), waiting: skip.length }).execute();
-    if (!linked.rowsAffected()) throw new ApiError(409, "The camera is busy. Check its active session and try again.");
-  });
+  // A scan (every 4 s while a Photo Floor is open, and each uploaded shot) holds the camera's scan lock
+  // for a moment. Selecting a client waits for it a little instead of failing with "camera is busy"
+  // (during a burst of shots that happened often). A lock older than `lockMs` is a dead scan's, free.
+  for (let attempt = 0; ; attempt++) {
+    let linked = false;
+    workflow.withRegistration(app, registration.id, (tx, current) => {
+      // Checked under the client's lock: two photographers selecting the same client at once can't both get them.
+      const other = tx.findRecordsByFilter("camera_stations", "active_registration = {:reg} && id != {:id}", "", 1, 0, { reg: current.id, id })[0];
+      if (other && !options.join) throw new ApiError(409, beingShot(tx, current, other));
+      const stamp = Date.now();
+      const result = tx.db().newQuery(`UPDATE camera_stations SET active_registration = {:reg}, session_started = {:time},
+          session_photographer = {:user}, session_imported = 0, session_skip = {:skip}, waiting_count = {:waiting}, last_error = ''
+          WHERE id = {:id} AND enabled = true AND watch_folder = {:folder} AND session_task = '' AND active_registration = {:before}
+            AND (session_photographer = '' OR session_photographer = {:user})
+            AND (scan_lock IS NULL OR scan_lock = 0 OR scan_lock < {:stale})`)
+        .bind({ id, reg: current.id, user: photographerId, before: before.getString("active_registration"), folder: station.getString("watch_folder"),
+          time: now(), skip: JSON.stringify(skip), waiting: skip.length, stale: stamp - lockMs }).execute();
+      linked = result.rowsAffected() > 0;
+    });
+    if (linked) break;
+    // Why not: a scan still running (wait and try again), or the camera really changed under us.
+    const current = findStation(app, id);
+    const scanning = Number(current.getInt("scan_lock")) > 0;
+    const changed = current.getString("active_registration") !== before.getString("active_registration")
+      || !current.getBool("enabled") || current.getString("session_task")
+      || (current.getString("session_photographer") && current.getString("session_photographer") !== photographerId);
+    if (changed || !scanning || attempt >= 60) {
+      throw new ApiError(409, changed && current.getString("session_photographer") && current.getString("session_photographer") !== photographerId
+        ? "This camera is in use by " + (photographerName(app, current) || "another photographer") + ". Ask them to return their client to the queue first."
+        : "The camera is busy. Check its active session and try again.");
+    }
+    sleep(50);
+  }
   logLink(app, id);
   // Switching straight from one client to the next: the previous client was shot here.
   const previous = before.getString("active_registration");

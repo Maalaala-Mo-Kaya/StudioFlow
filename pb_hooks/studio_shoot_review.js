@@ -359,6 +359,7 @@ function move(app, id, auth, photos, toId) {
         const absolute = (base, rel) => $filepath.join(base, ...String(rel).split("/"));
         $os.mkdirAll($filepath.join(toAbs, "RAW"), 0o750);
         const moved = [];
+        let failure = null;
         const place = (rel, kind, origin) => {
           const name = rel.split("/").pop();
           const plan = files.reserve(tx, target.id, targetRoot, targetFolder, {
@@ -379,6 +380,17 @@ function move(app, id, auth, photos, toId) {
             const key = shotKey(photo.name);
             const raws = rawTwins(root, "RAW", key);
             const newName = place(photo.path, "photo", origin);
+            // The photo is the target's now: the source's records of it go at once, so a failure on its
+            // RAW twin below can't leave records pointing at a file that is no longer there.
+            if (row) {
+              const stem = row.getString("stem");
+              const owned = stem ? tx.findRecordsByFilter("shot_origins", "registration = {:reg} && stem = {:stem}", "", 0, 0, { reg: record.id, stem }) : [row];
+              for (const old of owned) tx.delete(old);
+            }
+            moved.push(newName);
+            const visit = visits.get(origin.camera) || { photographer: origin.photographer, count: 0 };
+            visit.count++;
+            visits.set(origin.camera, visit);
             for (const raw of raws) place("RAW/" + raw, "raw", origin);
             // Its small preview follows, under the new shot's key.
             const preview = previewDir + "/" + key + ".jpg";
@@ -386,24 +398,21 @@ function move(app, id, auth, photos, toId) {
               $os.mkdirAll($filepath.join(toAbs, previewDir), 0o750);
               try { $os.rename(absolute(fromAbs, preview), absolute(toAbs, previewDir + "/" + shotKey(newName) + ".jpg")); } catch (_) { /* made again */ }
             }
-            // The source's records of this shot (photo and RAW) go: it is the target's now.
-            if (row) {
-              const stem = row.getString("stem");
-              const rows = stem ? tx.findRecordsByFilter("shot_origins", "registration = {:reg} && stem = {:stem}", "", 0, 0, { reg: record.id, stem }) : [row];
-              for (const old of rows) tx.delete(old);
-            }
-            const visit = visits.get(origin.camera) || { photographer: origin.photographer, count: 0 };
-            visit.count++;
-            visits.set(origin.camera, visit);
-            moved.push(newName);
           }
         } catch (error) {
-          if (error?.status) throw error;
+          // Files already renamed into the target can't be put back by a rolled-back transaction, so
+          // when some moved, what was done is kept (records, visits) and the failure is reported after
+          // it is saved; only when nothing moved is the whole request refused as before.
           app.logger().warn("Moving shots to another client failed", "from", record.id, "to", target.id, "error", String(error));
-          throw new ApiError(503, "Some shots could not be moved (" + moved.length + " of " + checked.length + " done). Try again: nothing is lost.");
+          if (!moved.length) {
+            if (error?.status) throw error;
+            throw new ApiError(503, "The shots could not be moved. Try again: nothing is lost.");
+          }
+          failure = (error?.status ? String(error.message || error) + " " : "")
+            + moved.length + " of " + checked.length + " shot" + (checked.length === 1 ? "" : "s") + " moved; select the rest and try again: nothing is lost.";
         }
         if (cameraImport.refreshKept(tx, record)) tx.save(record);
-        return { moved, to: target.id, toName: [target.getString("family_name"), target.getString("given_name")].filter(Boolean).join(", ") };
+        return { moved, failure, to: target.id, toName: [target.getString("family_name"), target.getString("given_name")].filter(Boolean).join(", ") };
       });
     });
   });
@@ -422,6 +431,7 @@ function move(app, id, auth, photos, toId) {
     cameraImport.recordVisit(app, result.to, { id: camera, name }, visit.photographer, visit.count);
   }
   require(__hooks + "/studio_station_events.js").notifyCamera(app);
+  if (result.failure) throw new ApiError(503, result.failure);
   return result;
 }
 
