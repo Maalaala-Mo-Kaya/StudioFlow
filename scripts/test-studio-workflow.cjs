@@ -4689,6 +4689,43 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     await act('end', { registration: other.id });
   });
 
+  await t.test('chooser while the client is still being shot: a new shot does not fail the confirm, unpicked shots stay at the top, a deleted pick is refused', async () => {
+    const client = await register(standard);
+    await pay(client, 1000);
+    const dir = (await send(`${api}/photo-folder/${client.id}`, { method: 'POST', token: admin })).payload.path;
+    const topPhotos = async () => (await readdir(dir, { withFileTypes: true })).filter((entry) => entry.isFile() && entry.name.endsWith('.jpg')).map((entry) => entry.name).sort();
+    for (const name of ['FLOOR_A.jpg', 'FLOOR_B.jpg', 'FLOOR_C.jpg']) await writeFile(join(dir, name), shotBytes());
+    const open = (await send(`${api}/chooser/${client.id}/open`, { token: chooser.token, method: 'POST' })).payload;
+    assert.equal(open.onFloor, true, 'The client is still on the floor.');
+    const idOf = (gallery, name) => gallery.photos.find((photo) => photo.name === name).id;
+    const confirm = (body, status = 200) => send(`${api}/chooser/${client.id}/confirm`, {
+      method: 'POST', token: chooser.token, status, body: { requestId: randomUUID(), ...body } }).then((r) => r.payload);
+    // A shot arrives while the Chooser is choosing: the gallery's version changed.
+    await writeFile(join(dir, 'FLOOR_D.jpg'), shotBytes());
+    await confirm({ version: open.version, selected: [idOf(open, 'FLOOR_A.jpg')] }, 409);
+    // The page sends the photos it showed (seen): the new shot doesn't make the confirm fail, and the
+    // shots not picked (and the new one) stay at the top for the photographer's gallery.
+    await confirm({ version: open.version, selected: [idOf(open, 'FLOOR_A.jpg')], seen: open.photos.map((photo) => photo.id) });
+    assert.deepEqual(await topPhotos(), ['FLOOR_B.jpg', 'FLOOR_C.jpg', 'FLOOR_D.jpg'], 'Only the pick moved while the client is on the floor.');
+    const sorted = (await readdir(dir, { withFileTypes: true })).filter((entry) => entry.isDirectory());
+    let pickedIn = '';
+    for (const entry of sorted) if ((await readdir(join(dir, entry.name))).includes('FLOOR_A.jpg')) pickedIn = entry.name;
+    assert.ok(pickedIn, 'The pick is in the client\'s selected folder.');
+    // A pick the photographer deleted meanwhile is refused (nothing is moved), not saved.
+    const second = (await send(`${api}/chooser/${client.id}/open`, { token: chooser.token, method: 'POST' })).payload;
+    const shotB = second.photos.find((photo) => photo.name === 'FLOOR_B.jpg');
+    await send(`${api}/shoot/${client.id}/delete`, { method: 'POST', token: photographer, body: { photos: [{ id: shotB.id, name: shotB.name }] } });
+    const refused = await confirm({ version: second.version, selected: [shotB.id], seen: second.photos.map((photo) => photo.id) }, 400);
+    assert.match(refused.message, /Select one or more photographs/);
+    assert.deepEqual(await topPhotos(), ['FLOOR_C.jpg', 'FLOOR_D.jpg'], 'Nothing moved by the refused confirm.');
+    // Once photography is closed, a confirm sorts every shot as before: nothing is left at the top.
+    await send(`${api}/photography-done/${client.id}`, { method: 'POST', token: admin, body: { done: true } });
+    const closed = (await send(`${api}/chooser/${client.id}/open`, { token: chooser.token, method: 'POST' })).payload;
+    assert.equal(closed.onFloor, false);
+    await confirm({ version: closed.version, selected: [idOf(closed, 'FLOOR_A.jpg')], seen: closed.photos.map((photo) => photo.id) });
+    assert.deepEqual(await topPhotos(), [], 'After the client is done every unpicked shot is sorted away.');
+  });
+
   await t.test('admin MUA billing fix: correct the MUA add-ons of a paid order without moving the client', async () => {
     const fullGlam = await create('add_ons', { code: 'FIX-GLAM', name: 'Fix Full Glam', amount: 800, is_active: true, revenue_category: 'mua', requires_mua: true });
     const light = await create('add_ons', { code: 'FIX-LIGHT', name: 'Fix Light Makeup', amount: 500, is_active: true, revenue_category: 'mua', requires_mua: true });
