@@ -29,6 +29,8 @@ export interface Expense {
   /** Set on a wage payment: the staff list entry and how the amount was worked out. */
   worker?: string;
   wage?: { days: number; rate: number; allowance: number; deduction: number } | null;
+  /** Set on a school share payment. */
+  share?: { organization: string; day: string; count: number; rate: number } | null;
   collectionId: string;
   collectionName: string;
   created: string;

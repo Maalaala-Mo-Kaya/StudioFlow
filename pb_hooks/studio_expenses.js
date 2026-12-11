@@ -46,6 +46,8 @@ function summary(record) {
     // A wage payment (studio_wages.js): who, and the days, rate, allowance and deduction.
     worker: record.getString("worker"),
     wage: JSON.parse(record.getString("wage") || "null"),
+    // A school share payment: { organization, day, count, rate }.
+    share: JSON.parse(record.getString("share") || "null"),
     collectionId: record.collection().id,
     collectionName: "expenses",
     created: record.getString("created"),
@@ -82,8 +84,9 @@ function readAmount(value) {
 }
 
 /** Records an expense for `account` (admin or cashier). A retry with the same client_key returns the first one. */
-// `wages` comes from studio_wages.js only, never from a request.
-function create(app, account, body, wages) {
+// `extra` (a wage or a school share: studio_wages.js, studio_school_share.js) never comes from a request;
+// its `guard` runs inside the saving transaction.
+function create(app, account, body, extra) {
   const role = account.getString("role");
   const key = clean(body?.client_key, 100);
   if (key && !KEY.test(key)) throw new BadRequestError("Invalid request key.");
@@ -116,6 +119,7 @@ function create(app, account, body, wages) {
   app.runInTransaction((tx) => {
     // Serialize numbering.
     tx.db().newQuery("UPDATE studio_settings SET id = id WHERE key = 'main'").execute();
+    extra?.guard?.(tx);
     const record = new Record(tx.findCollectionByNameOrId("expenses"), {
       expense_no: ledger.nextNumber(tx, "expenses", "expense_no", "EX-"),
       spent_on: day,
@@ -132,8 +136,10 @@ function create(app, account, body, wages) {
       recorded_role: role,
       voided: false,
       client_key: key,
-      worker: wages?.worker || "",
-      wage: wages?.wage || null,
+      worker: extra?.worker || "",
+      wage: extra?.wage || null,
+      share_key: extra?.share_key || "",
+      share: extra?.share || null,
     });
     tx.save(record);
     saved = summary(record);
@@ -175,7 +181,7 @@ function list(app, account, from, to) {
 
 /** What was spent before, most used first: one tap fills the form. */
 function suggestions(app) {
-  const recent = app.findRecordsByFilter("expenses", "voided = false && worker = ''", "-created", 500, 0);
+  const recent = app.findRecordsByFilter("expenses", "voided = false && worker = '' && share_key = ''", "-created", 500, 0);
   const active = new Set(app.findRecordsByFilter("expense_categories", "is_active = true", "", 0, 0).map((record) => record.id));
   const items = new Map();
   for (const record of recent) {

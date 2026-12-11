@@ -6,6 +6,7 @@ import { peso } from '../cashier/dayClose';
 import { ExpenseForm } from './ExpenseForm';
 import { VoidExpenseModal } from './VoidExpenseModal';
 import { PayWageForm } from './Wages';
+import { SchoolShareForm } from './SchoolShare';
 import { AttachReceiptButton } from './AttachReceiptButton';
 import { loadMyDay } from '../cashier/dayCloseApi';
 import { expensesTotal, manilaToday, type Expense, type ExpenseList } from './expenses';
@@ -19,8 +20,8 @@ export const CashierExpenseModal: React.FC<{ onClose: () => void }> = ({ onClose
   const today = manilaToday();
   const { data, refresh } = useWorkflowData<ExpenseList>(`/expenses?from=${today}&to=${today}`);
   const [voiding, setVoiding] = useState<Expense | null>(null);
-  // Wages are paid with their own form (days × the rate on the staff list); both are listed below.
-  const [kind, setKind] = useState<'expense' | 'wage'>('expense');
+  // Wages (days × rate) and the school share (students × rate) have their own forms; all are listed below.
+  const [kind, setKind] = useState<'expense' | 'wage' | 'share'>('expense');
   const rows = data?.rows ?? [];
   // Cash this cashier took in today (after refunds and expenses), for the "more than your drawer" warning.
   const [drawerCash, setDrawerCash] = useState<number>();
@@ -32,17 +33,17 @@ export const CashierExpenseModal: React.FC<{ onClose: () => void }> = ({ onClose
   return (
     <Modal title="Expense from the drawer" icon={Receipt} size="lg" onClose={onClose}
       subtitle="Cash you took from the drawer for the studio today">
-      <div className="mb-3 flex gap-2">
-        {(['expense', 'wage'] as const).map((option) => (
+      <div className="mb-3 flex flex-wrap gap-2">
+        {(['expense', 'wage', 'share'] as const).map((option) => (
           <button key={option} type="button" aria-pressed={kind === option} onClick={() => setKind(option)}
             className={`btn-tactile min-h-10 border px-4 text-xs font-black uppercase tracking-wider cursor-pointer ${kind === option ? 'border-gold bg-gold text-on-gold' : 'border-line'}`}>
-            {option === 'expense' ? 'Something bought' : 'Pay a wage'}
+            {option === 'expense' ? 'Something bought' : option === 'wage' ? 'Pay a wage' : 'School share'}
           </button>
         ))}
       </div>
-      {kind === 'expense'
-        ? <ExpenseForm onSaved={changed} recent={rows} drawerCash={drawerCash} />
-        : <PayWageForm drawerCash={drawerCash} onSaved={changed} />}
+      {kind === 'expense' && <ExpenseForm onSaved={changed} recent={rows} drawerCash={drawerCash} />}
+      {kind === 'wage' && <PayWageForm drawerCash={drawerCash} onSaved={changed} />}
+      {kind === 'share' && <SchoolShareForm drawerCash={drawerCash} onSaved={changed} />}
       <div className="mt-5 border-t-2 border-line pt-3 font-sans">
         <p className="m-0 mb-2 flex flex-wrap items-baseline justify-between gap-2 text-[11px] font-black uppercase tracking-wider">
           <span>My expenses today</span>

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Banknote, FileSpreadsheet, Image as ImageIcon, Plus, Receipt, Tags, Users } from 'lucide-react';
+import { Banknote, FileSpreadsheet, Image as ImageIcon, Plus, Receipt, School, Tags, Users } from 'lucide-react';
 import { useWorkflowData, workflowError } from '../../hooks/useWorkflowData';
 import { Modal } from '../../components/common/Modal';
 import { pb } from '../../db/pocketbase';
@@ -15,6 +15,7 @@ import { ExpenseCategoriesModal } from './ExpenseCategoriesModal';
 import { VoidExpenseModal } from './VoidExpenseModal';
 import { CashTakenSection } from './CashTaken';
 import { PayWageForm, StaffRatesModal } from './Wages';
+import { SchoolShareForm } from './SchoolShare';
 import { AttachReceiptButton } from './AttachReceiptButton';
 import { PAID_FROM_LABEL, byCategory, loadCategories, expensesTotal, manilaToday, openReceipt, type Expense, type ExpenseList } from './expenses';
 
@@ -42,6 +43,7 @@ export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ rows, loading, ref
   const [range, setRange] = useState({ from: today.slice(0, 8) + '01', to: today });
   const [adding, setAdding] = useState(false);
   const [paying, setPaying] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [editingStaff, setEditingStaff] = useState(false);
   const [editingCategories, setEditingCategories] = useState(false);
   const [voiding, setVoiding] = useState<Expense | null>(null);
@@ -149,6 +151,7 @@ export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ rows, loading, ref
           <button type="button" className={`${stationButton} !bg-panel !text-ink`} disabled={bookBusy} onClick={() => void exportBook()}
             title="The owner's workbook: a sheet per pictorial date, the OVERALL sheets and EXPENSES, with the dropdowns and formulas">
             <FileSpreadsheet className="size-3.5" aria-hidden="true" /> {bookBusy ? 'Building…' : 'Studio book (Excel)'}</button>
+          <button type="button" className={stationButton} onClick={() => setSharing(true)}><School className="size-3.5" aria-hidden="true" /> School share</button>
           <button type="button" className={stationButton} onClick={() => setPaying(true)}><Banknote className="size-3.5" aria-hidden="true" /> Pay wages</button>
           <button type="button" className={stationButton} onClick={() => setAdding(true)}><Plus className="size-3.5" aria-hidden="true" /> Record expense</button>
         </div>
@@ -195,6 +198,11 @@ export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ rows, loading, ref
       {paying && (
         <Modal title="Pay a wage" icon={Banknote} size="lg" onClose={() => setPaying(false)}>
           <PayWageForm admin onSaved={refresh} />
+        </Modal>
+      )}
+      {sharing && (
+        <Modal title="School share" icon={School} size="lg" onClose={() => setSharing(false)}>
+          <SchoolShareForm admin onSaved={refresh} />
         </Modal>
       )}
       {editingStaff && <StaffRatesModal onClose={() => setEditingStaff(false)} />}

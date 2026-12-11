@@ -4258,6 +4258,50 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.ok(log.some((event) => event.title === 'Wage paid' && event.amount === -2762));
   });
 
+  await t.test('school share: students of a pictorial day × the school rate, never the same students twice', async () => {
+    const share = async (token, day) => (await send(api + '/school-share' + (day ? '?day=' + day : ''), { token })).payload;
+    const payShare = (token, body, status = 200) => send(api + '/school-share/pay', { method: 'POST', token, body, status }).then((r) => r.payload);
+    const rateOf = (token, body, status = 200) => send(api + '/school-share/rate', { method: 'POST', token, body, status });
+    const mine = (data) => data.schools.find((item) => item.id === school.id);
+    await send(api + '/school-share', { token: photographer, status: 403 });
+    const first = await register(standard);
+    await pay(first, 1000);
+    let data = await share(cashier);
+    const today = data.day;
+    const students = mine(data).students;
+    assert.ok(students >= 1);
+    await payShare(cashier, { organization: school.id, day: today, count: students }, 400);
+    await rateOf(cashier, { organization: school.id, rate: 200 }, 403);
+    await rateOf(admin, { organization: school.id, rate: -1 }, 400);
+    await rateOf(admin, { organization: school.id, rate: 200 });
+    // Hidden from the public school list and the kiosk catalog.
+    assert.equal((await send(records('organizations', school.id))).payload.share_per_student, undefined);
+    const catalog = (await send(api + '/registration-catalog')).payload;
+    assert.ok(catalog.organizations.length && !JSON.stringify(catalog).includes('share_per_student'));
+
+    await payShare(cashier, { organization: school.id, day: today, count: 0 }, 400);
+    await payShare(cashier, { organization: school.id, day: '2999-01-01', count: 1 }, 400);
+    // The cashier pays at the school's rate, from their drawer, today.
+    const body = { organization: school.id, day: today, count: students, rate: 1, paid_from: 'outside', client_key: 'share-key-0001' };
+    const paid = await payShare(cashier, body);
+    assert.deepEqual([paid.amount, paid.category, paid.paidFrom, paid.share.count, paid.share.rate], [students * 200, 'Commission / Shares', 'drawer', students, 200]);
+    assert.equal(paid.description, `SHARE ${students} × 200 · WORKFLOW · ${today}`);
+    assert.equal((await payShare(cashier, body)).id, paid.id);
+    await payShare(cashier, { organization: school.id, day: today, count: 1 }, 409);
+    // A student who came later can still be covered, and only them.
+    const late = await register(standard);
+    await pay(late, 1000);
+    await payShare(cashier, { organization: school.id, day: today, count: 2 }, 409);
+    const more = await payShare(admin, { organization: school.id, day: today, count: 1, rate: 150 });
+    assert.equal(more.amount, 150);
+    data = await share(admin);
+    assert.deepEqual([mine(data).students, mine(data).paid.count, mine(data).paid.amount], [students + 1, students + 1, students * 200 + 150]);
+    // Voiding frees those students again.
+    await send(`${api}/expenses/${paid.id}/void`, { method: 'POST', token: admin, body: { reason: 'Wrong count' } });
+    assert.equal(mine(await share(admin)).paid.count, 1);
+    assert.ok(!(await send(api + '/expenses/suggestions', { token: admin })).payload.items.some((item) => item.description.startsWith('SHARE ')));
+  });
+
   await t.test('photo floor: each shot keeps its own name and owner, goes to the client it was taken of, and is kept once', async () => {
     const photographer2 = await createStaff('floorsecond', 'photographer');
     const floorClient = async () => {

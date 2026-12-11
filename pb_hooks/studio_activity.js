@@ -188,7 +188,7 @@ function activity(app, auth, from, to, kind) {
 
   // Expenses and day closes.
   for (const x of list(app, "expenses", "created >= {:a} && created < {:b}", range)) {
-    push({ at: iso(x.getString("created")), kind: "expense", title: x.getString("worker") ? "Wage paid" : "Expense recorded", amount: -x.getFloat("amount"),
+    push({ at: iso(x.getString("created")), kind: "expense", title: x.getString("worker") ? "Wage paid" : x.getString("share_key") ? "School share paid" : "Expense recorded", amount: -x.getFloat("amount"),
       detail: [x.getString("expense_no"), x.getString("description"), x.getString("category_name"), x.getString("paid_from") === "drawer" ? "From the drawer" : "Paid outside"].filter(Boolean).join(" · "),
       by: x.getString("recorded_by") });
   }
