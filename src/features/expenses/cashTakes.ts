@@ -18,6 +18,8 @@ export interface CashTake {
   voided: boolean;
   voidReason: string;
   voidedBy: string;
+  /** The pictorial day of a makeup staff share, else ''. */
+  poolDay?: string;
   created: string;
 }
 

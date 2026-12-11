@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Ban, HandCoins, Plus } from 'lucide-react';
+import { Ban, HandCoins, Plus, Users } from 'lucide-react';
 import { Modal } from '../../components/common/Modal';
 import { Paged } from '../../components/common/ListPager';
 import { useWorkflowData, workflowError } from '../../hooks/useWorkflowData';
@@ -8,6 +8,7 @@ import { peso } from '../cashier/dayClose';
 import { loadMyDay } from '../cashier/dayCloseApi';
 import { manilaToday } from './expenses';
 import { saveCashTake, takenTotal, voidCashTake, type CashTake, type CashTakeList } from './cashTakes';
+import { MakeupShareForm } from './MakeupShare';
 
 const amountPattern = /^\d{0,8}(\.\d{0,2})?$/;
 const label = 'block text-[11px] font-black uppercase tracking-wider text-ink';
@@ -193,6 +194,7 @@ export const CashTakenModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
   const today = manilaToday();
   const { data, error, refresh } = useWorkflowData<CashTakeList>(`/cash-takes?from=${today}&to=${today}`);
   const [voiding, setVoiding] = useState<CashTake | null>(null);
+  const [kind, setKind] = useState<'take' | 'share'>('take');
   const [drawerCash, setDrawerCash] = useState<number>();
   const loadDrawer = useCallback(() => {
     loadMyDay().then((day) => setDrawerCash(day.blind ? undefined : day.row?.expected.cash ?? 0)).catch(() => setDrawerCash(undefined));
@@ -203,7 +205,17 @@ export const CashTakenModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
   return (
     <Modal title="Cash taken from the drawer" icon={HandCoins} size="lg" onClose={onClose}
       subtitle="Money someone took from your drawer today. For things bought for the studio, use Expense.">
-      <CashTakeForm names={data?.names ?? []} recent={rows} drawerCash={drawerCash} onSaved={changed} />
+      <div className="mb-3 flex flex-wrap gap-2">
+        {(['take', 'share'] as const).map((option) => (
+          <button key={option} type="button" aria-pressed={kind === option} onClick={() => setKind(option)}
+            className={`btn-tactile min-h-10 border px-4 text-xs font-black uppercase tracking-wider cursor-pointer ${kind === option ? 'border-gold bg-gold text-on-gold' : 'border-line'}`}>
+            {option === 'take' ? 'Someone took cash' : 'Makeup staff share'}
+          </button>
+        ))}
+      </div>
+      {kind === 'take'
+        ? <CashTakeForm names={data?.names ?? []} recent={rows} drawerCash={drawerCash} onSaved={changed} />
+        : <MakeupShareForm onSaved={changed} />}
       <div className="mt-5 border-t-2 border-line pt-3 font-sans">
         <p className="m-0 mb-2 flex flex-wrap items-baseline justify-between gap-2 text-[11px] font-black uppercase tracking-wider">
           <span>Taken from my drawer today</span>
@@ -221,6 +233,7 @@ export const CashTakenModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
 export const CashTakenSection: React.FC<{ from: string; to: string }> = ({ from, to }) => {
   const { data, error, refresh } = useWorkflowData<CashTakeList>('/cash-takes');
   const [adding, setAdding] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [voiding, setVoiding] = useState<CashTake | null>(null);
   const all = data?.rows ?? [];
   const rows = all.filter((row) => (!from || row.day >= from) && (!to || row.day <= to));
@@ -233,6 +246,9 @@ export const CashTakenSection: React.FC<{ from: string; to: string }> = ({ from,
         </div>
         <div className="flex items-center gap-3">
           <span className="font-mono text-sm font-black">{peso(takenTotal(rows))}</span>
+          <button type="button" onClick={() => setSharing(true)} className="btn-tactile inline-flex min-h-10 items-center gap-1.5 border border-line px-3 text-[10px] font-black uppercase cursor-pointer">
+            <Users className="size-3.5" aria-hidden="true" /> Makeup staff share
+          </button>
           <button type="button" onClick={() => setAdding(true)} className="btn-tactile inline-flex min-h-10 items-center gap-1.5 border border-line px-3 text-[10px] font-black uppercase cursor-pointer">
             <Plus className="size-3.5" aria-hidden="true" /> Record cash taken
           </button>
@@ -243,6 +259,11 @@ export const CashTakenSection: React.FC<{ from: string; to: string }> = ({ from,
       {adding && (
         <Modal title="Record cash taken" icon={HandCoins} size="lg" onClose={() => setAdding(false)}>
           <CashTakeForm admin names={data?.names ?? []} recent={all} onSaved={refresh} />
+        </Modal>
+      )}
+      {sharing && (
+        <Modal title="Makeup staff share" icon={Users} size="lg" onClose={() => setSharing(false)}>
+          <MakeupShareForm admin onSaved={refresh} />
         </Modal>
       )}
       {voiding && <VoidCashTake take={voiding} onClose={() => setVoiding(null)} onVoided={() => { setVoiding(null); refresh(); }} />}

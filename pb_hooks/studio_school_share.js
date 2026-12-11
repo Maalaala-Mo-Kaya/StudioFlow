@@ -111,4 +111,4 @@ function pay(app, account, body) {
   });
 }
 
-module.exports = { overview, pay, setRate };
+module.exports = { DAY_SQL, overview, pay, setRate };

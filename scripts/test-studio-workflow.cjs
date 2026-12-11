@@ -4302,6 +4302,50 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.ok(!(await send(api + '/expenses/suggestions', { token: admin })).payload.items.some((item) => item.description.startsWith('SHARE ')));
   });
 
+  await t.test('makeup staff share: the day\'s studio shares split among staff, off the drawer, not an expense', async () => {
+    const pool = async (token) => (await send(api + '/makeup-share', { token })).payload;
+    const give = (token, body, status = 200) => send(api + '/makeup-share', { method: 'POST', token, body, status }).then((r) => r.payload);
+    const myDay = async () => (await send(api + '/day-close', { token: cashier })).payload;
+    await send(api + '/makeup-share', { token: photographer, status: 403 });
+    const before = await pool(cashier);
+    const glam = await create('add_ons', { code: 'GLAM', name: 'Glam makeup', amount: 150, studio_share: 30, is_active: true, revenue_category: 'mua', requires_mua: true });
+    const groom = await create('add_ons', { code: 'GROOM', name: 'Groom up', amount: 50, studio_share: 20, is_active: true, revenue_category: 'mua', requires_mua: true });
+    const first = await register(standard, [{ id: glam.id }]);
+    await pay(first, 1150);
+    const second = await register(standard, [{ id: groom.id }]);
+    await pay(second, 1050);
+    await register(standard, [{ id: glam.id }]); // never paid: not counted
+    let data = await pool(cashier);
+    const day = data.day;
+    assert.equal(data.total, before.total + 50);
+    assert.deepEqual(data.items.filter((item) => ['Glam makeup', 'Groom up'].includes(item.name)).map((item) => [item.name, item.count, item.amount]).sort(),
+      [['Glam makeup', 1, 30], ['Groom up', 1, 20]]);
+    assert.ok(data.staff.some((item) => item.role === 'photographer'));
+
+    const expensesBefore = (await send(api + '/expenses', { token: admin })).payload.rows.length;
+    const cashBefore = (await myDay()).row.expected.cash;
+    const key = 'pool-key-0001';
+    await give(cashier, { day, people: [], client_key: key }, 400);
+    await give(cashier, { day, people: ['Ana'], amount: data.left + 1, client_key: key }, 409);
+    const body = { day, people: ['Ana', 'Ben', 'Cy', 'ana'], client_key: key };
+    const rows = (await give(cashier, body)).rows;
+    assert.equal(rows.length, 3);
+    assert.equal(Math.round(rows.reduce((sum, row) => sum + row.amount * 100, 0)), Math.round(data.left * 100));
+    assert.ok(rows.every((row) => row.poolDay === day && row.paidFrom === 'drawer'));
+    assert.deepEqual((await give(cashier, body)).rows.map((row) => row.id), rows.map((row) => row.id));
+    assert.equal(Math.round((await myDay()).row.expected.cash * 100), Math.round((cashBefore - data.left) * 100));
+    assert.equal((await send(api + '/expenses', { token: admin })).payload.rows.length, expensesBefore);
+
+    data = await pool(admin);
+    assert.deepEqual([data.left, data.given.length, data.last], [0, 3, ['Ana', 'Ben', 'Cy']]);
+    await give(admin, { day, people: ['Dee'], client_key: 'pool-key-0002' }, 409);
+    // Voiding one part leaves exactly that part to give again.
+    await send(`${api}/cash-takes/${rows[0].id}/void`, { method: 'POST', token: admin, body: { reason: 'Absent that day' } });
+    assert.equal((await pool(admin)).left, rows[0].amount);
+    const again = (await give(admin, { day, people: ['Dee'], client_key: 'pool-key-0003', paid_from: 'outside' })).rows;
+    assert.deepEqual([again[0].amount, again[0].paidFrom], [rows[0].amount, 'outside']);
+  });
+
   await t.test('photo floor: each shot keeps its own name and owner, goes to the client it was taken of, and is kept once', async () => {
     const photographer2 = await createStaff('floorsecond', 'photographer');
     const floorClient = async () => {

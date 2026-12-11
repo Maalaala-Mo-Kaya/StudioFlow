@@ -198,7 +198,7 @@ function activity(app, auth, from, to, kind) {
   }
   // Cash someone took from the cashier (not an expense).
   for (const x of list(app, "cash_takes", "created >= {:a} && created < {:b}", range)) {
-    push({ at: iso(x.getString("created")), kind: "money", title: "Cash taken from the cashier", amount: -x.getFloat("amount"),
+    push({ at: iso(x.getString("created")), kind: "money", title: x.getString("pool_day") ? "Makeup staff share given" : "Cash taken from the cashier", amount: -x.getFloat("amount"),
       detail: [x.getString("take_no"), "Taken by " + x.getString("taken_by"), x.getString("reason"), x.getString("paid_from") === "drawer" ? "From the drawer" : "Not from a drawer"].filter(Boolean).join(" · "),
       by: x.getString("recorded_by") });
   }

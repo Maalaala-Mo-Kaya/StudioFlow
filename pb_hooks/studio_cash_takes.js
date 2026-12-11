@@ -24,12 +24,15 @@ function summary(record) {
     voided: record.getBool("voided"),
     voidReason: record.getString("void_reason"),
     voidedBy: record.getString("voided_by"),
+    // The pictorial day of a makeup staff share (studio_makeup_share.js), else "".
+    poolDay: record.getString("pool_day"),
     created: record.getString("created"),
   };
 }
 
 /** Records cash taken, for `account` (admin or cashier). A retry with the same client_key returns the first one. */
-function create(app, account, body) {
+// `extra` (a makeup staff share: studio_makeup_share.js) never comes from a request.
+function create(app, account, body, extra) {
   const expenses = require(__hooks + "/studio_expenses.js");
   const ledger = require(__hooks + "/studio_ledger.js");
   const role = account.getString("role");
@@ -72,6 +75,8 @@ function create(app, account, body) {
       recorded_role: role,
       voided: false,
       client_key: key,
+      pool_day: extra?.pool_day || "",
+      pool: extra?.pool || null,
     });
     tx.save(record);
     saved = summary(record);
