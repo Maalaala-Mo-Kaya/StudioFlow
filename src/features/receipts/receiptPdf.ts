@@ -269,7 +269,7 @@ function drawJobOrderHalf(doc: jsPDF, data: ReceiptData, copy: 'customer' | 'stu
   for (const payment of rows) {
     const status = statusLabel(payment);
     const values = [
-      receiptDate(payment.created), receiptLabel(payment), paymentTypeLabel(payment) + (status ? ` (${status})` : ''),
+      receiptDate(payment.created), receiptLabel(payment), paymentTypeLabel(payment, payments) + (status ? ` (${status})` : ''),
       methodLabel(payment.payment_method),
       ...(isCustomer ? [] : [[payment.cashier_name, payment.remarks].filter(Boolean).join(' · ') || '—']),
       php(payment.amount), status === 'VOIDED' ? '—' : php(payment.balance_after),
@@ -431,7 +431,7 @@ function drawReceiptSlip(doc: jsPDF, data: ReceiptData, payment: PaymentRecord, 
     put(doc, value, right, ry, { size, bold: true, mono: true, color, align: 'right', width: w - 1.25 });
   };
   y += 0.58;
-  row('PAYMENT FOR', paymentTypeLabel(payment), y);
+  row('PAYMENT FOR', paymentTypeLabel(payment, data.payments), y);
   // Items added since the previous payment (at most two lines, as on the printed sheet).
   const additions = paymentAdditions(data, payment, false);
   if (additions.length) {

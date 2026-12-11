@@ -141,7 +141,7 @@ export const PrintReceiptModal: React.FC<PrintReceiptModalProps> = ({ registrati
                   className="min-w-0 flex-1 sm:flex-none min-h-[40px] px-2 py-1.5 border border-neutral-400 bg-panel text-xs font-bold">
                   {data.payments.map((item) => (
                     <option key={item.id} value={item.id}>
-                      {receiptLabel(item)} · {receiptDate(item.created)} · {peso(item.amount)} · {paymentTypeLabel(item)}{statusLabel(item) ? ` (${statusLabel(item)})` : ''}
+                      {receiptLabel(item)} · {receiptDate(item.created)} · {peso(item.amount)} · {paymentTypeLabel(item, data.payments)}{statusLabel(item) ? ` (${statusLabel(item)})` : ''}
                     </option>
                   ))}
                 </select>

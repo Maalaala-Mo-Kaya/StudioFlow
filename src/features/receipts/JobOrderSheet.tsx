@@ -138,7 +138,7 @@ const JobOrderHalf: React.FC<{ data: ReceiptData; cashierName: string; copy: 'cu
             {rows.length === 0 && (
               <tr><td colSpan={isCustomer ? 6 : 7} className="border border-[#0a0a0a] px-[4px] py-[3px] text-center italic text-[#666]">{complimentary ? 'Settled with discount credit' : 'No payment recorded yet'}</td></tr>
             )}
-            {rows.map((payment) => <PaymentRow key={payment.id} payment={payment} studio={!isCustomer} />)}
+            {rows.map((payment) => <PaymentRow key={payment.id} payment={payment} all={data.payments} studio={!isCustomer} />)}
             {hidden > 0 && (
               <tr><td colSpan={isCustomer ? 6 : 7} className="px-[4px] pt-[1px] text-[7px] italic text-[#666]">
                 + {hidden} more payment{hidden === 1 ? '' : 's'} on file (older or voided)
@@ -240,14 +240,14 @@ const ItemList: React.FC<{ items: [string, number][]; density: number }> = ({ it
   </ol>
 );
 
-const PaymentRow: React.FC<{ payment: PaymentRecord; studio: boolean }> = ({ payment, studio }) => {
+const PaymentRow: React.FC<{ payment: PaymentRecord; all: PaymentRecord[]; studio: boolean }> = ({ payment, all, studio }) => {
   const status = statusLabel(payment);
   const cell = 'border border-[#0a0a0a] px-[5px] py-[3px] align-top';
   return (
     <tr className={status ? 'text-[#777] line-through' : ''}>
       <td className={`${cell} whitespace-nowrap`}>{receiptDate(payment.created)}</td>
       <td className={`${cell} whitespace-nowrap font-mono font-bold`}>{receiptLabel(payment)}</td>
-      <td className={cell}>{paymentTypeLabel(payment)}{status && <span className="ml-1 font-black no-underline">({status})</span>}</td>
+      <td className={cell}>{paymentTypeLabel(payment, all)}{status && <span className="ml-1 font-black no-underline">({status})</span>}</td>
       <td className={cell}>{methodLabel(payment.payment_method)}</td>
       {studio && (
         <td className={`${cell} max-w-[1.25in] truncate`}>

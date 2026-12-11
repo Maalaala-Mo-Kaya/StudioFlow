@@ -68,7 +68,7 @@ onRecordCreate((e) => {
       }
       if (!["full", "initial", "additional"].includes(paymentType)) throw new BadRequestError("Invalid collection mode.");
       if (paidCentavos > 0 && paymentType !== "additional") {
-        throw new BadRequestError("Only Additional Payment is available after a successful payment.");
+        throw new BadRequestError("After a first payment, only a later payment (2nd payment onward) can be recorded.");
       }
       if (amountCentavos > remainingCentavos) throw new BadRequestError("Payment exceeds the current remaining balance.");
       if (paymentType === "full" && amountCentavos !== remainingCentavos) {

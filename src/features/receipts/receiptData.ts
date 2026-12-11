@@ -355,10 +355,24 @@ export function methodLabel(method: string): string {
   return PAYMENT_METHOD_OPTIONS.find((option) => option.value === method)?.label ?? method;
 }
 
-export function paymentTypeLabel(payment: PaymentRecord): string {
+const ordinal = (n: number) => {
+  const tail = n % 100;
+  return n + (tail >= 11 && tail <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
+};
+
+/**
+ * What a payment is called on the forms: the first partial payment is the Downpayment, a first payment of
+ * the whole balance is the Full Payment, and every later one is numbered: 2nd Payment, 3rd Payment… (the
+ * number counts the order's payments that were not voided, oldest first; "· Final" when it settles the
+ * balance). `payments` is every payment on the job order; without it a later payment says "Later Payment".
+ */
+export function paymentTypeLabel(payment: PaymentRecord, payments?: PaymentRecord[]): string {
   if (payment.payment_type === 'initial') return 'Downpayment';
   if (payment.payment_type === 'full') return 'Full Payment';
-  return payment.balance_after === 0 && (payment.balance_before ?? 0) > 0 ? 'Final Settlement' : 'Additional Payment';
+  const final = payment.balance_after === 0 && (payment.balance_before ?? 0) > 0 ? ' · Final' : '';
+  if (!payments) return 'Later Payment' + final;
+  const earlier = payments.filter((item) => item.id !== payment.id && isCounted(item) && timeOf(item.created) < timeOf(payment.created)).length;
+  return `${ordinal(Math.max(2, earlier + 1))} Payment${final}`;
 }
 
 /** Official numbers print as-is; older random receipt ids are shortened for paper. */

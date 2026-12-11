@@ -24,13 +24,13 @@ const leadingColumns = [
 ] as const;
 const trailingColumns = [
   { id: 'poses', label: 'Additional Poses', description: 'Amount charged for extra poses' },
-  { id: 'fullyPaid', label: 'Full Payment' },
-  { id: 'additionalPayment', label: 'Additional Payment' },
-  { id: 'downPayment', label: 'Down Payment' },
+  { id: 'fullyPaid', label: 'Fully Paid' },
+  { id: 'additionalPayment', label: '2nd Payment Onward', description: 'Every payment after the first' },
+  { id: 'downPayment', label: 'Downpayment', description: 'The first payment, when it was less than the whole balance' },
   { id: 'refunded', label: 'Refunded', description: 'Money given back; taken off Total Payment' },
   { id: 'total', label: 'Total Payment' },
-  { id: 'balancePayment', label: 'Balance Payment' },
-  { id: 'settledDate', label: 'Date Paid with the Balance' },
+  { id: 'balancePayment', label: 'Full Payment', description: 'A first payment of the whole balance' },
+  { id: 'settledDate', label: 'Date Fully Paid' },
   { id: 'balance', label: 'Balance' },
 ] as const;
 type Column = typeof leadingColumns[number]['id'] | typeof trailingColumns[number]['id'] | PackageColumn;

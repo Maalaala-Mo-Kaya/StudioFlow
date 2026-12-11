@@ -13,7 +13,7 @@ import { borrow } from './bookStyle';
 // the owner's, with its slips corrected (see CLAUDE.md → Expense book) and made to tie to StudioFlow:
 //   package column = the package's price when the PACKAGE CODE matches; ADDITIONAL = Studio add-ons;
 //   MUA SERVICES = the makeup add-ons (typed in the artists' block on the right); OTHER FEES; DISCOUNT;
-//   TOTAL PAYMENT = full + additional + down; BALANCE = charges − discount − total payment − balance payments
+//   TOTAL PAYMENT = full + additional + down; BALANCE = charges − discount − total payment − 2nd payments onward
 //   + refunds, which is the balance StudioFlow shows for the same job order.
 
 const ACCOUNTING = '_-[$₱-464]* #,##0.00_-;-[$₱-464]* #,##0.00_-;_-[$₱-464]* "-"??_-;_-@_-';
@@ -192,10 +192,11 @@ function layout(context: BookContext, withMua: boolean) {
     { id: 'disc', header: 'DISCOUNT', from: 'L' },
     { id: 'full', header: 'FULLPAYMENT\n(MUST BE SELECTED WHEN STUDENT PAID IN FULL)', from: 'M' },
     { id: 'extra', header: ' ADDITIONAL PAYMENT', from: 'N' },
-    { id: 'down', header: 'DOWN PAYMENT', from: 'O' },
+    { id: 'down', header: 'DOWN PAYMENT\n(1ST PAYMENT)', from: 'O' },
     { id: 'total', header: 'TOTAL PAYMENT', from: 'P' },
-    { id: 'later', header: 'BALANCE PAYMENT', from: 'Q' },
-    { id: 'laterOn', header: 'DATE PAID WITH THE BALANCE', from: 'R' },
+    // Every payment after the first, added into this one column.
+    { id: 'later', header: '2ND PAYMENT ONWARD', from: 'Q' },
+    { id: 'laterOn', header: 'DATE OF LATEST\n2ND PAYMENT ONWARD', from: 'R' },
     { id: 'refund', header: 'REFUNDED', from: 'Q' },
     { id: 'bal', header: 'BALANCE', from: 'S' },
     // The owner's school-batch columns, kept (hidden) as in the original.

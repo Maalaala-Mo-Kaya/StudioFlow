@@ -26,7 +26,8 @@ const toCentavos = (amount: number) => Math.round(amount * 100);
 const fromCentavos = (amount: number) => amount / 100;
 
 export function canUseCollectionMode(reg: Registration, mode: CollectionMode) {
-  // Full / Downpayment are only for the first payment: anything received before (even if later refunded) means Additional.
+  // Full / the first partial payment (the downpayment) are only for the first payment: anything received before
+  // (even if later refunded) means a later payment (2nd payment onward, stored as 'additional').
   const received = toCentavos(reg.paid_amount) + toCentavos(reg.refunded_amount ?? 0);
   return toCentavos(reg.balance) > 0 && (mode === 'additional' || received <= 0);
 }
@@ -404,7 +405,8 @@ export function useCashierState() {
       discount,
       queueNumber,
       payment: amount === undefined ? undefined : {
-        amount, type: paymentType, method: paymentMethod, cashierName,
+        // A first payment of the whole balance is a Full payment.
+        amount, type: paymentType === 'initial' && toCentavos(amount) >= balanceDue ? 'full' : paymentType, method: paymentMethod, cashierName,
         cash: paymentMethod === 'cash' ? Number(cashReceived) : 0,
         remarks: remarks.trim(),
       },

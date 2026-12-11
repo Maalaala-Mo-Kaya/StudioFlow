@@ -35,3 +35,24 @@ test('an undone void counts again, also for payments recorded while it was voide
 test('a receipt that cleared the order is no longer settled once an earlier payment is voided', () => {
   assert.deepEqual(after([pay('a', 1, 500, 1000, voided(5)), pay('b', 2, 500, 500)]), [500, 500]);
 });
+
+// What a payment is called: the first partial payment is the Downpayment, a first payment of the whole
+// balance is the Full Payment, and later ones are numbered, counting only payments that were not voided.
+const { module: { paymentTypeLabel } } = await runnerImport(join(repo, 'src/features/receipts/receiptData.ts'),
+  { configFile: false, root: repo, logLevel: 'silent' });
+const typed = (id, minute, type, before, amount, extra = {}) => ({ ...pay(id, minute, amount, before, extra), payment_type: type });
+
+test('payments are called Downpayment, 2nd Payment, 3rd Payment…, and Final when one settles the order', () => {
+  const list = [typed('a', 1, 'initial', 3000, 500), typed('b', 2, 'additional', 2500, 500), typed('c', 3, 'additional', 2000, 500), typed('d', 4, 'additional', 1500, 1500)];
+  assert.deepEqual(list.map((payment) => paymentTypeLabel(payment, list)), ['Downpayment', '2nd Payment', '3rd Payment', '4th Payment · Final']);
+  assert.equal(paymentTypeLabel(typed('f', 1, 'full', 900, 900), [typed('f', 1, 'full', 900, 900)]), 'Full Payment');
+  assert.equal(paymentTypeLabel(list[1]), 'Later Payment', 'Without the order\'s payments it cannot be numbered.');
+});
+
+test('a voided payment is not counted in the numbering, and the 11th, 12th and 13th are "th"', () => {
+  const list = [typed('a', 1, 'initial', 3000, 500), typed('b', 2, 'additional', 2500, 500, voided(9)), typed('c', 3, 'additional', 2500, 500)];
+  assert.equal(paymentTypeLabel(list[2], list), '2nd Payment', 'The voided one before it does not count.');
+  assert.equal(paymentTypeLabel(list[1], list), '2nd Payment', 'The voided receipt keeps its own number.');
+  const many = Array.from({ length: 13 }, (_, index) => typed('p' + index, index + 1, index === 0 ? 'initial' : 'additional', 5000 - index * 100, 100));
+  assert.deepEqual([many[10], many[11], many[12]].map((payment) => paymentTypeLabel(payment, many)), ['11th Payment', '12th Payment', '13th Payment']);
+});

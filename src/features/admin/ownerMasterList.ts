@@ -68,8 +68,8 @@ const isMua = (column?: CatalogColumn) => column?.category === 'mua';
 /** The Studio page's money columns, in the owner's order. */
 const STUDIO_MONEY = [
   { key: 'full', header: 'FULL PAYMENT' },
-  { key: 'down', header: 'DOWNPAYMENT / INITIAL PAYMENT' },
-  { key: 'later', header: '2ND PAYMENT ONWARD\n(payments after the first)' },
+  { key: 'down', header: 'DOWNPAYMENT\n(1st payment)' },
+  { key: 'later', header: '2ND PAYMENT ONWARD\n(2nd, 3rd… payments added)' },
   { key: 'refund', header: 'REFUND' },
   { key: 'additional', header: 'ADDITIONAL PAYMENT\n(add-ons bought)' },
   { key: 'credit', header: 'DISCOUNT CREDIT' },

@@ -25,7 +25,7 @@ const thin = { style: 'thin' as const };
 const box = { top: thin, left: thin, bottom: thin, right: thin };
 
 const PAYMENT_TYPES: Record<PaymentRecord['payment_type'], string> = {
-  initial: 'Downpayment', full: 'Full payment', additional: 'Additional payment', balance_settlement: 'Balance settlement',
+  initial: 'Downpayment (1st payment)', full: 'Full payment', additional: '2nd payment onward', balance_settlement: 'Balance settlement',
 };
 const ORDER_STATUS: Record<string, string> = {
   pending_payment: 'Pending payment', paid: 'Paid (in queue)', shooting: 'Shooting', done_shooting: 'Done shooting',

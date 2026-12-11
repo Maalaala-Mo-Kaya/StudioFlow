@@ -94,7 +94,7 @@ const ReceiptSlip: React.FC<{ data: ReceiptData; payment: PaymentRecord; copy: '
       </div>
 
       <div className="mt-[6px] space-y-[3px] font-mono">
-        <Row label="Payment For" value={paymentTypeLabel(payment)} />
+        <Row label="Payment For" value={paymentTypeLabel(payment, data.payments)} />
         {additions.length > 0 && (
           <p className="line-clamp-2 break-words text-[8px] leading-[9px]">Added · {additions.join(', ')}</p>
         )}

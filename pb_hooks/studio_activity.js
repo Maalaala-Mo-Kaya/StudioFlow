@@ -49,7 +49,7 @@ function activity(app, auth, from, to, kind) {
   // Money: payments taken, voided; refunds given.
   for (const p of list(app, "payments", "created >= {:a} && created < {:b}", range)) {
     push({ at: iso(p.getString("created")), kind: "money", title: "Payment received", amount: p.getFloat("amount"),
-      detail: [p.getString("receipt_no"), p.getString("payment_type") === "initial" ? "Downpayment" : p.getString("payment_type") === "full" ? "Full payment" : "Additional payment",
+      detail: [p.getString("receipt_no"), p.getString("payment_type") === "initial" ? "Downpayment" : p.getString("payment_type") === "full" ? "Full payment" : "2nd payment onward",
         p.getString("payment_method").toUpperCase(), p.getString("remarks")].filter(Boolean).join(" · "),
       by: p.getString("cashier_name"), ...client(regOf(p.getString("registration"))) });
   }

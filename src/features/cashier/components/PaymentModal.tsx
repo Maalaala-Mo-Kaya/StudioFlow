@@ -230,7 +230,10 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
   const modeAllowed = (mode: CollectionMode) => canUseCollectionMode({ ...selectedReg, balance: balanceCentavos / 100 }, mode);
   const modeDisabled = (mode: CollectionMode) => isProcessing || !modeAllowed(mode);
 
-  // Full: the whole balance. Downpayment (any amount less than the balance) and Additional: typed.
+  // Full: the whole balance. Payment: any amount typed. It is recorded as the downpayment when it is the
+  // client's first payment, and as a later payment (2nd payment onward) after that; a first payment of the
+  // whole balance is recorded as Full when confirmed (handleConfirmPayment).
+  const partialMode: CollectionMode = modeAllowed('full') ? 'initial' : 'additional';
   const paymentValue = paymentType === 'full' ? String(balanceCentavos / 100) : amountPaid;
   const plannedDownpayment = selectedReg.planned_downpayment ?? 0;
   const amount = Number(paymentValue);
@@ -242,8 +245,10 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
     : /^\d+\.\d*$/.test(paymentValue) ? 'Payments are in whole pesos. Enter the amount without centavos.'
     : !/^\d+$/.test(paymentValue) || !Number.isFinite(amount) ? 'Enter a valid payment amount.'
     : amountCentavos <= 0 ? 'Enter a positive payment amount.'
-    : amountCentavos > balanceCentavos ? 'Payment cannot exceed the remaining balance.'
-    : paymentType === 'initial' && amountCentavos >= balanceCentavos ? 'A downpayment is less than the balance. For the whole balance, choose Full Settlement.' : '';
+    : amountCentavos > balanceCentavos ? 'Payment cannot exceed the remaining balance.' : '';
+  // What the payment will be called on the receipt and in the Excel files.
+  const recordedAs = paymentType === 'full' || (paymentType === 'initial' && !amountError && amountCentavos >= balanceCentavos) ? 'Full payment'
+    : paymentType === 'initial' ? 'Downpayment (1st payment)' : '2nd payment onward';
   const projectedBalance = Math.max(0, balanceCentavos - (amountError ? 0 : amountCentavos));
   const isCash = paymentMethod === 'cash';
   const cashCentavos = toCentavos(Number(cashReceived));
@@ -342,7 +347,6 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
   };
 
   const amountFix: [string, () => void] | null = !amountError || !needsPayment ? null
-    : paymentType === 'initial' && amountCentavos >= balanceCentavos && modeAllowed('full') ? ['Pay in full instead', () => selectMode('full')]
     : amountCentavos > balanceCentavos && balanceCentavos % 100 === 0 ? [`Use ${formatCurrency(balanceCentavos / 100, { exact: true })}`, () => onAmountPaidChange(String(balanceCentavos / 100))]
     : null;
 
@@ -471,7 +475,7 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
           ) : (
             <fieldset disabled={isProcessing} className="m-0 min-w-0 space-y-3 border-0 p-0">
               <Choices label="Collection" value={modeAllowed(paymentType) ? paymentType : ''} onChange={selectMode}
-                options={[['full', 'Full'], ['initial', 'Downpayment'], ['additional', 'Additional']] as const}
+                options={[['full', 'Full'], [partialMode, 'Payment']] as const}
                 isDisabled={modeDisabled} />
               <Choices label="Method" value={paymentMethod} onChange={onPaymentMethodChange}
                 options={PAYMENT_METHOD_OPTIONS.map((option) => [option.value, option.label] as const)} />
@@ -498,8 +502,10 @@ const PaymentForm: React.FC<PaymentModalProps> = ({
                 />
                 <div className="mt-1 min-h-4 text-[11px] leading-4">
                   {amountError ? <Problem fix={amountFix}>{amountError}</Problem>
-                    : paymentType === 'initial' && plannedDownpayment > 0
-                      ? <span className="text-gold-soft">At the kiosk the client said {formatCurrency(plannedDownpayment, { exact: true })}.</span> : null}
+                    : <span className="text-neutral-600">
+                      Recorded as: <strong className="text-ink">{recordedAs}</strong>
+                      {paymentType === 'initial' && plannedDownpayment > 0 && <span className="text-gold-soft"> · At the kiosk the client said {formatCurrency(plannedDownpayment, { exact: true })}.</span>}
+                    </span>}
                 </div>
               </div>
               <div className="flex items-baseline justify-between gap-2 border-t border-line pt-2">

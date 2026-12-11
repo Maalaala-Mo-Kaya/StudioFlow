@@ -113,8 +113,9 @@ const studentColumns = [
 const financialColumns = [
   { key: 'due', header: 'TOTAL DUE' },
   { key: 'full', header: 'FULL PAYMENT' },
-  { key: 'additional', header: 'ADDITIONAL PAYMENT' },
-  { key: 'down', header: 'DOWN PAYMENT' },
+  { key: 'down', header: 'DOWNPAYMENT\n(1st payment)' },
+  // Every payment after the first, added into one column (the owner list's 2ND PAYMENT ONWARD).
+  { key: 'additional', header: '2ND PAYMENT ONWARD\n(payments after the first)' },
   { key: 'refunded', header: 'REFUNDED' },
   { key: 'total', header: 'TOTAL PAYMENT (less refunds)' },
   { key: 'balance', header: 'BALANCE' },
@@ -515,7 +516,7 @@ export function buildStudentWorkbook(
         if (student.discount && student.discountNote) row.getCell(DISCOUNT).note = student.discountNote;
         const totalCell = row.getCell('total');
         totalCell.value = {
-          formula: `ROUND(SUM(${row.getCell('full').address}:${row.getCell('down').address})-${row.getCell('refunded').address},2)`,
+          formula: `ROUND(SUM(${row.getCell('full').address}:${row.getCell('additional').address})-${row.getCell('refunded').address},2)`,
           result: total / 100,
         };
         row.getCell('balance').value = {

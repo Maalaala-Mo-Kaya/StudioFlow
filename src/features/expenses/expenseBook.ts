@@ -306,7 +306,7 @@ export function writeExpenseBook(workbook: Workbook, input: BookWorkbookInput) {
     money(row.getCell(3));
     return row;
   };
-  const paidRow = figure('Paid by these clients (date sheets: TOTAL PAYMENT + BALANCE PAYMENT − REFUNDED)', pesos(system.clientsPaid));
+  const paidRow = figure('Paid by these clients (date sheets: TOTAL PAYMENT + 2ND PAYMENT ONWARD − REFUNDED)', pesos(system.clientsPaid));
   const makeupRow = figure('Less makeup money (for the MUA team)', pesos(system.makeup));
   figure('SALES', { formula: `ROUND(C${paidRow.number}-C${makeupRow.number},2)`, result: pesos(system.sales) }).font = { bold: true };
   if (system.cancelledHeld) figure('Kept on cancelled orders: not in SALES', pesos(system.cancelledHeld));
@@ -352,7 +352,7 @@ export function writeExpenseBook(workbook: Workbook, input: BookWorkbookInput) {
   for (const note of [
     'Each day: its row (DAY TOTAL) holds the figures; the lines under it are what was spent. COLUMN says where a line was counted (set per category in Expense categories).',
     'TOTAL EXPENSES = wages + COM + operating + misc.   NET SALES = SALES − TOTAL EXPENSES.',
-    'SALES = Studio money of the clients whose pictorial day it is, whenever they paid, less refunds. Makeup money and cancelled orders are left out. A later balance payment raises that day.',
+    'SALES = Studio money of the clients whose pictorial day it is, whenever they paid, less refunds. Makeup money and cancelled orders are left out. A 2nd payment onward raises that day.',
     'CASH RECEIVED = all money taken in that day (makeup too) less refunds given that day, to match the drawer and e-wallets. It is not part of NET SALES.',
   ]) sheet.addRow(['', note]).font = { italic: true, color: { argb: 'FF595959' } };
 

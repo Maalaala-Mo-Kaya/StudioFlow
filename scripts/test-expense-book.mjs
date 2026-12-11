@@ -193,7 +193,10 @@ test('date and OVERALL sheets: every formula recalculates, BALANCE ties to the j
   const workbook = new ExcelJS.Workbook();
   book.writeWholeBook(workbook, input);
   const read = new ExcelJS.Workbook();
-  await read.xlsx.load(await bytesModule.excelBytes(workbook));
+  const bookBytes = await bytesModule.excelBytes(workbook);
+  // To check the file in real Excel (open without a repair prompt, recalculate): STUDIOFLOW_SAVE_BOOK=<path>.
+  if (process.env.STUDIOFLOW_SAVE_BOOK) (await import('node:fs/promises')).writeFile(process.env.STUDIOFLOW_SAVE_BOOK, Buffer.from(bookBytes));
+  await read.xlsx.load(bookBytes);
   assert.deepEqual(read.worksheets.map((s) => s.name), ['EXPENSES', 'S SHS-OVERALL', 'S COLLEGE-OVERALL', 'DEC 4', 'DEC 5', 'LISTS']);
   assert.equal(read.getWorksheet('LISTS').state, 'hidden');
   const sheets = {};
@@ -220,14 +223,14 @@ test('date and OVERALL sheets: every formula recalculates, BALANCE ties to the j
     const saved = f.saved ?? 0;
     assert.ok(typeof got === 'number' && typeof saved === 'number' ? Math.abs(got - saved) < 0.005 : got === saved, `${f.sheet}!${f.address} (=${f.formula}) saved ${JSON.stringify(saved)}, recalculates to ${JSON.stringify(got)}`);
   }
-  // EXPENSES says what these clients paid = TOTAL PAYMENT + BALANCE PAYMENT − REFUNDED on the date sheets: add the cells up.
+  // EXPENSES says what these clients paid = TOTAL PAYMENT + 2ND PAYMENT ONWARD − REFUNDED on the date sheets: add the cells up.
   let onSheets = 0;
   for (const name of ['DEC 4', 'DEC 5']) {
     const headers = read.getWorksheet(name).getRow(1).values;
     sheets[name].forEach((cells, index) => {
       if (index < 3 || !/^\d{5}$/.test(String(cells[1] ?? ''))) return;
       const value = (header) => Number(hf.getCellValue({ sheet: hf.getSheetId(name), row: index, col: headers.indexOf(header) - 1 })) || 0;
-      onSheets += value('TOTAL PAYMENT') + value('BALANCE PAYMENT') - value('REFUNDED');
+      onSheets += value('TOTAL PAYMENT') + value('2ND PAYMENT ONWARD') - value('REFUNDED');
     });
   }
   const paidRow = sheets.EXPENSES.find((cells) => String(cells[1] ?? '').startsWith('Paid by these clients'));
