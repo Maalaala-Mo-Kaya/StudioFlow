@@ -20,6 +20,43 @@ function justMovedOff(error: unknown) {
   return error instanceof ClientResponseError && error.status === 409 && /just moved off this client/.test(error.message);
 }
 
+/** What went wrong in plain words and what to do about it, from the server's refusal. */
+function adviceFor(error: unknown): { problem: string; fix: string[] } {
+  const message = workflowError(error);
+  const status = error instanceof ClientResponseError ? error.status : 0;
+  if (/is closed/.test(message)) {
+    return { problem: 'This job order is already released or cancelled, so its photography cannot be changed.',
+      fix: ['Nothing to do here. If it was cancelled by mistake, restore it from the Cashier or Admin first.'] };
+  }
+  if (/Only paid clients on the Photo Floor/.test(message)) {
+    return { problem: 'The client is not on the Photo Floor as a paid client (not paid yet, or already done).',
+      fix: ['Check the order in the Cashier and record the payment if it is still unpaid.',
+        'If the client is already in the Done tab of the Photo Floor, nothing more is needed.'] };
+  }
+  if (/still on this client/.test(message)) {
+    return { problem: message.replace(/ Ask the photographer.*$/, ''),
+      fix: ['On the Photo Floor, the photographer selects the next client or presses Mark done, so the camera lets go of this one.',
+        'Then press Done with photos again.'] };
+  }
+  if (/not been heard from|may still hold/.test(message)) {
+    return { problem: message,
+      fix: ["Put the photographer's laptop back on the studio Wi-Fi and keep the Photo Floor page open so its shots are sent.",
+        'Then try again. If the laptop cannot come back, close anyway: late shots are kept on the server for the admin (Camera Import → Late shots).'] };
+  }
+  if (/still on .*laptop|still sending/.test(message)) {
+    return { problem: message,
+      fix: ["On that laptop's Photo Floor page, check the new shots (Keep, a type, or Delete) and wait until the strip says all are sent.",
+        'Then press Done with photos again.'] };
+  }
+  if (status === 403) {
+    return { problem: 'This account is not allowed to close photography.', fix: ['Sign in as the chooser or the admin.'] };
+  }
+  if (status === 0) {
+    return { problem: 'The server could not be reached.', fix: ['Check the Wi-Fi / LAN connection and that StudioFlow is running on the server PC, then try again.'] };
+  }
+  return { problem: message, fix: ['Reload the page and try again. If it keeps happening, tell the admin what this message says.'] };
+}
+
 /** How long Mark done keeps asking while a laptop that just moved off reports in (it does within ~15 s). */
 const SETTLE_MS = 30_000;
 
@@ -32,6 +69,7 @@ export function useClosePhotography(onClosed: () => void) {
   const { toast } = useToast();
   const [closing, setClosing] = useState(false);
   const [ask, setAsk] = useState<{ id: string; name: string; message: string } | null>(null);
+  const [problem, setProblem] = useState<{ id: string; name: string; problem: string; fix: string[] } | null>(null);
 
   /** `laptop`: this laptop's own report for its camera (Mark done), so the server needn't wait for its heartbeat. */
   const send = (id: string, force: boolean, laptop?: { station: string; held: number }) =>
@@ -66,7 +104,7 @@ export function useClosePhotography(onClosed: () => void) {
       return true;
     } catch (error) {
       if (offlineLaptop(error)) setAsk({ id, name, message: workflowError(error) });
-      else toast.error(workflowError(error));
+      else setProblem({ id, name, ...adviceFor(error) });
       return false;
     } finally {
       setClosing(false);
@@ -93,5 +131,30 @@ export function useClosePhotography(onClosed: () => void) {
     />
   );
 
-  return { close, closing, dialog };
+  const problemDialog = (
+    <ConfirmModal
+      isOpen={!!problem}
+      title={problem ? `${problem.name} can't be marked done yet` : ''}
+      message={problem && (
+        <div className="space-y-3 text-left">
+          <p><span className="font-bold">What's wrong: </span>{problem.problem}</p>
+          <div>
+            <p className="font-bold">How to fix it:</p>
+            <ol className="mt-1 list-decimal space-y-1 pl-5">{problem.fix.map((step) => <li key={step}>{step}</li>)}</ol>
+          </div>
+        </div>
+      )}
+      confirmText="Try again"
+      cancelText="Close"
+      onConfirm={async () => {
+        if (!problem) return;
+        const { id, name } = problem;
+        setProblem(null);
+        await close(id, name);
+      }}
+      onClose={() => setProblem(null)}
+    />
+  );
+
+  return { close, closing, dialog: <>{dialog}{problemDialog}</> };
 }

@@ -43,7 +43,7 @@ routerAdd("GET", "/api/studioflow/chooser", (e) => {
     LEFT JOIN session_types s ON s.id = r.session_type
     WHERE r.status != 'cancelled'
     AND ((r.shoot_completed = true AND r.status IN ('done_shooting','completed','ready_for_pickup','released'))
-      OR (r.status IN ('paid','shooting') AND EXISTS (SELECT 1 FROM shot_origins so WHERE so.registration = r.id)))
+      OR (r.status IN ('paid','shooting') AND (COALESCE(r.queue_issued_at, '') != '' OR EXISTS (SELECT 1 FROM shot_origins so WHERE so.registration = r.id))))
     AND ({:q} = '' OR lower(
         r.given_name || ' ' || r.middle_name || ' ' || r.family_name || ' ' ||
         r.family_name || ' ' || r.given_name || ' ' || r.student_id || ' ' || r.job_order_no || ' ' ||
@@ -107,7 +107,7 @@ routerAdd("GET", "/api/studioflow/chooser-filters", (e) => {
   workflow.staff(e.app, e.auth, ["admin", "chooser"]);
   const db = e.app.db();
   const photographed = `r.status != 'cancelled' AND ((r.shoot_completed = true AND r.status IN ('done_shooting','completed','ready_for_pickup','released'))
-      OR (r.status IN ('paid','shooting') AND EXISTS (SELECT 1 FROM shot_origins so WHERE so.registration = r.id)))`;
+      OR (r.status IN ('paid','shooting') AND (COALESCE(r.queue_issued_at, '') != '' OR EXISTS (SELECT 1 FROM shot_origins so WHERE so.registration = r.id))))`;
 
   // Photographed clients per school + course, and per walk-in session.
   const counted = arrayOf(new DynamicModel({ school: "", course: "", clients: 0 }));
