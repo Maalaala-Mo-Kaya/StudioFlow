@@ -71,6 +71,7 @@ export const PhotographerPage: React.FC = () => {
     loadError,
     activeTab,
     setActiveTab,
+    setSearchingDone,
     fetchLiveQueue,
     startPhotography,
   } = usePhotographerQueue();
@@ -131,8 +132,16 @@ export const PhotographerPage: React.FC = () => {
   // must not turn up when today's #77 is searched. Filters, counts and the pickers follow the day.
   const dayWaiting = waiting.filter((reg) => matchesQueueDay(reg, find.day, 'queue'));
   const dayDone = recentlyDone.filter((reg) => matchesQueueDay(reg, find.day, 'history'));
-  const shownWaiting = dayWaiting.filter((reg) => matchesQueueFilters(reg, find));
-  const shownDone = dayDone.filter((reg) => matchesQueueFilters(reg, find));
+  // A typed search with nobody on the chosen day looks at every day, so any client can be found and
+  // shot again.
+  const searching = !!find.search.trim();
+  useEffect(() => setSearchingDone(searching), [searching, setSearchingDone]);
+  const matching = (list: Registration[]) => list.filter((reg) => matchesQueueFilters(reg, find));
+  const waitingElsewhere = searching && !matching(dayWaiting).length;
+  const doneElsewhere = searching && !matching(dayDone).length;
+  const shownWaiting = matching(waitingElsewhere ? waiting : dayWaiting);
+  const shownDone = matching(doneElsewhere ? recentlyDone : dayDone);
+  const fromOtherDays = activeTab === 'queue' ? waitingElsewhere && shownWaiting.length > 0 : doneElsewhere && shownDone.length > 0;
   const otherDays = activeTab === 'queue' ? waiting.length - dayWaiting.length : recentlyDone.length - dayDone.length;
   const busy = queueBusy || camera.busy;
   // The on-set client's full card opens in a popup when they are selected. Closing it only hides the card:
@@ -340,7 +349,7 @@ export const PhotographerPage: React.FC = () => {
     });
   };
 
-  const emptyText = finding && dayWaiting.length ? 'No client matches. Clear the search or filters.'
+  const emptyText = finding && (searching || dayWaiting.length) ? 'No client matches. Clear the search or filters.'
     : waiting.length && !dayWaiting.length ? 'Nobody numbered on this day. Pick another day or Show all days.'
     : selected ? 'Nobody else is waiting.' : 'Nobody is waiting for photos.';
   const sending = autoSend.status === 'running' || autoSend.status === 'other-tab';
@@ -397,12 +406,14 @@ export const PhotographerPage: React.FC = () => {
         toolbar={(activeTab === 'queue' ? waiting.length : recentlyDone.length) > 0 && (
           <QueueFilters registrations={activeTab === 'queue' ? dayWaiting : dayDone} value={find} onChange={setFind}
             shown={activeTab === 'queue' ? shownWaiting.length : shownDone.length}
-            total={activeTab === 'queue' ? dayWaiting.length : dayDone.length} inline />
+            total={activeTab === 'queue' ? (waitingElsewhere ? waiting : dayWaiting).length : (doneElsewhere ? recentlyDone : dayDone).length} inline />
         )}>
         <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1">
           <DayFilter id="photo-floor-day" value={find.day} onChange={(day) => setFind({ ...find, day })}
             label={activeTab === 'queue' ? 'Numbered' : 'Done'} />
-          {otherDays > 0 && (
+          {fromOtherDays ? (
+            <p role="status" className="m-0 text-xs font-bold text-neutral-700">Nothing on this day: showing matches from every day.</p>
+          ) : otherDays > 0 && (
             <p role="status" className="m-0 text-xs font-bold text-neutral-700">
               {otherDays} more on other days ·{' '}
               <button type="button" onClick={() => setFind({ ...find, day: 'all' })}

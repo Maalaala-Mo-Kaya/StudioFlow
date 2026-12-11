@@ -18,15 +18,23 @@ export function usePhotographerQueue() {
   // Queue (everyone still on the floor; ones this camera shot are marked) and Completed Today (marked done).
   const [activeTab, setActiveTab] = useState<'queue' | 'history'>('queue');
   const queueRequest = useRef(0);
-  // The long Done list (every finished order, to re-shoot any) is loaded only while its tab is open;
-  // otherwise the newest few, so a busy shoot isn't reloading hundreds of orders.
+  // The long Done list is loaded only while its tab is open (otherwise the newest few, so a busy shoot
+  // isn't reloading hundreds of orders), and every finished order only while it is being searched, so
+  // any of them can be found and re-shot (0 = all).
   const doneSize = useRef(20);
+  const [searchingDone, setSearchingDone] = useState(false);
 
   const fetchLiveQueue = useCallback(async () => {
     const request = ++queueRequest.current;
     setLoading(true);
     setLoadError('');
     try {
+      const done = {
+        filter: "status = 'done_shooting' || status = 'completed' || status = 'ready_for_pickup'",
+        sort: '-updated',
+        expand: 'organization,level,course,package,session_type',
+        requestKey: null,
+      };
       const [queueRes, doneRes] = await Promise.all([
         pb.collection('registrations').getFullList<Registration>({
           filter: "(status = 'shooting' || status = 'paid') && queue_number > 0 && (paid_amount > 0 || (payment_status = 'fully_paid' && total_amount = 0)) && (makeup_state = 'completed' || (makeup_service = '' && makeup_state = ''))",
@@ -36,20 +44,17 @@ export function usePhotographerQueue() {
           requestKey: null,
         }),
         // Finished orders not yet released, newest first: any of them can be re-shot.
-        pb.collection('registrations').getList<Registration>(1, doneSize.current, {
-          filter: "status = 'done_shooting' || status = 'completed' || status = 'ready_for_pickup'",
-          sort: '-updated',
-          expand: 'organization,level,course,package,session_type',
-          requestKey: null,
-        }),
+        doneSize.current
+          ? pb.collection('registrations').getList<Registration>(1, doneSize.current, done).then((page) => page.items)
+          : pb.collection('registrations').getFullList<Registration>(done),
       ]);
 
       if (request !== queueRequest.current) return;
-      setPhotographyRecords([...queueRes, ...doneRes.items]);
+      setPhotographyRecords([...queueRes, ...doneRes]);
       // Every client on the floor (assigned sessions are not used on the floor any more: one camera
       // per client at a time instead). They stay until the Chooser marks them done.
       setQueue(queueRes);
-      setRecentlyDone(doneRes.items);
+      setRecentlyDone(doneRes);
       setLoadError('');
       setReady(true);
     } catch (err) {
@@ -85,11 +90,12 @@ export function usePhotographerQueue() {
   }, [live, fetchLiveQueue]);
 
   useEffect(() => {
-    const size = activeTab === 'history' ? 500 : 20;
-    if (size === doneSize.current) return;
+    const size = activeTab !== 'history' ? 20 : searchingDone ? 0 : 500;
+    const before = doneSize.current;
+    if (size === before) return;
     doneSize.current = size;
-    if (size > 20) void fetchLiveQueue();
-  }, [activeTab, fetchLiveQueue]);
+    if (size === 0 || (size === 500 && before === 20)) void fetchLiveQueue();
+  }, [activeTab, searchingDone, fetchLiveQueue]);
 
   const startPhotography = useCallback(
     async (reg: Registration) => {
@@ -118,6 +124,7 @@ export function usePhotographerQueue() {
     loadError,
     activeTab,
     setActiveTab,
+    setSearchingDone,
     fetchLiveQueue,
     startPhotography,
   };

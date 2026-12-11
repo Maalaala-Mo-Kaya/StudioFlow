@@ -501,6 +501,8 @@ export interface Registration {
   /** Set by the server when photography finishes. */
   shoot_completed?: boolean;
   photo_status?: PhotoStatus;
+  /** Re-shoots and retakes, oldest first (server-owned). */
+  photo_reshoots?: { at: string }[];
   makeup_service?: string;
   /** Preferred look from the kiosk: full | light | grooming (empty = not asked). */
   makeup_look?: string;
