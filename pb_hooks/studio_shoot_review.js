@@ -77,19 +77,9 @@ function readDirSafe(root, dir) {
   try { return handle.readDir(-1); } finally { handle.close(); }
 }
 
-// The listing is asked for every few seconds by each open gallery, so a photo already known to be one
-// (same path, size and time) is not opened again to read its header: the known ones are kept per client in
-// the app store, as text, and only what this listing saw is kept.
-const verifiedKey = (registrationId) => "photoVerified:" + registrationId;
-function verifiedOpen(app, registrationId) {
-  let old = {};
-  try {
-    const saved = JSON.parse(String(app.store().get(verifiedKey(registrationId)) || "{}"));
-    if (saved && typeof saved === "object" && !Array.isArray(saved)) old = saved;
-  } catch (_) { /* read again */ }
-  return { id: registrationId, old, now: {} };
-}
-function verifiedKeep(app, verified) { app.store().set(verifiedKey(verified.id), JSON.stringify(verified.now)); }
+// The listing is asked for every few seconds by each open gallery: see storage.verifiedOpen.
+const verifiedOpen = (app, registrationId) => storage.verifiedOpen(app, registrationId);
+const verifiedKeep = (app, verified) => storage.verifiedKeep(app, verified);
 
 // A file's time in milliseconds from its nanosecond text (a number can't hold the nanoseconds exactly).
 const millis = (nano) => Number(String(nano).slice(0, -6) || 0);

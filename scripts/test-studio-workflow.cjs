@@ -4736,6 +4736,11 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     await writeFile(join(dir, 'LIST_B.jpg'), shotBytes());
     const first = await listed();
     assert.deepEqual(first.photos.map((photo) => photo.name).sort(), ['LIST_A.jpg', 'LIST_B.jpg']);
+    // The Chooser lists the same folder through its own routes (also by known photos).
+    const chooserNames = async () => (await send(`${api}/chooser/${client.id}/open`, { token: chooser.token, method: 'POST' })).payload.photos.map((photo) => photo.name).sort();
+    assert.deepEqual(await chooserNames(), ['LIST_A.jpg', 'LIST_B.jpg']);
+    assert.deepEqual(await chooserNames(), ['LIST_A.jpg', 'LIST_B.jpg'], 'The same answer the second time.');
+    assert.equal((await send(`${api}/chooser?q=${encodeURIComponent(client.student_id)}`, { token: chooser.token })).payload.items[0].availability, 'available');
     const sizes = Object.fromEntries(first.photos.map((photo) => [photo.name, photo.size]));
     assert.deepEqual((await listed()).photos.map((photo) => [photo.name, photo.size, photo.modified]).sort(),
       first.photos.map((photo) => [photo.name, photo.size, photo.modified]).sort(), 'The same answer the second time.');
@@ -4743,6 +4748,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     // A listed file replaced by something that is not a photo (a different size and time) is left out.
     await writeFile(join(dir, 'LIST_B.jpg'), Buffer.from('not a photo at all, just text'));
     assert.deepEqual(await names(), ['LIST_A.jpg']);
+    assert.deepEqual(await chooserNames(), ['LIST_A.jpg'], 'The Chooser checks a changed file again too.');
     // A deleted shot is listed from _DELETED, and again after it is known.
     const a = (await listed()).photos[0];
     await send(`${api}/shoot/${client.id}/delete`, { method: 'POST', token: photographer, body: { photos: [{ id: a.id, name: a.name }] } });

@@ -30,15 +30,19 @@ function gallery(app, record, callback) {
   try { return callback(root, folder); } finally { root.close(); }
 }
 
-function readInventory(root, folder) {
-  try { return storage.inventory(root, folder); } catch (_) {
+function readInventory(root, folder, verified) {
+  try { return storage.inventory(root, folder, verified); } catch (_) {
     throw new ApiError(503, "The photo folder could not be read. Try again after storage is available.");
   }
 }
 
 /** The client's photos and the ones already sent to edits (group "sent", picked). */
-function allPhotos(record, root, folder) {
-  return [...readInventory(root, folder), ...require(__hooks + "/studio_edits.js").sentPhotos(record)];
+function allPhotos(app, record, root, folder) {
+  // Known photos are not opened again (storage.verifiedOpen): the Chooser lists a client every few seconds.
+  const verified = storage.verifiedOpen(app, record.id);
+  const photos = readInventory(root, folder, verified);
+  storage.verifiedKeep(app, verified);
+  return [...photos, ...require(__hooks + "/studio_edits.js").sentPhotos(record)];
 }
 
 // The same selection after a send to edits: the photos keep their names and sizes, not their paths.
@@ -327,7 +331,7 @@ function queueMoves(app, id, auth, input) {
       }
     }
     gallery(tx, record, (root, folder) => {
-      const photos = allPhotos(record, root, folder);
+      const photos = allPhotos(tx, record, root, folder);
       if (!photos.length) throw new NotFoundError("No supported photographs are available yet.");
       const chosen = input ? new Set(input.selected) : new Set(photos.filter((photo) => photo.group === "selected").map((photo) => photo.id));
       // The photos the client's gallery showed (`seen`): new shots that arrived since (still being
@@ -387,7 +391,7 @@ function listItem(app, record) {
   if (!canChoose(record)) return { ...info, onFloor: floor, availability: "pending_shoot", ...describe(record) };
   try {
     return gallery(app, record, (root, folder) => {
-      const photos = allPhotos(record, root, folder);
+      const photos = allPhotos(app, record, root, folder);
       return { ...info, onFloor: floor, availability: photos.length ? "available" : "empty", ...describe(record, photos) };
     });
   } catch (error) {
@@ -398,7 +402,7 @@ function listItem(app, record) {
 function details(app, id) {
   return workflow.withRegistration(app, id, (tx, record) => gallery(tx, record, (root, folder) => {
     if (workflow.json(record, "photo_pending")) throw new ApiError(409, "The gallery is being updated.");
-    const inventory = allPhotos(record, root, folder);
+    const inventory = allPhotos(tx, record, root, folder);
     const saved = workflow.json(record, "photo_notes");
     // By name: a note follows its photo into FOR EDITS.
     const notes = new Map((Array.isArray(saved) ? saved : []).map((item) => [String(item.name || String(item.path).split("/").pop()).toLowerCase(), item.note]));

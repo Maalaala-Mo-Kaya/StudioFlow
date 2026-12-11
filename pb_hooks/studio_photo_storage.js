@@ -224,6 +224,20 @@ function photoMime(root, path, info) {
   }
 }
 
+// Photos already known to be photos (same path, size and time) are not opened again to read their
+// header: the known ones are kept per client in the app store, as text, and only what the latest listing
+// saw is kept. Shared by the shoot gallery and the Chooser, which list a client every few seconds.
+const verifiedKey = (registrationId) => "photoVerified:" + registrationId;
+function verifiedOpen(app, registrationId) {
+  let old = {};
+  try {
+    const saved = JSON.parse(String(app.store().get(verifiedKey(registrationId)) || "{}"));
+    if (saved && typeof saved === "object" && !Array.isArray(saved)) old = saved;
+  } catch (_) { /* read again */ }
+  return { id: registrationId, old, now: {} };
+}
+function verifiedKeep(app, verified) { app.store().set(verifiedKey(verified.id), JSON.stringify(verified.now)); }
+
 /**
  * `verified` { old, now } (optional): the files already known to be photos, by path -> "size:time". A file
  * with the same path, size and time is not opened again (its header was read before); `now` collects
@@ -284,5 +298,5 @@ function displayPath(relative) {
 
 module.exports = {
   assignFolder, basePath, displayPath, documentsDir, formats, image, inventory, isMissing, openStudent, pathFor, photoFolder,
-  photoDirectories, photoMime, provision, saveDocument, segment, setFolder, statEntry, usableName,
+  photoDirectories, photoMime, provision, saveDocument, segment, setFolder, statEntry, usableName, verifiedKeep, verifiedOpen,
 };
