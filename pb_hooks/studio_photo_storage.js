@@ -224,7 +224,12 @@ function photoMime(root, path, info) {
   }
 }
 
-function inventory(root, folder) {
+/**
+ * `verified` { old, now } (optional): the files already known to be photos, by path -> "size:time". A file
+ * with the same path, size and time is not opened again (its header was read before); `now` collects
+ * what this listing saw, for the caller to keep. Without it every header is read.
+ */
+function inventory(root, folder, verified) {
   const entries = [];
   const directories = photoDirectories(root, folder);
   for (const [group, directoryName] of [["", ""], ...Object.entries(directories)]) {
@@ -240,11 +245,16 @@ function inventory(root, folder) {
         if (!usableName(name) || !entry.type().isRegular() || !formats[$filepath.ext(name).toLowerCase()]) continue;
         const info = entry.info();
         const path = directoryName ? directoryName + "/" + name : name;
+        const stamp = info.size() + ":" + info.modTime().unixNano().toString();
         let mime;
-        try { mime = photoMime(root, path, info); } catch (error) {
-          if (!isMissing(error)) throw error;
+        if (verified && verified.old[path] === stamp) mime = formats[$filepath.ext(name).toLowerCase()];
+        else {
+          try { mime = photoMime(root, path, info); } catch (error) {
+            if (!isMissing(error)) throw error;
+          }
         }
         if (!mime) continue;
+        if (verified) verified.now[path] = stamp;
         entries.push({
           id: $security.sha256(path), path, name, mime, group,
           fingerprint: [info.size(), info.modTime().unixNano().toString()],

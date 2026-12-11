@@ -4726,6 +4726,30 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.deepEqual(await topPhotos(), [], 'After the client is done every unpicked shot is sorted away.');
   });
 
+  await t.test('shoot gallery listing: known photos are not opened again, but a file that changed is checked again', async () => {
+    const client = await register(standard);
+    await pay(client, 1000);
+    const dir = (await send(`${api}/photo-folder/${client.id}`, { method: 'POST', token: admin })).payload.path;
+    const listed = async () => (await send(`${api}/shoot/${client.id}/photos`, { token: photographer })).payload;
+    const names = async () => (await listed()).photos.map((photo) => photo.name).sort();
+    await writeFile(join(dir, 'LIST_A.jpg'), shotBytes());
+    await writeFile(join(dir, 'LIST_B.jpg'), shotBytes());
+    const first = await listed();
+    assert.deepEqual(first.photos.map((photo) => photo.name).sort(), ['LIST_A.jpg', 'LIST_B.jpg']);
+    const sizes = Object.fromEntries(first.photos.map((photo) => [photo.name, photo.size]));
+    assert.deepEqual((await listed()).photos.map((photo) => [photo.name, photo.size, photo.modified]).sort(),
+      first.photos.map((photo) => [photo.name, photo.size, photo.modified]).sort(), 'The same answer the second time.');
+    assert.equal(sizes['LIST_A.jpg'], (await stat(join(dir, 'LIST_A.jpg'))).size, 'Sizes are the files\' own.');
+    // A listed file replaced by something that is not a photo (a different size and time) is left out.
+    await writeFile(join(dir, 'LIST_B.jpg'), Buffer.from('not a photo at all, just text'));
+    assert.deepEqual(await names(), ['LIST_A.jpg']);
+    // A deleted shot is listed from _DELETED, and again after it is known.
+    const a = (await listed()).photos[0];
+    await send(`${api}/shoot/${client.id}/delete`, { method: 'POST', token: photographer, body: { photos: [{ id: a.id, name: a.name }] } });
+    assert.deepEqual([(await listed()).photos.length, (await listed()).deleted.map((photo) => photo.name)], [0, ['LIST_A.jpg']]);
+    assert.deepEqual((await listed()).deleted.map((photo) => photo.name), ['LIST_A.jpg']);
+  });
+
   await t.test('admin MUA billing fix: correct the MUA add-ons of a paid order without moving the client', async () => {
     const fullGlam = await create('add_ons', { code: 'FIX-GLAM', name: 'Fix Full Glam', amount: 800, is_active: true, revenue_category: 'mua', requires_mua: true });
     const light = await create('add_ons', { code: 'FIX-LIGHT', name: 'Fix Light Makeup', amount: 500, is_active: true, revenue_category: 'mua', requires_mua: true });

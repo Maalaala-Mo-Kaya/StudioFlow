@@ -77,7 +77,24 @@ function readDirSafe(root, dir) {
   try { return handle.readDir(-1); } finally { handle.close(); }
 }
 
-function describe(path, name, info, origins) {
+// The listing is asked for every few seconds by each open gallery, so a photo already known to be one
+// (same path, size and time) is not opened again to read its header: the known ones are kept per client in
+// the app store, as text, and only what this listing saw is kept.
+const verifiedKey = (registrationId) => "photoVerified:" + registrationId;
+function verifiedOpen(app, registrationId) {
+  let old = {};
+  try {
+    const saved = JSON.parse(String(app.store().get(verifiedKey(registrationId)) || "{}"));
+    if (saved && typeof saved === "object" && !Array.isArray(saved)) old = saved;
+  } catch (_) { /* read again */ }
+  return { id: registrationId, old, now: {} };
+}
+function verifiedKeep(app, verified) { app.store().set(verifiedKey(verified.id), JSON.stringify(verified.now)); }
+
+// A file's time in milliseconds from its nanosecond text (a number can't hold the nanoseconds exactly).
+const millis = (nano) => Number(String(nano).slice(0, -6) || 0);
+
+function describe(path, name, file, origins) {
   const types = require(__hooks + "/studio_shot_types.js");
   const origin = origins?.get(types.originKey(name));
   return {
@@ -88,28 +105,31 @@ function describe(path, name, info, origins) {
     camera: origin?.camera || "",
     by: origin?.photographer || "",
     byName: origin?.photographerName || "",
-    size: info.size(),
-    modified: Math.floor(info.modTime().unixMilli()),
+    size: file.size,
+    modified: file.modified,
   };
 }
 
-function shots(root, folder, origins) {
+function shots(root, folder, origins, verified) {
   if (!root) return { photos: [], deleted: [] };
   let photos;
   try {
-    photos = storage.inventory(root, folder).filter((item) => item.group === "");
+    photos = storage.inventory(root, folder, verified).filter((item) => item.group === "");
   } catch (_) {
     throw new ApiError(503, "The photo folder could not be read. Try again after storage is available.");
   }
-  const kept = photos.map((item) => describe(item.path, item.name, storage.statEntry(root, item.path), origins));
+  // The listing already holds each photo's size and time: no second look at the file.
+  const kept = photos.map((item) => describe(item.path, item.name, { size: item.fingerprint[0], modified: millis(item.fingerprint[1]) }, origins));
   const deleted = [];
   for (const entry of readDirSafe(root, trash)) {
     const name = entry.name();
     if (!storage.usableName(name) || !entry.type().isRegular() || !storage.formats[$filepath.ext(name).toLowerCase()]) continue;
     const path = trash + "/" + name;
     const info = storage.statEntry(root, path);
-    if (!storage.photoMime(root, path, info)) continue;
-    deleted.push(describe(path, name, info, origins));
+    const stamp = info ? info.size() + ":" + info.modTime().unixNano().toString() : "";
+    if (!(verified && verified.old[path] === stamp) && !storage.photoMime(root, path, info)) continue;
+    if (verified) verified.now[path] = stamp;
+    deleted.push(describe(path, name, { size: info.size(), modified: Math.floor(info.modTime().unixMilli()) }, origins));
   }
   const newest = (a, b) => b.modified - a.modified || (a.name < b.name ? -1 : Number(a.name > b.name));
   return { photos: kept.sort(newest), deleted: deleted.sort(newest) };
@@ -120,7 +140,9 @@ function list(app, id, auth) {
   const record = load(app, id);
   const block = editBlock(app, record, account);
   const origins = require(__hooks + "/studio_shot_types.js").origins(app, record.id);
-  const result = withFolder(app, record, false, (root, folder) => shots(root, folder, origins));
+  const verified = verifiedOpen(app, record.id);
+  const result = withFolder(app, record, false, (root, folder) => shots(root, folder, origins, verified));
+  verifiedKeep(app, verified);
   const packageTypes = require(__hooks + "/studio_shot_types.js").packageCodes(app, record);
   return { ...result, packageTypes, canEdit: !block, reason: block };
 }
@@ -277,7 +299,10 @@ function change(app, id, auth, photos, restore) {
       // Waiting Queue and Shot here on its Photo Floor (floor_visits[].kept).
       if (require(__hooks + "/studio_camera_import.js").refreshKept(tx, record)) tx.save(record);
       require(__hooks + "/studio_camera_import.js").forgetPhotoCount(tx, record.id);
-      return { moved, ...shots(root, folder, require(__hooks + "/studio_shot_types.js").origins(tx, record.id)), canEdit: true, reason: "" };
+      const verified = verifiedOpen(tx, record.id);
+      const listing = shots(root, folder, require(__hooks + "/studio_shot_types.js").origins(tx, record.id), verified);
+      verifiedKeep(tx, verified);
+      return { moved, ...listing, canEdit: true, reason: "" };
     });
   });
   require(__hooks + "/studio_station_events.js").notifyCamera(app);
@@ -475,7 +500,10 @@ function retag(app, id, auth, photo, rawCode) {
         }
         require(__hooks + "/studio_shot_files.js").renamed(tx, record.id, shot.name, name);
       }
-      return { renamed: name, ...shots(root, folder, types.origins(tx, record.id)), canEdit: true, reason: "" };
+      const verified = verifiedOpen(tx, record.id);
+      const listing = shots(root, folder, types.origins(tx, record.id), verified);
+      verifiedKeep(tx, verified);
+      return { renamed: name, ...listing, canEdit: true, reason: "" };
     });
   });
   require(__hooks + "/studio_station_events.js").notifyCamera(app);
