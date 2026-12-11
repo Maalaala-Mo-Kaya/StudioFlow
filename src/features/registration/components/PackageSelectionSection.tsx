@@ -27,6 +27,8 @@ interface PackageSelectionSectionProps {
   selectedAddOns: string[];
   onToggleAddOn: (id: string) => void;
   onSelectMakeupService: (id: string) => void;
+  /** The note for the makeup artist, shown right under the makeup choices. */
+  makeupNote?: React.ReactNode;
   paymentType: 'full' | 'downpayment';
   onPaymentTypeChange: (type: 'full' | 'downpayment') => void;
   totalAmount: number;
@@ -54,6 +56,7 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
   selectedAddOns,
   onToggleAddOn,
   onSelectMakeupService,
+  makeupNote,
   paymentType,
   onPaymentTypeChange,
   totalAmount,
@@ -260,6 +263,42 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
   }
 
   const browsing = packages.length > 0 && (navigation.back || navigation.forward);
+  const muaServices = addOnsList.filter(isMakeupArtistService);
+  const studioItems = addOnsList.filter((addon) => !isMakeupArtistService(addon));
+
+  const addOnGroup = (title: string, description: string, single: boolean, list: AddOn[]) => list.length > 0 && (
+    <fieldset className="mb-6 mt-5 min-w-0 border-t border-line pt-3">
+      <legend className="pr-3 font-mono text-[11px] font-black text-ink uppercase tracking-widest">
+        {title}
+      </legend>
+      <p className="mb-3 text-xs text-neutral-600">{description}</p>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {(single ? [...list, { id: '', name: 'No additional service' }] : list).map((addon) => {
+          const isChecked = addon.id ? selectedAddOns.includes(addon.id)
+            : !list.some((item) => selectedAddOns.includes(item.id));
+          return (
+            <label key={addon.id}
+              className={`btn-tactile min-h-[48px] flex items-center justify-between gap-3 p-3.5 border text-left cursor-pointer focus-within:outline-2 focus-within:outline-gold ${
+                isChecked
+                  ? 'border-line bg-gold-wash shadow-lux'
+                  : 'border-neutral-300 bg-panel hover:border-line'
+              }`}
+            >
+              <span className="flex min-w-0 items-center gap-3">
+                <input type={single ? 'radio' : 'checkbox'} name={single ? makeupServiceGroup : undefined}
+                  checked={isChecked} onChange={() => single ? onSelectMakeupService(addon.id) : onToggleAddOn(addon.id)}
+                  className="size-4 shrink-0 accent-gold" />
+                <span className="text-xs font-bold text-ink uppercase">{addon.name}</span>
+              </span>
+              {'amount' in addon && <span className="font-mono text-xs font-black text-gold-soft shrink-0">
+                {'counter_priced' in addon && addon.counter_priced ? COUNTER_PRICE_LABEL : `+${formatCurrency(addon.amount)}`}
+              </span>}
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
 
   useEffect(() => {
     const track = trackRef.current;
@@ -375,44 +414,7 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
 
       {part !== 'cards' && (<>
       {part === 'extras' && <h2 id="sec-packages" className="mb-5 border-b-2 border-line pb-2.5 text-sm font-black uppercase tracking-widest text-ink">Add-ons &amp; Payment</h2>}
-      {([
-        ['Studio Add-ons', 'Add prints, frames, or other studio products to your package.', false,
-          addOnsList.filter((addon) => !isMakeupArtistService(addon))],
-        ['Makeup Artist Services', 'Choose one optional makeup or grooming service for your pictorial. Make-up artist (MUA) add-ons are added on top of your package price.', true,
-          addOnsList.filter(isMakeupArtistService)],
-      ] as const).map(([title, description, single, list]) => list.length > 0 && (
-        <fieldset key={title} className="mb-6 mt-5 min-w-0 border-t border-line pt-3">
-          <legend className="pr-3 font-mono text-[11px] font-black text-ink uppercase tracking-widest">
-            {title}
-          </legend>
-          <p className="mb-3 text-xs text-neutral-600">{description}</p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {(single ? [...list, { id: '', name: 'No additional service' }] : list).map((addon) => {
-              const isChecked = addon.id ? selectedAddOns.includes(addon.id)
-                : !list.some((item) => selectedAddOns.includes(item.id));
-              return (
-                <label key={addon.id}
-                  className={`btn-tactile min-h-[48px] flex items-center justify-between gap-3 p-3.5 border text-left cursor-pointer focus-within:outline-2 focus-within:outline-gold ${
-                    isChecked
-                      ? 'border-line bg-gold-wash shadow-lux'
-                      : 'border-neutral-300 bg-panel hover:border-line'
-                  }`}
-                >
-                  <span className="flex min-w-0 items-center gap-3">
-                    <input type={single ? 'radio' : 'checkbox'} name={single ? makeupServiceGroup : undefined}
-                      checked={isChecked} onChange={() => single ? onSelectMakeupService(addon.id) : onToggleAddOn(addon.id)}
-                      className="size-4 shrink-0 accent-gold" />
-                    <span className="text-xs font-bold text-ink uppercase">{addon.name}</span>
-                  </span>
-                  {'amount' in addon && <span className="font-mono text-xs font-black text-gold-soft shrink-0">
-                    {'counter_priced' in addon && addon.counter_priced ? COUNTER_PRICE_LABEL : `+${formatCurrency(addon.amount)}`}
-                  </span>}
-                </label>
-              );
-            })}
-          </div>
-        </fieldset>
-      ))}
+      {addOnGroup('Hair & Makeup', 'Pick one, or none. Added on top of your package price.', true, muaServices)}
 
       {defaultAddOn && (
         <div className="mt-4 border border-gold bg-gold-wash p-3.5" aria-live="polite">
@@ -425,7 +427,11 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
         </div>
       )}
 
-      {/* Payment Preference & Live Total */}
+      {makeupNote && <div className="mt-4">{makeupNote}</div>}
+
+      {addOnGroup('Studio Extras', 'Optional: prints, frames, soft copies and more.', false, studioItems)}
+
+      {/* Payment preference and what to pay now; the total is in the bottom bar. */}
       <div className="mt-6 p-4 sm:p-5 bg-obsidian text-white border-2 border-line flex flex-col sm:flex-row items-start justify-between gap-4">
         <div className="w-full sm:w-auto shrink-0">
           <span className="font-mono text-[10px] text-gold uppercase font-bold tracking-widest block mb-2">
@@ -500,21 +506,13 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
           })()}
         </div>
 
-        <dl aria-live="polite" className="w-full min-w-0 space-y-3 border-t border-neutral-800 pt-3 font-mono sm:w-auto sm:border-t-0 sm:pt-0 sm:text-right">
-          <div>
-            <dt className="text-[10px] font-bold uppercase tracking-widest text-neutral-400">Total Job Order</dt>
-            <dd className="text-2xl font-black text-gold [overflow-wrap:anywhere] sm:text-3xl">
-              {selectedPackageId ? formatCurrency(totalAmount, { exact: true }) : '₱0.00'}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-[10px] font-bold uppercase tracking-widest text-neutral-400">
-              {paymentType === 'downpayment' ? 'Downpayment to pay now' : 'Amount Due at Cashier'}
-            </dt>
-            <dd className="text-xl font-black text-gold [overflow-wrap:anywhere] sm:text-2xl">
-              {selectedPackageId ? formatCurrency(amountDueNow, { exact: true }) : '₱0.00'}
-            </dd>
-          </div>
+        <dl aria-live="polite" className="w-full min-w-0 border-t border-neutral-800 pt-3 font-mono sm:w-auto sm:border-t-0 sm:pt-0 sm:text-right">
+          <dt className="text-[10px] font-bold uppercase tracking-widest text-neutral-400">
+            {paymentType === 'downpayment' ? 'Downpayment to pay now' : 'To pay at the cashier'}
+          </dt>
+          <dd className="text-2xl font-black text-gold [overflow-wrap:anywhere] sm:text-3xl">
+            {selectedPackageId ? formatCurrency(amountDueNow, { exact: true }) : '₱0.00'}
+          </dd>
         </dl>
       </div>
 

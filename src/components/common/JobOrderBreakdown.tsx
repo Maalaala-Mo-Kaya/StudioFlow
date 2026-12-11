@@ -60,8 +60,8 @@ export function JobOrderBreakdown({
         )}
       </div>
       {([
-        ['Add-ons · Studio', 'Prints, frames and other studio products.', addOns.filter((item) => !isMuaLine(item))],
         ['Add-ons · MUA (make-up artist)', 'Added on top of the package price.', addOns.filter(isMuaLine)],
+        ['Add-ons · Studio', 'Prints, frames and other studio products.', addOns.filter((item) => !isMuaLine(item))],
       ] as const).map(([title, note, lines]) => lines.length > 0 && (
         <div key={title} className="space-y-1.5">
           <div className="flex items-baseline justify-between gap-2">

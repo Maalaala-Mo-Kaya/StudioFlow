@@ -406,7 +406,7 @@ export const RegisterPage: React.FC = () => {
                 />
               ))}
 
-              {current === 'extras' && (<>
+              {current === 'extras' && (
                 <PackageSelectionSection
                   part="extras"
                   downpayment={form.downpayment}
@@ -425,11 +425,11 @@ export const RegisterPage: React.FC = () => {
                   amountDueNow={amountDueNow}
                   errors={form.errors}
                   gender={gender}
+                  makeupNote={form.asksLook && (
+                    <MakeupLookSection note={form.makeupLookNote} onNoteChange={form.setMakeupLookNote} errors={form.errors} />
+                  )}
                 />
-                {form.asksLook && (
-                  <MakeupLookSection note={form.makeupLookNote} onNoteChange={form.setMakeupLookNote} errors={form.errors} />
-                )}
-              </>)}
+              )}
 
               {current === 'sign' && (<>
                 <section aria-labelledby="sec-review">
@@ -445,8 +445,8 @@ export const RegisterPage: React.FC = () => {
                       ['school', labels.school, form.isWalkIn
                         ? [form.selectedSession?.name, form.eventDate, form.eventVenue, form.clientOrg].filter(Boolean).join(' · ') || '—'
                         : [school?.name, level?.name, course?.code || course?.name, form.section, form.studentId && `ID ${form.studentId}`].filter(Boolean).join(' · ') || '—'],
-                      ['extras', 'Add-ons · Studio', addOnLine(studioAddOns) || 'None'],
                       ['extras', 'Add-ons · MUA (on top of the package price)', addOnLine(muaAddOns) || 'None'],
+                      ['extras', 'Add-ons · Studio', addOnLine(studioAddOns) || 'None'],
                       ['extras', 'Payment', form.paymentType === 'downpayment'
                         ? `Downpayment ${formatCurrency(typedDownpayment, { exact: true })} now · ${formatCurrency(Math.max(0, form.totalAmount - typedDownpayment), { exact: true })} later`
                         : 'Full payment'],
@@ -486,7 +486,7 @@ export const RegisterPage: React.FC = () => {
               </button>
               <div className="min-w-0 text-center">
                 <div aria-live="polite" className={`font-mono text-[9px] font-bold uppercase tracking-widest ${stepReady ? 'text-gold-soft' : 'text-neutral-500'}`}>
-                  {stepReady ? (isLast ? 'Ready to submit' : 'Done · tap Next') : 'Total'}
+                  {stepReady ? (isLast ? 'Ready to submit' : 'Total · tap Next') : 'Total'}
                 </div>
                 <div className="truncate font-mono text-sm min-[380px]:text-base sm:text-lg font-black text-gold-soft">
                   {selectedPackage ? formatCurrency(form.totalAmount, { exact: true }) : '—'}
