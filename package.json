@@ -20,6 +20,7 @@
     "test:catalog": "node --test scripts/test-catalog-import.cjs",
     "test:balances": "node --test scripts/test-balance-sheet.mjs",
     "test:expensebook": "node --test scripts/test-expense-book.mjs",
+    "test:queue": "node --test scripts/test-queue-order.mjs",
     "test:receipts": "node --test scripts/test-receipt-balances.mjs",
     "test:autosend": "node --test scripts/test-auto-send.cjs",
     "test:owner": "node --test scripts/test-owner-sync.mjs",

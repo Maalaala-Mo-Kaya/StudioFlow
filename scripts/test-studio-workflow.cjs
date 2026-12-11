@@ -4576,6 +4576,94 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     await camA.act('end', { registration: rawClient.id });
   });
 
+  await t.test('photo floor: a ready client with no shots can be closed, selecting waits for a busy camera, a resumed shot keeps its photographer', async () => {
+    const shooter1 = await createStaff('floorone', 'photographer');
+    const shooter2 = await createStaff('floortwo', 'photographer');
+    const dir = join(home, 'floor-late');
+    await mkdir(dir);
+    const cam = await create('camera_stations', { name: 'Floor Late', watch_folder: dir, enabled: true, include_subfolders: false, import_raw: true });
+    const act = (action, body, token = shooter1.token, status = 200) =>
+      send(`${api}/camera/${cam.id}/${action}`, { method: 'POST', token, body, status }).then((r) => r.payload);
+    const folderOf = async (student) => (await send(`${api}/photo-folder/${student.id}`, { method: 'POST', token: admin })).payload.path;
+    const names = async (path) => (await readdir(path, { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isFile()).map((entry) => entry.name).sort();
+    const readyClient = async () => {
+      const student = await register(standard);
+      await pay(student, 1000);
+      return student;
+    };
+    const statusOf = async (student) => (await send(records('registrations', student.id), { token: admin })).payload.status;
+
+    // The Chooser lists a client who is ready for photos before any shot, and the Chooser or the admin
+    // can close them, once no camera is on them.
+    const idle = await readyClient();
+    const listed = (await send(`${api}/chooser?q=${encodeURIComponent(idle.student_id)}`, { token: chooser.token })).payload.items;
+    assert.equal(listed.length, 1, 'A paid client with no shot is on the Chooser list.');
+    assert.equal(listed[0].onFloor, true);
+    assert.ok(['empty', 'missing'].includes(listed[0].availability), 'It has no photos yet.');
+    await act('start', { registration: idle.id });
+    const refused = await send(`${api}/photography-done/${idle.id}`, { method: 'POST', token: chooser.token, status: 409, body: { done: true } });
+    assert.match(refused.payload.message, /still on this client/, 'A camera on the client says why it can\'t close.');
+    await act('end', { registration: idle.id });
+    await send(`${api}/photography-done/${idle.id}`, { method: 'POST', token: chooser.token, body: { done: true } });
+    assert.equal(await statusOf(idle), 'done_shooting');
+    const idleAdmin = await readyClient();
+    await send(`${api}/photography-done/${idleAdmin.id}`, { method: 'POST', token: admin, body: { done: true } });
+    assert.equal(await statusOf(idleAdmin), 'done_shooting', 'The admin can close a client with no shots too.');
+    await send(`${api}/shoot/${idle.id}/reshoot`, { method: 'POST', token: shooter1.token, body: { reason: 'Re-shoot' } });
+    assert.equal(await statusOf(idle), 'shooting', 'A photographer re-shoots a client closed with no shots.');
+
+    // Selecting a client waits for a scan that holds the camera instead of failing with "busy".
+    const db = new DatabaseSync(join(data, 'data.db'));
+    db.exec('PRAGMA busy_timeout = 5000');
+    const setLock = (value) => db.prepare('UPDATE camera_stations SET scan_lock = ? WHERE id = ?').run(value, cam.id);
+    try {
+      const first = await readyClient();
+      const second = await readyClient();
+      setLock(Date.now());
+      const starting = act('start', { registration: first.id });
+      await delay(400);
+      setLock(0);
+      assert.equal((await starting).client.id, first.id, 'Linked once the scan let go.');
+      // The last shots are filed before the camera leaves a client, even when a scan holds the lock.
+      await writeFile(join(dir, 'IMG_5000.JPG'), shotBytes());
+      await utimes(join(dir, 'IMG_5000.JPG'), settled, settled);
+      setLock(Date.now());
+      const switching = act('start', { registration: second.id });
+      await delay(400);
+      setLock(0);
+      assert.equal((await switching).client.id, second.id);
+      assert.deepEqual((await names(await folderOf(first))).filter((name) => name.startsWith('IMG_5000')).length, 1,
+        'The last shot reached the client the camera was leaving.');
+      assert.ok(!(await readdir(dir)).includes('IMG_5000.JPG'), 'Not left in the camera folder.');
+      // A lock left behind by a scan that died long ago does not block the camera.
+      setLock(Date.now() - 5 * 60 * 1000);
+      assert.equal((await act('end', { registration: second.id })).client, null);
+    } finally {
+      setLock(0);
+      db.close();
+    }
+
+    // A shot claimed for one client but not filed (filing failed) is resumed by a later scan under the
+    // photographer who took it, not whoever is linked then.
+    const owner = await readyClient();
+    const other = await readyClient();
+    await shoot(owner, 'shooting');
+    const staged = join(dir, '.studioflow-importing', owner.id);
+    await mkdir(staged, { recursive: true });
+    await writeFile(join(staged, 'STAGED.JPG'), shotBytes());
+    await writeFile(join(staged, 'STAGED.JPG.sfowner'), JSON.stringify({ station: cam.id, photographer: shooter2.id }));
+    await act('start', { registration: other.id });
+    await act('scan');
+    const ownerShots = (await send(`${api}/shoot/${owner.id}/photos`, { token: shooter2.token })).payload.photos;
+    const resumed = ownerShots.find((shot) => shot.name.startsWith('STAGED'));
+    assert.ok(resumed, 'The staged shot was filed to its own client.');
+    assert.equal(resumed.by, shooter2.id, 'Credited to the photographer who took it.');
+    assert.ok(!(await readdir(join(dir, '.studioflow-importing')).catch(() => [])).includes(owner.id), 'The staging folder and its note are gone.');
+    await send(`${api}/shoot/${owner.id}/delete`, { method: 'POST', token: shooter1.token, status: 403, body: { photos: [{ id: resumed.id, name: resumed.name }] } });
+    await send(`${api}/shoot/${owner.id}/delete`, { method: 'POST', token: shooter2.token, body: { photos: [{ id: resumed.id, name: resumed.name }] } });
+    await act('end', { registration: other.id });
+  });
+
   await t.test('admin MUA billing fix: correct the MUA add-ons of a paid order without moving the client', async () => {
     const fullGlam = await create('add_ons', { code: 'FIX-GLAM', name: 'Fix Full Glam', amount: 800, is_active: true, revenue_category: 'mua', requires_mua: true });
     const light = await create('add_ons', { code: 'FIX-LIGHT', name: 'Fix Light Makeup', amount: 500, is_active: true, revenue_category: 'mua', requires_mua: true });

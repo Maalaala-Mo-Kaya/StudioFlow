@@ -25,6 +25,7 @@ npm run test:workflow  # PocketBase integration test (needs Node 22.13+ for node
 npm run test:catalog   # catalog import: parser + saving drafts into a throwaway PocketBase (app TS loaded via Vite runnerImport)
 npm run test:balances  # school balance sheet (balanceSheet.ts): grouping, filters, the Word and PDF files
 npm run test:receipts  # printed balances after a void or unvoid (receipts/paymentBalances.ts)
+npm run test:queue     # Photo Floor Waiting Queue order: a re-shot client goes behind the day's clients (photographer/queueFilters.ts)
 npm run test:autosend  # Auto-send rules (autoSend/engine.ts) against an in-memory folder and a fake server
 npm run check:excel    # Excel math check: builds every export from a temp server on :8099 and recalculates it (-- --verbose)
 npm run check:filing   # filing speed: 800 shots into one client must not get slower as its folder grows (-- <count>)
