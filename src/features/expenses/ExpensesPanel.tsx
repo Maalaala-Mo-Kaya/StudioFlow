@@ -4,7 +4,6 @@ import { useWorkflowData, workflowError } from '../../hooks/useWorkflowData';
 import { Modal } from '../../components/common/Modal';
 import { pb } from '../../db/pocketbase';
 import { STUDIO_INFO } from '../../constants/studio';
-import { studioDayOf } from '../../utils/studioDay';
 import type { PaymentRecord, RefundRecord } from '../../types';
 import type { StudentExcelData } from '../admin/studentExcel';
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable';
@@ -14,6 +13,7 @@ import { ExpenseForm } from './ExpenseForm';
 import { ExpenseCategoriesModal } from './ExpenseCategoriesModal';
 import { VoidExpenseModal } from './VoidExpenseModal';
 import { CashTakenSection } from './CashTaken';
+import type { CashTakeList } from './cashTakes';
 import { PayWageForm, StaffRatesModal } from './Wages';
 import { SchoolShareForm } from './SchoolShare';
 import { AttachReceiptButton } from './AttachReceiptButton';
@@ -49,18 +49,18 @@ export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ rows, loading, ref
   const [voiding, setVoiding] = useState<Expense | null>(null);
   const [receiptError, setReceiptError] = useState('');
   const [bookBusy, setBookBusy] = useState(false);
-  // The owner's expense book (Excel, one sheet): the expenses of these dates by column, with sales and net
-  // sales per day, reconciled with the system (src/features/expenses/expenseBook.ts, loaded on click).
+  // The owner's book (Excel): expenses by column with Studio sales, net sales and cash received per day,
+  // then the client sheets, reconciled with the system (src/features/expenses/expenseBook.ts, loaded on click).
   const exportBook = async () => {
     setBookBusy(true);
     setReceiptError('');
     try {
-      const [{ downloadExpenseBook }, categories, payments, refunds, orders, students] = await Promise.all([
+      const [{ downloadExpenseBook }, categories, payments, refunds, takes, students] = await Promise.all([
         import('./expenseBook'),
         loadCategories(),
         pb.collection('payments').getFullList<PaymentRecord>({ fields: 'id,registration,amount,status,created', requestKey: null }),
         pb.collection('refunds').getFullList<RefundRecord>({ fields: 'id,registration,amount,created', requestKey: null }),
-        pb.collection('registrations').getFullList<{ id: string; created: string }>({ fields: 'id,created', requestKey: null }),
+        pb.send<CashTakeList>('/api/studioflow/cash-takes', { method: 'GET', requestKey: null }),
         // The clients behind the date sheets and the OVERALL sheets (the same data as the Overall Excel).
         pb.send<Partial<StudentExcelData> | null>('/api/studioflow/student-excel', { method: 'GET', cache: 'no-store' }),
       ]);
@@ -71,7 +71,7 @@ export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ rows, loading, ref
         expenses: rows,
         columnOfCategory: Object.fromEntries(categories.map((item) => [item.id, item.sheet_column ?? ''])),
         payments, refunds,
-        orderDay: new Map(orders.map((order) => [order.id, studioDayOf(order.created)])),
+        cashTakes: takes.rows,
         range,
         students: { packages: students.packages, addOns: students.addOns, rows: students.rows, mua: Array.isArray(students.mua?.lines) && Array.isArray(students.mua?.shared) ? students.mua : undefined },
         studio: STUDIO_INFO.name,
