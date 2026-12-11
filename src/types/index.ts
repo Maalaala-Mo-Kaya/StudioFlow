@@ -435,7 +435,7 @@ export interface PhotographyTask {
 }
 
 export interface Registration {
-  photography?: { tasks: PhotographyTask[] } | null;
+  photography?: { tasks: PhotographyTask[]; closed?: { at: string } } | null;
   /** Server-owned: cameras that already shot this single-session client (one entry per camera and photographer). */
   floor_visits?: FloorVisit[] | null;
   id: string;

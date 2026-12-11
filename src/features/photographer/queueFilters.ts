@@ -22,10 +22,12 @@ export const emptyQueueFilters: QueueFilterValue = { search: '', group: ALL_CLIE
 /**
  * The studio day a listed client belongs to: the Queue by the day their priority number is for (so
  * #77 of yesterday is not today's #77), or the day of their latest re-shoot, so a client brought back
- * stays listed; Completed Today by the day they were marked done.
+ * stays listed; Completed Today by the day photography was closed (Mark done or the Chooser's Done with
+ * photos), so a later payment or production change doesn't move them to another day (older orders
+ * without that record: the day they were last updated).
  */
 export function queueDayOf(reg: Registration, tab: 'queue' | 'history') {
-  if (tab === 'history') return studioDayOf(reg.updated);
+  if (tab === 'history') return studioDayOf(reg.photography?.closed?.at || reg.updated);
   const reshot = reg.photo_reshoots?.at(-1)?.at;
   return reshot ? studioDayOf(reshot) : reg.queue_day || studioDayOf(reg.created);
 }

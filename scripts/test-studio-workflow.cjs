@@ -4666,6 +4666,21 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.ok(!(await readdir(join(dir, '.studioflow-importing')).catch(() => [])).includes(owner.id), 'The staging folder and its note are gone.');
     await send(`${api}/shoot/${owner.id}/delete`, { method: 'POST', token: shooter1.token, status: 403, body: { photos: [{ id: resumed.id, name: resumed.name }] } });
     await send(`${api}/shoot/${owner.id}/delete`, { method: 'POST', token: shooter2.token, body: { photos: [{ id: resumed.id, name: resumed.name }] } });
+
+    // Card upload finds a shot already there by its name and size (without listing the folders per file),
+    // and the "N in client folder" count follows the folders by file extension.
+    const card = (file, body) => fetch(`${host}${api}/shoot-upload/${other.id}?name=${encodeURIComponent(file)}`, {
+      method: 'POST', body, headers: { Authorization: shooter1.token, 'Content-Type': 'application/octet-stream' },
+    }).then((response) => response.json());
+    const cardBytes = shotBytes();
+    assert.equal((await card('CARD_1.JPG', cardBytes)).status, 'saved');
+    assert.equal((await card('CARD_2.JPG', shotBytes())).status, 'saved');
+    const sameNameAndSize = Buffer.from(cardBytes);
+    sameNameAndSize[sameNameAndSize.length >> 1] ^= 1;
+    assert.equal((await card('CARD_1.JPG', sameNameAndSize)).status, 'already', 'The same name and size is a shot already there.');
+    assert.equal((await card('card_1.jpg', cardBytes)).status, 'already', 'Whatever the case of the name.');
+    assert.equal((await names(await folderOf(other))).filter((name) => name.startsWith('CARD_')).length, 2);
+    assert.equal((await act('scan')).client.photoCount, 2, 'Counted from the folders.');
     await act('end', { registration: other.id });
   });
 

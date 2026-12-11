@@ -42,6 +42,13 @@ test('a leftover of an earlier day still comes before today, and two re-shot cli
   assert.deepEqual(ids(list), ['left', 't1', 'r3', 'r4']);
 });
 
+test('Done is filed under the day photography was closed, not the last edit', () => {
+  const closed = { id: 'd', queue_number: 1, queue_day: '2026-12-08', created: noon('2026-12-08'), updated: noon('2026-12-11'),
+    photography: { tasks: [], closed: { at: noon('2026-12-09') } } };
+  assert.equal(filters.queueDayOf(closed, 'history'), '2026-12-09');
+  assert.equal(filters.queueDayOf({ ...closed, photography: null }, 'history'), '2026-12-11', 'Older orders: the last update.');
+});
+
 test('only the latest re-shoot decides the day', () => {
   const twice = reg('x', 7, '2026-12-08', { photo_reshoots: [{ at: noon('2026-12-09') }, { at: noon('2026-12-11') }] });
   assert.equal(filters.queueDayOf(twice, 'queue'), '2026-12-11');

@@ -198,6 +198,7 @@ function deliver(app, staged, registration, source) {
     }
     place(student, folder, staged, plan.rel);
     dropStagedOwner(staged);
+    forgetPhotoCount(app, registration.id);
     return { rel: plan.rel, duplicate: false };
   } finally { student.close(); }
 }
@@ -436,15 +437,45 @@ function findStation(app, id) {
   }
 }
 
+// How many photos are in a client's folders, for the "N in client folder" line. Counted from the folder
+// listings by file extension (no photo is opened: inventory() reads every header, about 0.4 s for 800
+// shots, and this runs for every camera status, each laptop's scan every 4 s), and remembered for a few
+// seconds per client. Shots filed a moment ago may show a moment late.
+const countKeepMs = 3000;
+const countKey = (registrationId) => "photoCount:" + registrationId;
+/** A client's photos changed (filed, deleted, moved, added): the next status counts again. */
+function forgetPhotoCount(app, registrationId) { app.store().remove(countKey(registrationId)); }
 function photoCount(app, registration) {
+  const key = countKey(registration.id);
+  // Kept as text ("<ms>|<count>", empty count = unknown), like the photo shapes in the same store.
+  const saved = String(app.store().get(key) || "").split("|");
+  if (saved.length === 2 && Date.now() - Number(saved[0]) < countKeepMs) return saved[1] === "" ? null : Number(saved[1]);
+  let count = null;
   try {
     const folder = storage.photoFolder(app, registration);
     const root = storage.openStudent(folder);
-    if (!root) return 0;
-    try { return storage.inventory(root, folder).length; } finally { root.close(); }
+    if (!root) count = 0;
+    else {
+      try {
+        count = 0;
+        for (const directoryName of ["", ...Object.values(storage.photoDirectories(root, folder))]) {
+          const info = directoryName ? storage.statEntry(root, directoryName) : true;
+          if (!info || (directoryName && !info.isDir())) continue;
+          const dir = root.open(directoryName || ".");
+          try {
+            for (const entry of dir.readDir(-1)) {
+              const name = entry.name();
+              if (entry.type().isRegular() && storage.usableName(name) && storage.formats[$filepath.ext(name).toLowerCase()]) count++;
+            }
+          } finally { dir.close(); }
+        }
+      } finally { root.close(); }
+    }
   } catch (_) {
-    return null;
+    count = null;
   }
+  app.store().set(key, Date.now() + "|" + (count === null ? "" : count));
+  return count;
 }
 
 // Auto-send (the Photo Floor page on the tethering laptop) has this file written into
@@ -1181,7 +1212,7 @@ function resolveParked(app, stationId, registrationId, name, action) {
 
 
 module.exports = {
-  photographerName, sender, linkSpanFor,
+  photographerName, sender, linkSpanFor, forgetPhotoCount,
   setShotType, browse, claimWaiting, clientAt, createFolder, endSession, fileUpload, findStation, listParked, logLink, parkedCount,
   rawFormats, recordVisit, refreshKept, resolveParked, scan, scanAll, sessionFields, startSession, status, typeAt, validateWatchFolder, linkTask,
 };

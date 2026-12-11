@@ -222,4 +222,4 @@ function renamed(app, registrationId, from, to) {
   app.save(row);
 }
 
-module.exports = { fingerprint, fingerprintIn, isPhoto, locate, places, release, renamed, reserve, stemKey };
+module.exports = { fingerprint, fingerprintIn, isPhoto, locate, places, release, renamed, reserve, stemKey, withStem };

@@ -276,6 +276,7 @@ function change(app, id, auth, photos, restore) {
       // A camera whose shots of this client are now all deleted (or restored) moves them between the
       // Waiting Queue and Shot here on its Photo Floor (floor_visits[].kept).
       if (require(__hooks + "/studio_camera_import.js").refreshKept(tx, record)) tx.save(record);
+      require(__hooks + "/studio_camera_import.js").forgetPhotoCount(tx, record.id);
       return { moved, ...shots(root, folder, require(__hooks + "/studio_shot_types.js").origins(tx, record.id)), canEdit: true, reason: "" };
     });
   });
@@ -412,6 +413,8 @@ function move(app, id, auth, photos, toId) {
             + moved.length + " of " + checked.length + " shot" + (checked.length === 1 ? "" : "s") + " moved; select the rest and try again: nothing is lost.";
         }
         if (cameraImport.refreshKept(tx, record)) tx.save(record);
+        cameraImport.forgetPhotoCount(tx, record.id);
+        cameraImport.forgetPhotoCount(tx, target.id);
         return { moved, failure, to: target.id, toName: [target.getString("family_name"), target.getString("given_name")].filter(Boolean).join(", ") };
       });
     });
@@ -768,17 +771,17 @@ function upload(e) {
       // The same shot already here (top, RAW, selection folders or _DELETED), whatever its shot type
       // label: skip it, so a card picked again adds only the new shots. Checked only after the whole
       // file was read: answering before that makes the server drop the connection mid-upload.
-      const places = [...new Set(["", "RAW", trash, trashRaw, ...Object.values(storage.photoDirectories(root, folder))])];
-      for (const place of places) {
-        for (const entry of readDirSafe(root, place || ".")) {
-          if (!entry.type().isRegular() || types.untagged(entry.name()).toLowerCase() !== name.toLowerCase()) continue;
-          const info = storage.statEntry(root, place ? place + "/" + entry.name() : entry.name());
-          if (info && info.size() === size) return { status: "already", name: entry.name() };
-        }
+      // Found by name (a glob on the stem in each place), not by listing the client's folders for every
+      // file: a card of hundreds of shots into a client with hundreds already would grow with the square.
+      const files = require(__hooks + "/studio_shot_files.js");
+      for (const path of files.withStem(root, folder, files.stemKey(name))) {
+        const found = path.split("/").pop();
+        if (types.untagged(found).toLowerCase() !== name.toLowerCase()) continue;
+        const info = storage.statEntry(root, path);
+        if (info && info.size() === size) return { status: "already", name: found };
       }
       // A name no other shot of the client has, the same as its RAW / photo twin's, reserved before the
       // file appears (studio_shot_files.js). The same file uploaded again (found by its content) is skipped.
-      const files = require(__hooks + "/studio_shot_files.js");
       const plan = files.reserve(e.app, record.id, root, folder, {
         name: photo ? types.tagged(name, code) : name, kind: photo ? "photo" : "raw",
         fingerprint: files.fingerprintIn(root, partial), size, camera: "card", photographer: account.id,
@@ -793,6 +796,7 @@ function upload(e) {
         files.release(e.app, plan.record);
         throw new BadRequestError(name + " is not a readable photo.");
       }
+      require(__hooks + "/studio_camera_import.js").forgetPhotoCount(e.app, record.id);
       e.app.logger().info("Card upload", "registration", record.id, "file", target, "by", account.getString("username"));
       return { status: "saved", name: saved };
     } finally {
