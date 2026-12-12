@@ -5,7 +5,7 @@ import { STUDIO_INFO } from '../../constants/studio';
 import { pb } from '../../db/pocketbase';
 import { formatJobOrderNo, formatQueueNumber } from '../../utils/formatters';
 import {
-  jobOrderChangeRows, paymentRowsAt, signedPeso, lessDiscountLabel, orderDiscountCell, orderExtras, orderMuaExtras, orderPartsLine, receiptRevenueLine,
+  jobOrderChangeRows, paymentRowsAt, TIGHT_PAYMENT_ROWS, signedPeso, lessDiscountLabel, orderDiscountCell, orderExtras, orderMuaExtras, orderPartsLine, receiptRevenueLine,
   changesLabel, isCounted, isComplimentarySettlement, jobOrderMarks, paymentAdditions, paymentDiscount, soldPackagePrice, loadReceiptData, loadRefundSignature, methodLabel, paymentTypeLabel, peso, receiptDate, receiptLabel, refundAcknowledgment, refundFigures, signatureUrl, statusLabel,
   visiblePayments, profileCells, profileLine,
   type ReceiptData, type ReceiptPaper, type RefundSlipData,
@@ -118,9 +118,9 @@ function drawJobOrderHalf(doc: jsPDF, data: ReceiptData, copy: 'customer' | 'stu
   put(doc, `${STUDIO_INFO.hours} · Tel. ${STUDIO_INFO.phone}`, x, y + 0.51, { size: 6.5, bold: true, color: [51, 51, 51] });
   // The priority number the client waits for: large, in its own box at the right edge.
   const pw = 1.0;
-  box(doc, right - pw, y, pw, 0.6, 1.5);
-  put(doc, 'PRIORITY', right - pw / 2, y + 0.1, { size: 6, bold: true, mono: true, align: 'center' });
-  put(doc, formatQueueNumber(reg.queue_number), right - pw / 2, y + 0.46, { size: 30, bold: true, mono: true, align: 'center', width: pw - 0.08 });
+  box(doc, right - pw, y, pw, 0.5, 1.5);
+  put(doc, 'PRIORITY', right - pw / 2, y + 0.09, { size: 6, bold: true, mono: true, align: 'center' });
+  put(doc, formatQueueNumber(reg.queue_number), right - pw / 2, y + 0.41, { size: 26, bold: true, mono: true, align: 'center', width: pw - 0.08 });
   const hr = right - pw - 0.12;
   badge(doc, complimentary ? 'COMPLIMENTARY SETTLEMENT RECEIPT' : isCustomer ? 'CUSTOMER CLAIM STUB' : 'STUDIO ACCOUNTING COPY', hr, y, 'right');
   put(doc, formatJobOrderNo(reg.job_order_no).replace('№', 'No.'), hr, y + 0.42, { size: 16, bold: true, mono: true, color: RED, align: 'right' });
@@ -184,7 +184,7 @@ function drawJobOrderHalf(doc: jsPDF, data: ReceiptData, copy: 'customer' | 'stu
   const tablesAt = (fit: number) => {
     const shown = visiblePayments(payments, paymentRowsAt(fit));
     const changes = jobOrderChangeRows(data, false, fit >= 1);
-    const tableH = 0.15 + Math.max(1, shown.rows.length) * 0.17 + (shown.hidden > 0 ? 0.11 : 0) + (changes.length ? 0.14 + changes.length * 0.15 : 0) + 0.13;
+    const tableH = 0.15 + Math.max(1, shown.rows.length) * (shown.rows.length > TIGHT_PAYMENT_ROWS ? 0.125 : 0.17) + (shown.hidden > 0 ? 0.11 : 0) + (changes.length ? 0.14 + changes.length * 0.15 : 0) + 0.13;
     // Height of the payments + totals band: the taller of the two.
     return { ...shown, changes, band: Math.max(1.02 + extra, tableH + 0.04) };
   };
@@ -225,6 +225,9 @@ function drawJobOrderHalf(doc: jsPDF, data: ReceiptData, copy: 'customer' | 'stu
   const [layoutAt, fitAt] = plans.find(([l, f]) => fits(layouts[l], tablesAt(f).band)) ?? plans[plans.length - 1];
   const layout = layouts[layoutAt];
   const { rows, hidden, changes, band } = tablesAt(fitAt);
+  // Many payments print in tighter rows so that all of them fit where four used to.
+  const tight = rows.length > TIGHT_PAYMENT_ROWS;
+  const payRowH = tight ? 0.125 : 0.17;
   const addOnsH = boxHeight(layout);
   box(doc, x, cy, w, addOnsH);
   const columnW = (w - 0.12 - layout.gap * (layout.cols - 1)) / layout.cols;
@@ -275,9 +278,9 @@ function drawJobOrderHalf(doc: jsPDF, data: ReceiptData, copy: 'customer' | 'stu
   }
   let ty = y + 0.15;
   if (!rows.length) {
-    box(doc, x, ty, tableW, 0.17);
+    box(doc, x, ty, tableW, payRowH);
     put(doc, complimentary ? 'Settled with discount credit' : 'No payment recorded yet', x + tableW / 2, ty + 0.115, { size: 6.5, italic: true, color: GREY, align: 'center' });
-    ty += 0.17;
+    ty += payRowH;
   }
   for (const payment of rows) {
     const status = statusLabel(payment);
@@ -289,15 +292,15 @@ function drawJobOrderHalf(doc: jsPDF, data: ReceiptData, copy: 'customer' | 'stu
     ];
     tx = x;
     columns.forEach(([, cw, align], index) => {
-      box(doc, tx, ty, cw, 0.17);
-      put(doc, values[index], align === 'right' ? tx + cw - 0.05 : tx + 0.05, ty + 0.115, {
-        size: 7.5, bold: index === 1 || align === 'right', mono: index === 1 || align === 'right',
+      box(doc, tx, ty, cw, payRowH);
+      put(doc, values[index], align === 'right' ? tx + cw - 0.05 : tx + 0.05, ty + payRowH * 0.68, {
+        size: tight ? 6.5 : 7.5, bold: index === 1 || align === 'right', mono: index === 1 || align === 'right',
         color: status ? GREY : INK, align, width: cw - 0.1,
       });
       tx += cw;
     });
-    if (status) rule(doc, x + 0.03, ty + 0.085, x + tableW - 0.03, ty + 0.085, 0.5);
-    ty += 0.17;
+    if (status) rule(doc, x + 0.03, ty + payRowH / 2, x + tableW - 0.03, ty + payRowH / 2, 0.5);
+    ty += payRowH;
   }
   if (hidden > 0) {
     put(doc, `+ ${hidden} more payment${hidden === 1 ? '' : 's'} on file (older or voided)`, x + 0.05, ty + 0.11, { size: 6, italic: true, color: GREY });

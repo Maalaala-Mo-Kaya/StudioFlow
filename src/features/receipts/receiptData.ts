@@ -379,10 +379,13 @@ function compactChangeRows(rows: ChangeRow[]): ChangeRow[] {
 }
 
 /**
- * How many payment rows a crowded stub keeps at each step of squeezing (0: everything, 1: the changes in one row each,
- * 2 and 3: fewer payments too). The terms and conditions always print in full: the table gives way, never the terms.
+ * How many payment rows a crowded stub keeps at each step of squeezing (0 and 1: up to eight, 2 and 3: six; the first
+ * payment always stays). Beyond four rows they print tighter (TIGHT_PAYMENT_ROWS). The terms and conditions always print in full: the table gives way, never the terms.
  */
-export const paymentRowsAt = (fit: number) => [4, 4, 3, 2][Math.min(3, fit)];
+export const paymentRowsAt = (fit: number) => [8, 8, 6, 6][Math.min(3, fit)];
+
+/** More than this many payment rows print in tight, smaller rows so that up to eight fit where four used to. */
+export const TIGHT_PAYMENT_ROWS = 4;
 
 /** An amount with its sign for the changes table ("+₱600.00", "−₱150.00"); plain text in the PDF. */
 export const signedPeso = (amount: number | null, currency = true) => amount == null ? '' : `${amount < 0 ? (currency ? '−' : '-') : '+'}${peso(Math.abs(amount), currency)}`;
@@ -432,8 +435,9 @@ export function printModeFor(payment: PaymentRecord | undefined, payments: Payme
 export function visiblePayments(payments: PaymentRecord[], max = 4): { rows: PaymentRecord[]; hidden: number } {
   let rows = payments;
   while (rows.length > max) {
+    // Voided rows go first; then the middle ones. The first payment (the downpayment) and the latest ones stay.
     const drop = rows.findIndex((payment) => !isCounted(payment));
-    rows = rows.filter((_, index) => index !== (drop === -1 ? 0 : drop));
+    rows = rows.filter((_, index) => index !== (drop === -1 ? Math.min(1, rows.length - 1) : drop));
   }
   return { rows, hidden: payments.length - rows.length };
 }

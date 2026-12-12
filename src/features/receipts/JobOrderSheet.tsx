@@ -4,7 +4,7 @@ import type { PaymentRecord } from '../../types';
 import { STUDIO_INFO } from '../../constants/studio';
 import { formatJobOrderNo, formatQueueNumber } from '../../utils/formatters';
 import {
-  jobOrderChangeRows, paymentRowsAt, signedPeso, lessDiscountLabel, orderDiscountCell, orderExtras, orderMuaExtras, orderPartsLine, receiptRevenueLine,
+  jobOrderChangeRows, paymentRowsAt, TIGHT_PAYMENT_ROWS, signedPeso, lessDiscountLabel, orderDiscountCell, orderExtras, orderMuaExtras, orderPartsLine, receiptRevenueLine,
   isCounted, isComplimentarySettlement, jobOrderMarks, methodLabel, soldPackagePrice, paymentTypeLabel, peso, receiptDate, receiptLabel, signatureUrl, statusLabel, visiblePayments, profileCells,
   type ReceiptData,
 } from './receiptData';
@@ -152,7 +152,7 @@ const JobOrderHalf: React.FC<{ data: ReceiptData; cashierName: string; copy: 'cu
             {rows.length === 0 && (
               <tr><td colSpan={isCustomer ? 6 : 7} className="border border-[#0a0a0a] px-[4px] py-[3px] text-center italic text-[#666]">{complimentary ? 'Settled with discount credit' : 'No payment recorded yet'}</td></tr>
             )}
-            {rows.map((payment) => <PaymentRow key={payment.id} payment={payment} all={data.payments} studio={!isCustomer} />)}
+            {rows.map((payment) => <PaymentRow key={payment.id} payment={payment} all={data.payments} studio={!isCustomer} tight={rows.length > TIGHT_PAYMENT_ROWS} />)}
             {hidden > 0 && (
               <tr><td colSpan={isCustomer ? 6 : 7} className="px-[4px] pt-[1px] text-[7px] italic text-[#666]">
                 + {hidden} more payment{hidden === 1 ? '' : 's'} on file (older or voided)
@@ -269,9 +269,9 @@ const ItemList: React.FC<{ items: [string, number][]; density: number }> = ({ it
   </ol>
 );
 
-const PaymentRow: React.FC<{ payment: PaymentRecord; all: PaymentRecord[]; studio: boolean }> = ({ payment, all, studio }) => {
+const PaymentRow: React.FC<{ payment: PaymentRecord; all: PaymentRecord[]; studio: boolean; tight?: boolean }> = ({ payment, all, studio, tight }) => {
   const status = statusLabel(payment);
-  const cell = 'border border-[#0a0a0a] px-[5px] py-[3px] align-top';
+  const cell = `border border-[#0a0a0a] px-[5px] align-top ${tight ? 'py-[0.5px] text-[8.5px] leading-[11px]' : 'py-[3px]'}`;
   return (
     <tr className={status ? 'text-[#777] line-through' : ''}>
       <td className={`${cell} whitespace-nowrap`}>{receiptDate(payment.created)}</td>
