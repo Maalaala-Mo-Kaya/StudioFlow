@@ -306,9 +306,16 @@ function drawJobOrderHalf(doc: jsPDF, data: ReceiptData, copy: 'customer' | 'stu
       const amountW = 0.95;
       box(doc, x, ty, tableW - amountW, 0.15);
       box(doc, x + tableW - amountW, ty, amountW, 0.15);
-      put(doc, row.when.toUpperCase(), x + 0.05, ty + 0.1, { size: 5.2, bold: true, mono: true, color: [85, 85, 85] });
-      put(doc, row.what, x + 0.05 + 0.85, ty + 0.1, { size: 6.5, bold: true, width: tableW - amountW - 0.95 });
-      put(doc, signedPeso(row.amount, false).replace(/^([+-])/, '$1 PHP '), x + tableW - 0.05, ty + 0.1, { size: 7, bold: true, mono: true, align: 'right' });
+      if (row.balance) {
+        // The closing line of a group: what is due once the changes are in.
+        rule(doc, x, ty, x + tableW, ty, 1.5);
+        put(doc, row.what.toUpperCase(), x + tableW - amountW - 0.05, ty + 0.1, { size: 6.5, bold: true, mono: true, align: 'right' });
+        put(doc, php(row.amount ?? 0), x + tableW - 0.05, ty + 0.1, { size: 7.5, bold: true, mono: true, align: 'right' });
+      } else {
+        put(doc, row.when.toUpperCase(), x + 0.05, ty + 0.1, { size: 5.2, bold: true, mono: true, color: [85, 85, 85] });
+        put(doc, row.what, x + 0.05 + 0.85, ty + 0.1, { size: 6.5, bold: true, width: tableW - amountW - 0.95 });
+        put(doc, signedPeso(row.amount, false).replace(/^([+-])/, '$1 PHP '), x + tableW - 0.05, ty + 0.1, { size: 7, bold: true, mono: true, align: 'right' });
+      }
       ty += 0.15;
     }
   }

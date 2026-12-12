@@ -161,10 +161,12 @@ const JobOrderHalf: React.FC<{ data: ReceiptData; cashierName: string; copy: 'cu
               </tr>
               {changes.map((row, index) => (
                 <tr key={index} className="font-bold">
-                  <td colSpan={isCustomer ? 5 : 6} className="border border-[#0a0a0a] px-[5px] py-[2px] text-[9px]">
-                    <span className="mr-[6px] font-mono text-[7.5px] font-bold uppercase text-[#555]">{row.when}</span>{row.what}
+                  <td colSpan={isCustomer ? 5 : 6} className={`border border-[#0a0a0a] px-[5px] py-[2px] text-[9px] ${row.balance ? 'border-t-2 text-right font-black uppercase tracking-wider' : ''}`}>
+                    {!row.balance && <span className="mr-[6px] font-mono text-[7.5px] font-bold uppercase text-[#555]">{row.when}</span>}{row.what}
                   </td>
-                  <td className="border border-[#0a0a0a] px-[5px] py-[2px] text-right font-mono text-[9.5px] whitespace-nowrap">{signedPeso(row.amount)}</td>
+                  <td className={`border border-[#0a0a0a] px-[5px] py-[2px] text-right font-mono whitespace-nowrap ${row.balance ? 'border-t-2 text-[11px] font-black' : 'text-[9.5px]'}`}>
+                    {row.balance ? peso(row.amount) : signedPeso(row.amount)}
+                  </td>
                 </tr>
               ))}
             </>}

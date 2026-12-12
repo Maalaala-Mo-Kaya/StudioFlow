@@ -16,6 +16,10 @@ export const packageRequiredMessage = 'Please select a Job Order Package to cont
 
 // Keep in sync with pb_hooks/studio_photo_names.cjs.
 export const registrationNameLimit = 25;
+// A name has no digits or symbols (accents, spaces, hyphens, apostrophes and periods are fine: "DE LA CRUZ", "O'BRIEN", "JR.").
+// Keep in sync with pb_hooks/registration_validation.pb.js.
+export const nameBadCharacters = /[0-9_@#$%^&*()+=<>/\\|?!:;"{}[\]~`,]/;
+export const nameLettersMessage = (label: string) => `${label} can only have letters. Write a suffix as JR., SR., III or IV (not 2ND or 4TH).`;
 // Keep in sync with pb_hooks/registration_validation.pb.js (an email address is at most 254 characters).
 export const emailMax = 254;
 export const studentIdMax = 80;

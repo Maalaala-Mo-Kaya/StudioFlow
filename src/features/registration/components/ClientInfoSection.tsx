@@ -96,7 +96,7 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
           {part === 'school' ? 'School details' : part === 'person' ? 'About you' : 'Client Information'}
         </h2>
         {part !== 'school' && <span id="registration-name-limit" className="max-sm:sr-only font-mono text-[10px] text-neutral-500">
-          Up to {registrationNameLimit} characters per name field
+          Letters only, up to {registrationNameLimit} each · suffix after the given name: JR., SR., III, IV
         </span>}
       </div>
 

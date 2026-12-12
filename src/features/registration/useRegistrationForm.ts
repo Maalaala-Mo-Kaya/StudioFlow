@@ -21,7 +21,7 @@ import { keepValidPicks, missingPicks, optionGroups, picksPayload, type OptionPi
 import { levelKey, packageLevels } from '../../utils/levelKinds';
 import { cleanSection, sectionProblem, sectionsFor } from '../../utils/sections';
 import {
-  emailMax, emailPattern, mobilePattern, packageRequiredMessage, registrationFields, registrationNameLimit, validationProps,
+  emailMax, emailPattern, mobilePattern, nameBadCharacters, nameLettersMessage, packageRequiredMessage, registrationFields, registrationNameLimit, validationProps,
   type RegistrationErrors,
 } from './registrationValidation';
 
@@ -337,6 +337,8 @@ export function useRegistrationForm() {
     for (const [field, label, value] of names) {
       if (Array.from(value.trim()).length > registrationNameLimit) {
         fieldErrors[field] = `${label} must be ${registrationNameLimit} characters or fewer.`;
+      } else if (nameBadCharacters.test(value)) {
+        fieldErrors[field] = nameLettersMessage(label);
       }
     }
     if (!['male', 'female'].includes(gender)) fieldErrors.gender = "Please select the client's gender.";

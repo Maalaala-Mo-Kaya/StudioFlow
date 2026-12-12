@@ -472,6 +472,10 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.deepEqual(await contactErrors({ email: 'a'.repeat(250) + '@x.com' }), ['email']);
   assert.deepEqual(await contactErrors({ student_id: '9'.repeat(81) }), ['student_id']);
   assert.deepEqual(await contactErrors({ family_name: 'A'.repeat(26) }), ['family_name']);
+  // A name has letters only: no digits (a suffix is written JR., SR., III, IV), but accents, hyphens, apostrophes and periods are fine.
+  assert.deepEqual(await contactErrors({ family_name: '2TEST' }), ['family_name']);
+  assert.deepEqual(await contactErrors({ given_name: 'Juan 4th' }), ['given_name']);
+  assert.equal((await register(standard, [], 200, { given_name: 'Juan Jr. III', family_name: "O'Brien-Peña" })).given_name, 'JUAN JR. III');
   // Each job order keeps the package contents it was sold with.
   assert.deepEqual([plain.package_snapshot.inclusions, plain.package_snapshot.photo_selection_limit, plain.package_snapshot.amount],
     [['Makeup and grooming'], 0, 1000]);

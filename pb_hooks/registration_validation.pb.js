@@ -17,10 +17,15 @@ onRecordCreateRequest((e) => {
   if (!record.getString("given_name")) invalid("given_name", "Enter your given name.");
   // Keep the new registration limits in sync with registrationValidation.ts.
   const { registrationNameLimit } = require(__hooks + "/studio_photo_names.cjs");
+  // No digits or symbols in a name (keep in sync with registrationValidation.ts); a suffix is JR., SR., III, IV.
+  const nameBadCharacters = /[0-9_@#$%^&*()+=<>/\\|?!:;"{}[\]~`,]/;
+  const nameLettersMessage = (label) => label + " can only have letters. Write a suffix as JR., SR., III or IV (not 2ND or 4TH).";
   const names = { family_name: "Family name", given_name: "Given name", middle_name: "Middle name" };
   for (const field of Object.keys(names)) {
     if (Array.from(record.getString(field)).length > registrationNameLimit) {
       invalid(field, `${names[field]} must be ${registrationNameLimit} characters or fewer.`);
+    } else if (nameBadCharacters.test(record.getString(field))) {
+      invalid(field, nameLettersMessage(names[field]));
     }
   }
   if (!["male", "female"].includes(record.getString("gender"))) invalid("gender", "Please select the client's gender.");
@@ -258,7 +263,13 @@ onRecordUpdateRequest((e) => {
   const before = e.record.original();
   for (const field of ["family_name", "given_name", "middle_name"]) {
     const value = e.record.getString(field);
-    if (value !== before.getString(field)) e.record.set(field, value.trim().toUpperCase());
+    if (value !== before.getString(field)) {
+      e.record.set(field, value.trim().toUpperCase());
+      // Older records may hold test names with digits: only a name being changed is checked.
+      if (/[0-9_@#$%^&*()+=<>/\\|?!:;"{}[\]~`,]/.test(value)) {
+        throw new BadRequestError("Names can only have letters. Write a suffix as JR., SR., III or IV (not 2ND or 4TH).");
+      }
+    }
   }
   return e.next();
 }, "registrations");

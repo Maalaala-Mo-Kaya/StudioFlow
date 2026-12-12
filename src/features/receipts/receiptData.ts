@@ -325,7 +325,7 @@ export function addedAddOnNames(before: unknown, after: unknown): string[] {
 const timeOf = (value: string) => Date.parse(value.includes('T') ? value : value.replace(' ', 'T'));
 
 /** A row of the "order changes" table on the job order: when it happened, what changed, and by how much the amount due moved. */
-export interface ChangeRow { when: string; what: string; amount: number | null }
+export interface ChangeRow { when: string; what: string; amount: number | null; /** The closing row of a group: the amount due once these changes are in. */ balance?: boolean }
 
 /**
  * Everything that changed on the order after a payment was recorded (items, package, prices, discount),
@@ -339,18 +339,26 @@ export function jobOrderChangeRows(data: ReceiptData, currency = true): ChangeRo
     if (discount > 0) rows.push({ when, what: `Discount${reason ? ` (${reason})` : ''}`, amount: -discount });
     else if (discount < 0) rows.push({ when, what: 'Discount reduced', amount: -discount });
   };
+  // After each group, what is now due: the balance the next payment was taken against (as printed above).
+  const close = (from: number, when: string, due: number | null | undefined) => {
+    if (rows.length > from && due != null) rows.push({ when, what: 'New balance due', amount: due, balance: true });
+  };
   counted.forEach((payment, index) => {
     if (index === 0) return;
     const when = `Before ${receiptLabel(payment)}`;
+    const from = rows.length;
     for (const entry of changeEntries(reg, timeOf(counted[index - 1].created), timeOf(payment.created), currency)) rows.push({ when, what: entry.what, amount: entry.amount });
     const discount = paymentDiscount(payment, data.payments);
     discountRow(when, discount?.amount ?? 0, discount?.reason ?? '');
+    close(from, when, payment.balance_before);
   });
   const last = counted.at(-1);
   if (last && reg.status !== 'cancelled') {
     const when = `After ${receiptLabel(last)}`;
+    const from = rows.length;
     for (const entry of changeEntries(reg, timeOf(last.created), Infinity, currency)) rows.push({ when, what: entry.what, amount: entry.amount });
     discountRow(when, (discountCents(reg) - snapshotCents(last)) / 100, reg.revenue_discount?.reason ?? '');
+    close(from, when, reg.balance);
   }
   return rows;
 }
