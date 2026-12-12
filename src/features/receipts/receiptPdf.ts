@@ -5,7 +5,7 @@ import { STUDIO_INFO } from '../../constants/studio';
 import { pb } from '../../db/pocketbase';
 import { formatJobOrderNo, formatQueueNumber } from '../../utils/formatters';
 import {
-  jobOrderAdjustments, lessDiscountLabel, orderDiscountCell, orderExtras, orderMuaExtras, orderPartsLine, receiptRevenueLine,
+  jobOrderChangeRows, signedPeso, lessDiscountLabel, orderDiscountCell, orderExtras, orderMuaExtras, orderPartsLine, receiptRevenueLine,
   changesLabel, isCounted, isComplimentarySettlement, jobOrderMarks, paymentAdditions, paymentDiscount, soldPackagePrice, loadReceiptData, loadRefundSignature, methodLabel, paymentTypeLabel, peso, receiptDate, receiptLabel, refundAcknowledgment, refundFigures, signatureUrl, statusLabel,
   visiblePayments, profileCells, profileLine,
   type ReceiptData, type ReceiptPaper, type RefundSlipData,
@@ -116,13 +116,19 @@ function drawJobOrderHalf(doc: jsPDF, data: ReceiptData, copy: 'customer' | 'stu
   put(doc, STUDIO_INFO.tagline, x, y + 0.3, { size: 7, italic: true, color: [68, 68, 68] });
   put(doc, STUDIO_INFO.address, x, y + 0.41, { size: 6.5, color: [68, 68, 68] });
   put(doc, `${STUDIO_INFO.hours} · Tel. ${STUDIO_INFO.phone}`, x, y + 0.51, { size: 6.5, bold: true, color: [51, 51, 51] });
-  badge(doc, complimentary ? 'COMPLIMENTARY SETTLEMENT RECEIPT' : isCustomer ? 'CUSTOMER CLAIM STUB' : 'STUDIO ACCOUNTING COPY', right, y, 'right');
-  put(doc, formatJobOrderNo(reg.job_order_no).replace('№', 'No.'), right, y + 0.42, { size: 16, bold: true, mono: true, color: RED, align: 'right' });
+  // The priority number the client waits for: large, in its own box at the right edge.
+  const pw = 1.0;
+  box(doc, right - pw, y, pw, 0.6, 1.5);
+  put(doc, 'PRIORITY', right - pw / 2, y + 0.1, { size: 6, bold: true, mono: true, align: 'center' });
+  put(doc, formatQueueNumber(reg.queue_number), right - pw / 2, y + 0.46, { size: 30, bold: true, mono: true, align: 'center', width: pw - 0.08 });
+  const hr = right - pw - 0.12;
+  badge(doc, complimentary ? 'COMPLIMENTARY SETTLEMENT RECEIPT' : isCustomer ? 'CUSTOMER CLAIM STUB' : 'STUDIO ACCOUNTING COPY', hr, y, 'right');
+  put(doc, formatJobOrderNo(reg.job_order_no).replace('№', 'No.'), hr, y + 0.42, { size: 16, bold: true, mono: true, color: RED, align: 'right' });
   doc.setFont('courier', 'bold');
   doc.setFontSize(16);
   const joWidth = doc.getTextWidth(formatJobOrderNo(reg.job_order_no).replace('№', 'No.'));
-  put(doc, 'JOB ORDER', right - joWidth - 0.08, y + 0.4, { size: 6, bold: true, align: 'right' });
-  put(doc, `PRIORITY ${formatQueueNumber(reg.queue_number)} · ${receiptDate(reg.created)}`, right, y + 0.55, { size: 7, bold: true, mono: true, color: [51, 51, 51], align: 'right' });
+  put(doc, 'JOB ORDER', hr - joWidth - 0.08, y + 0.4, { size: 6, bold: true, align: 'right' });
+  put(doc, receiptDate(reg.created), hr, y + 0.55, { size: 7, bold: true, mono: true, color: [51, 51, 51], align: 'right' });
   y += 0.62;
   rule(doc, x, y, right, y, 1.5);
 
@@ -175,8 +181,8 @@ function drawJobOrderHalf(doc: jsPDF, data: ReceiptData, copy: 'customer' | 'stu
   const extra = (cancelled ? 0.2 : 0) + grow;
   // The payment table beside it: rows, then what changed between payments (so its balance column adds up).
   const { rows, hidden } = visiblePayments(payments);
-  const adjustments = jobOrderAdjustments(data, false);
-  const tableH = 0.15 + Math.max(1, rows.length) * 0.17 + (hidden > 0 ? 0.11 : 0) + adjustments.length * 0.1 + 0.13;
+  const changes = jobOrderChangeRows(data, false);
+  const tableH = 0.15 + Math.max(1, rows.length) * 0.17 + (hidden > 0 ? 0.11 : 0) + (changes.length ? 0.14 + changes.length * 0.15 : 0) + 0.13;
   // Height of the payments + totals band: the taller of the two.
   const band = Math.max(1.02 + extra, tableH + 0.04);
 
@@ -290,9 +296,21 @@ function drawJobOrderHalf(doc: jsPDF, data: ReceiptData, copy: 'customer' | 'stu
     put(doc, `+ ${hidden} more payment${hidden === 1 ? '' : 's'} on file (older or voided)`, x + 0.05, ty + 0.11, { size: 6, italic: true, color: GREY });
     ty += 0.11;
   }
-  for (const note of adjustments) {
-    put(doc, note, x + 0.05, ty + 0.1, { size: 5.8, bold: true, color: [51, 51, 51], width: tableW - 0.1 });
-    ty += 0.1;
+  // What changed after payments were recorded, as its own boxed block under the table.
+  if (changes.length) {
+    rule(doc, x, ty + 0.01, x + tableW, ty + 0.01, 1.5);
+    box(doc, x, ty + 0.01, tableW, 0.14, 1.5);
+    put(doc, 'ORDER CHANGED AFTER PAYMENT - AMOUNT DUE', x + 0.05, ty + 0.105, { size: 5.5, bold: true, mono: true, color: [51, 51, 51] });
+    ty += 0.15;
+    for (const row of changes) {
+      const amountW = 0.95;
+      box(doc, x, ty, tableW - amountW, 0.15);
+      box(doc, x + tableW - amountW, ty, amountW, 0.15);
+      put(doc, row.when.toUpperCase(), x + 0.05, ty + 0.1, { size: 5.2, bold: true, mono: true, color: [85, 85, 85] });
+      put(doc, row.what, x + 0.05 + 0.85, ty + 0.1, { size: 6.5, bold: true, width: tableW - amountW - 0.95 });
+      put(doc, signedPeso(row.amount, false).replace(/^([+-])/, '$1 PHP '), x + tableW - 0.05, ty + 0.1, { size: 7, bold: true, mono: true, align: 'right' });
+      ty += 0.15;
+    }
   }
   // Studio / MUA split: under the payment table (it used to sit on the Add-ons box's bottom border).
   put(doc, receiptRevenueLine(data, undefined, false), x + 0.05, ty + 0.11, { size: 5.5, color: GREY, width: tableW - 0.1 });

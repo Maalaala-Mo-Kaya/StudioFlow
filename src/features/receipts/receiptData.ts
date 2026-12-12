@@ -254,43 +254,59 @@ export function jobOrderAdjustments(data: ReceiptData, currency = true): string[
 }
 
 /** Items, package and fee changes logged on the order in (start, end]. */
-function changeLines(reg: Registration, start: number, end: number, currency: boolean): string[] {
+/** One change to the order after it was sold: the words, and what it did to the amount due (pesos, signed). */
+export interface ChangeEntry { what: string; amount: number | null; text: string }
+
+function changeEntries(reg: Registration, start: number, end: number, currency: boolean): ChangeEntry[] {
   const changes = reg.order_changes;
   if (!Array.isArray(changes) || !changes.length) return [];
-  const lines: string[] = [];
-  // The PDF's built-in fonts have no minus sign: a plain "-" there.
+  const out: ChangeEntry[] = [];
+  // The PDF's built-in fonts have no minus sign or arrow: "-" and "to" there.
   const minus = currency ? '−' : '-';
+  const to = currency ? '→' : 'to';
   const sum = (items: { amount: number }[] = []) => Math.round(items.reduce((total, item) => total + (Number(item.amount) || 0), 0) * 100);
+  const signed = (cents: number) => `${cents > 0 ? '+' : minus}${peso(Math.abs(cents) / 100, currency)}`;
   for (const change of changes) {
     const at = timeOf(change.at);
     if (!(at > start && at <= end)) continue;
-    for (const item of change.added ?? []) lines.push(`${item.name} ${peso(item.amount, currency)}`);
+    for (const item of change.added ?? []) {
+      out.push({ what: `Added ${item.name}`, amount: item.amount, text: `${item.name} ${peso(item.amount, currency)}` });
+    }
     // Taken off the order: the balance column drops by it, so say so.
-    for (const item of change.removed ?? []) lines.push(`${minus} Removed ${item.name} ${peso(item.amount, currency)}`);
-    // What the order's charges moved by (the discount credit is not a charge), less what the lines below name.
+    for (const item of change.removed ?? []) {
+      out.push({ what: `Removed ${item.name}`, amount: -item.amount, text: `${minus} Removed ${item.name} ${peso(item.amount, currency)}` });
+    }
+    // What the order's charges moved by (the discount credit is not a charge), less what the lines name.
     const credit = change.discount ? Math.round((change.discount.to - change.discount.from) * 100) : 0;
     const feeMove = change.fees ? Math.round((change.fees.to - change.fees.from) * 100) : 0;
     const rest = Math.round((change.total_after - change.total_before) * 100) + credit - sum(change.added) + sum(change.removed) - feeMove;
-    const signed = (cents: number) => `${cents > 0 ? '+' : minus}${peso(Math.abs(cents) / 100, currency)}`;
     if (change.package?.to) {
       // The package's own price change is what is left once the add-ons and fees that moved with it are taken out.
-      lines.push(`Package ${change.package.from ? `${change.package.from} → ` : '→ '}${change.package.to}${rest ? ` (${signed(rest)})` : ''}`);
+      const move = `${change.package.from ? `${change.package.from} ${to} ` : `${to} `}${change.package.to}`;
+      out.push({ what: `Package ${move}`, amount: rest / 100, text: `Package ${move}${rest ? ` (${signed(rest)})` : ''}` });
     } else if (rest) {
       // A price set or changed on an item already on the order (a counter-priced frame): the balance moved by it.
       const item = change.item;
-      lines.push(item && item.from != null
-        ? `${item.name} price ${peso(item.from, currency)} → ${peso(item.to, currency)}`
-        : `Price adjusted (${signed(rest)})`);
+      const named = item && item.from != null;
+      out.push({
+        what: named ? `${item.name} price ${peso(item.from, currency)} ${to} ${peso(item.to, currency)}` : 'Price adjusted',
+        amount: rest / 100,
+        text: named ? `${item.name} price ${peso(item.from, currency)} ${to} ${peso(item.to, currency)}` : `Price adjusted (${signed(rest)})`,
+      });
     }
     if (change.fees && change.fees.to !== change.fees.from) {
       const label = change.kind === 'retake_fee' ? 'Retake fee' : 'Other fees';
-      lines.push(change.fees.to > change.fees.from
-        ? `${label} ${peso(change.fees.to - change.fees.from, currency)}`
-        : `${minus} ${label} ${peso(change.fees.from - change.fees.to, currency)}`);
+      const up = change.fees.to > change.fees.from;
+      const amount = Math.abs(change.fees.to - change.fees.from);
+      out.push({ what: up ? label : `${label} lowered`, amount: up ? amount : -amount,
+        text: up ? `${label} ${peso(amount, currency)}` : `${minus} ${label} ${peso(amount, currency)}` });
     }
   }
-  return lines;
+  return out;
 }
+
+const changeLines = (reg: Registration, start: number, end: number, currency: boolean): string[] =>
+  changeEntries(reg, start, end, currency).map((entry) => entry.text);
 
 /** "Added" when a receipt's lines are only additions, "Changed" when something was removed or the package moved. */
 export const changesLabel = (lines: string[]) => lines.some((line) => /^(−|-|Package|Price)/.test(line) || / price /.test(line)) ? 'Changed' : 'Added';
@@ -307,6 +323,40 @@ export function addedAddOnNames(before: unknown, after: unknown): string[] {
 }
 
 const timeOf = (value: string) => Date.parse(value.includes('T') ? value : value.replace(' ', 'T'));
+
+/** A row of the "order changes" table on the job order: when it happened, what changed, and by how much the amount due moved. */
+export interface ChangeRow { when: string; what: string; amount: number | null }
+
+/**
+ * Everything that changed on the order after a payment was recorded (items, package, prices, discount),
+ * one row each, so the payment table's balance column can be reconciled with the current balance.
+ */
+export function jobOrderChangeRows(data: ReceiptData, currency = true): ChangeRow[] {
+  const counted = data.payments.filter(isCounted).sort((a, b) => timeOf(a.created) - timeOf(b.created));
+  const reg = data.registration;
+  const rows: ChangeRow[] = [];
+  const discountRow = (when: string, discount: number, reason: string) => {
+    if (discount > 0) rows.push({ when, what: `Discount${reason ? ` (${reason})` : ''}`, amount: -discount });
+    else if (discount < 0) rows.push({ when, what: 'Discount reduced', amount: -discount });
+  };
+  counted.forEach((payment, index) => {
+    if (index === 0) return;
+    const when = `Before ${receiptLabel(payment)}`;
+    for (const entry of changeEntries(reg, timeOf(counted[index - 1].created), timeOf(payment.created), currency)) rows.push({ when, what: entry.what, amount: entry.amount });
+    const discount = paymentDiscount(payment, data.payments);
+    discountRow(when, discount?.amount ?? 0, discount?.reason ?? '');
+  });
+  const last = counted.at(-1);
+  if (last && reg.status !== 'cancelled') {
+    const when = `After ${receiptLabel(last)}`;
+    for (const entry of changeEntries(reg, timeOf(last.created), Infinity, currency)) rows.push({ when, what: entry.what, amount: entry.amount });
+    discountRow(when, (discountCents(reg) - snapshotCents(last)) / 100, reg.revenue_discount?.reason ?? '');
+  }
+  return rows;
+}
+
+/** An amount with its sign for the changes table ("+₱600.00", "−₱150.00"); plain text in the PDF. */
+export const signedPeso = (amount: number | null, currency = true) => amount == null ? '' : `${amount < 0 ? (currency ? '−' : '-') : '+'}${peso(Math.abs(amount), currency)}`;
 
 /**
  * What was added to the order since the previous counted payment, up to this one ("Extra 8R Frame ₱350",

@@ -4,7 +4,7 @@ import type { PaymentRecord } from '../../types';
 import { STUDIO_INFO } from '../../constants/studio';
 import { formatJobOrderNo, formatQueueNumber } from '../../utils/formatters';
 import {
-  jobOrderAdjustments, lessDiscountLabel, orderDiscountCell, orderExtras, orderMuaExtras, orderPartsLine, receiptRevenueLine,
+  jobOrderChangeRows, signedPeso, lessDiscountLabel, orderDiscountCell, orderExtras, orderMuaExtras, orderPartsLine, receiptRevenueLine,
   isCounted, isComplimentarySettlement, jobOrderMarks, methodLabel, soldPackagePrice, paymentTypeLabel, peso, receiptDate, receiptLabel, signatureUrl, statusLabel, visiblePayments, profileCells,
   type ReceiptData,
 } from './receiptData';
@@ -36,7 +36,7 @@ const JobOrderHalf: React.FC<{ data: ReceiptData; cashierName: string; copy: 'cu
   const extras = orderExtras(reg);
   const muaExtras = orderMuaExtras(reg);
   const discountCell = orderDiscountCell(reg);
-  const adjustments = jobOrderAdjustments(data);
+  const changes = jobOrderChangeRows(data);
   // Many add-ons: when the half overflows its 5.5 in, step to a tighter layout until it fits
   // (1: tighter lines and smaller terms, 2: three columns of add-ons, 3: smallest terms; the studio copy uses part of its blank inch).
   const sectionRef = useRef<HTMLElement>(null);
@@ -76,6 +76,7 @@ const JobOrderHalf: React.FC<{ data: ReceiptData; cashierName: string; copy: 'cu
           <div className="text-[8.5px] text-[#444]">{STUDIO_INFO.address}</div>
           <div className="text-[8.5px] font-semibold text-[#333]">{STUDIO_INFO.hours} · Tel. {STUDIO_INFO.phone}</div>
         </div>
+        <div className="flex shrink-0 items-stretch gap-[10px]">
         <div className="shrink-0 text-right">
           <div className="inline-block border border-[#0a0a0a] px-2 py-[1px] font-mono text-[7.5px] font-bold uppercase tracking-[0.18em]">
             {complimentary ? 'Complimentary Settlement Receipt' : isCustomer ? 'Customer Claim Stub' : 'Studio Accounting Copy'}
@@ -85,8 +86,14 @@ const JobOrderHalf: React.FC<{ data: ReceiptData; cashierName: string; copy: 'cu
             <span className="font-mono text-[22px] font-black leading-none text-[#c8102e]">{formatJobOrderNo(reg.job_order_no)}</span>
           </div>
           <div className="mt-[2px] font-mono text-[9px] font-bold text-[#333]">
-            PRIORITY {formatQueueNumber(reg.queue_number)} · {receiptDate(reg.created)}
+            {receiptDate(reg.created)}
           </div>
+        </div>
+        {/* The priority number the client waits for: large, on its own, at the right edge. */}
+        <div className="flex min-w-[0.95in] flex-col items-center justify-center border-2 border-[#0a0a0a] px-[8px]">
+          <span className="font-mono text-[7.5px] font-black uppercase tracking-[0.2em]">Priority</span>
+          <span className="font-mono text-[38px] font-black leading-none">{formatQueueNumber(reg.queue_number)}</span>
+        </div>
         </div>
       </header>
 
@@ -144,10 +151,23 @@ const JobOrderHalf: React.FC<{ data: ReceiptData; cashierName: string; copy: 'cu
                 + {hidden} more payment{hidden === 1 ? '' : 's'} on file (older or voided)
               </td></tr>
             )}
-            {/* What changed between payments (items added, discount), so the balance column adds up. */}
-            {adjustments.map((note) => (
-              <tr key={note}><td colSpan={isCustomer ? 6 : 7} className="px-[4px] pt-[1px] text-[7px] font-bold text-[#333]">{note}</td></tr>
-            ))}
+            {/* What changed after payments were recorded: the rows above keep the balances of their day,
+                this block says why the balance on the right is not the last one in the table. */}
+            {changes.length > 0 && <>
+              <tr>
+                <td colSpan={isCustomer ? 6 : 7} className="border-2 border-[#0a0a0a] bg-white px-[5px] pt-[3px] pb-[1px] font-mono text-[7.5px] font-black uppercase tracking-[0.14em]">
+                  Order changed after payment · amount due
+                </td>
+              </tr>
+              {changes.map((row, index) => (
+                <tr key={index} className="font-bold">
+                  <td colSpan={isCustomer ? 5 : 6} className="border border-[#0a0a0a] px-[5px] py-[2px] text-[9px]">
+                    <span className="mr-[6px] font-mono text-[7.5px] font-bold uppercase text-[#555]">{row.when}</span>{row.what}
+                  </td>
+                  <td className="border border-[#0a0a0a] px-[5px] py-[2px] text-right font-mono text-[9.5px] whitespace-nowrap">{signedPeso(row.amount)}</td>
+                </tr>
+              ))}
+            </>}
           </tbody>
         </table>
 
