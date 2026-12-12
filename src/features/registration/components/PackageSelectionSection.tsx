@@ -184,7 +184,7 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
 
           {pkg.description && (
             <p
-              className={`text-xs mb-3 leading-relaxed line-clamp-2 ${
+              className={`text-xs mb-3 leading-relaxed line-clamp-2 short:hidden ${
                 isSelected ? 'text-neutral-300' : 'text-neutral-600'
               }`}
             >
@@ -193,8 +193,8 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
           )}
 
           {listed.length > 0 && (
-            <div className={`border-t pt-3 mb-4 ${isSelected ? 'border-neutral-800' : 'border-neutral-200'}`}>
-              <ul className={`text-[11px] space-y-1.5 ${isSelected ? 'text-neutral-300' : 'text-neutral-600'}`}>
+            <div className={`border-t pt-3 mb-4 short:mb-2 short:pt-2 squat:hidden ${isSelected ? 'border-neutral-800' : 'border-neutral-200'}`}>
+              <ul className={`text-[11px] space-y-1.5 short:space-y-1 short:[&>li:nth-child(n+3)]:hidden ${isSelected ? 'text-neutral-300' : 'text-neutral-600'}`}>
                 {listed.map((inc, i) => (
                   <li key={i} className="flex items-start gap-2">
                     <Check className="w-3.5 h-3.5 text-gold shrink-0 mt-0.5" />
