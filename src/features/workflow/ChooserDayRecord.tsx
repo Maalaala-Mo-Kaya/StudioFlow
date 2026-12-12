@@ -25,7 +25,7 @@ export function ChooserDayRecord() {
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog"
-        className="btn-tactile mb-3 inline-flex min-h-10 items-center gap-2 border-2 border-line bg-panel px-4 text-xs font-black uppercase tracking-wider text-ink cursor-pointer hover:border-gold">
+        className="btn-tactile inline-flex min-h-10 items-center gap-2 border-2 border-line bg-panel px-4 text-xs font-black uppercase tracking-wider text-ink cursor-pointer hover:border-gold">
         <ClipboardCheck className="size-4 text-gold" aria-hidden="true" /> Chooser record
         <span className="font-mono normal-case text-neutral-600">{dayLabel(choice)}{data ? ` · ${data.picked + data.byHand} picked · ${data.sent} sent` : ''}</span>
       </button>

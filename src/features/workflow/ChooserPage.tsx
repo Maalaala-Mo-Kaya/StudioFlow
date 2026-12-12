@@ -227,7 +227,8 @@ export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
         pb.send(`${workflowApi}/chooser/${id}/close`, { method: 'POST' }).catch(() => undefined).finally(refresh);
       }} /> : <>
         {/* Photo selection, or For Edits: send the chosen photos to the editor (studio_edits.js). */}
-        <div role="tablist" aria-label="Chooser sections" className="mb-3 flex flex-wrap gap-2">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div role="tablist" aria-label="Chooser sections" className="flex flex-wrap gap-2">
           {([['clients', 'Photo selection', Images], ['edits', 'For Edits', FolderOutput]] as const).map(([id, label, Icon]) => (
             <button key={id} type="button" role="tab" aria-selected={section === id} onClick={() => setSection(id)}
               className={`btn-tactile min-h-10 px-4 inline-flex items-center gap-2 border-2 text-xs font-black uppercase tracking-wider cursor-pointer ${section === id ? 'border-gold bg-gold-wash text-ink' : 'border-line bg-panel text-neutral-600'}`}>
@@ -235,8 +236,10 @@ export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
             </button>
           ))}
         </div>
+        {/* The day record sits on the same row, at the far right. */}
+        {section === 'clients' && <div className="ml-auto"><ChooserDayRecord /></div>}
+        </div>
         {section === 'edits' ? <ForEditsPanel /> : (<>
-        <ChooserDayRecord />
         <StationTabs label="Photo selection views" active={done} onChange={setDone} tabs={[
           { id: 'not_selected', label: 'Not Yet Selected', count: data?.counts?.notSelected },
           { id: 'selected', label: 'Already Selected', count: data?.counts?.selected },
