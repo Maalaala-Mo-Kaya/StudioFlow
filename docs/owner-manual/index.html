@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>StudioFlow Owner's Manual</title>
 <style>
-@page { size: Letter; margin: 0.7in 0.7in 0.8in; }
+@page { size: Letter; margin: 0.7in 0.7in 0.8in; @bottom-center { content: counter(page); font: 9pt "Segoe UI",Arial,sans-serif; color:#777 } }
+@page :first { @bottom-center { content: none } }
 *{box-sizing:border-box}
 body{font:11pt/1.5 "Segoe UI",Arial,sans-serif;color:#222;margin:0}
 h1,h2,h3{font-family:Georgia,"Times New Roman",serif;color:#1a1a1a;line-height:1.2}
@@ -26,34 +27,92 @@ figcaption{font-size:9pt;color:#666;margin-top:3px;text-align:center}
 table{border-collapse:collapse;width:100%;margin:.6em 0;font-size:10pt;break-inside:avoid}
 th,td{border:1px solid #cfc3a0;padding:4px 7px;text-align:left;vertical-align:top}
 th{background:#f3ead0}
-.toc li{list-style:none;margin:.25em 0}.toc{margin-left:0}
+.toc{margin:.4em 0 1em}
+.toc a{display:flex;align-items:baseline;gap:.4em;color:#222;text-decoration:none;font-size:10pt;line-height:1.35;padding:.5pt 0}
+.toc a.h1{font-weight:700;margin-top:.55em;font-size:10.5pt;color:#1a1a1a}
+.toc a.h2{padding-left:1.1em;color:#444}
+.toc a i{flex:1;border-bottom:1px dotted #aaa;transform:translateY(-3px)}
+.toc a b{font-weight:400;min-width:1.6em;text-align:right}
+.toc a.h1 b{font-weight:700}
 .k{font-family:Consolas,monospace;background:#f1ede0;padding:0 4px;border-radius:3px;font-size:10pt}
 </style></head><body>
 
 <section class="cover">
 <img src="images/hi-light-logo.jpg" alt="Hi-Light Studio" style="width:4.6in;margin:0 auto 1.2em;border-radius:8px">
-<h1>StudioFlow</h1>
+<h1 id="s1">StudioFlow</h1>
 <p style="font-size:18pt;color:#7a5b10">Owner's Manual</p>
 <p>How the studio runs, from the client's first tap to pickup, and how to watch the money.</p>
 <p style="margin-top:2em;font-size:10pt">The pictures in this manual use made-up clients and sample figures.<br>Your own screens look the same but show your real data.</p>
 </section>
 
 <section>
-<h2>Contents</h2>
-<ol class="toc"><li>1. What StudioFlow is and how to start it</li><li>2. A client's journey</li><li>3. The stations: Kiosk, Cashier, Makeup, Photo Floor, Chooser</li><li>4. Photo Floor and Camera Guide (photographers)</li><li>5. The Admin area, group by group</li><li>6. Money rules you should know</li><li>7. Reports and Excel files</li><li>8. Backups and safety</li><li>9. Checking the studio from home (Owner Online)</li><li>10. When something goes wrong, and scenarios with their fixes</li><li>11. Words used in StudioFlow</li></ol>
+<h2 id="toc">Contents</h2>
+<!--TOC-->
+<div class="toc"><a class="h1" href="#s2"><span>1. What StudioFlow is and how to start it</span><i></i><b>4</b></a>
+<a class="h2" href="#s3"><span>The server PC</span><i></i><b>4</b></a>
+<a class="h2" href="#s4"><span>Two addresses, two Wi-Fi networks</span><i></i><b>5</b></a>
+<a class="h2" href="#s5"><span>Signing in</span><i></i><b>6</b></a>
+<a class="h1" href="#s6"><span>2. A client's journey</span><i></i><b>7</b></a>
+<a class="h1" href="#s7"><span>3. The stations</span><i></i><b>8</b></a>
+<a class="h2" href="#s8"><span>3.1 Client Kiosk (registration)</span><i></i><b>8</b></a>
+<a class="h2" href="#s9"><span>3.2 Cashier</span><i></i><b>10</b></a>
+<a class="h2" href="#s10"><span>3.3 Makeup &amp; Grooming (MUA)</span><i></i><b>14</b></a>
+<a class="h2" href="#s11"><span>3.4 Photo Floor (photographers)</span><i></i><b>15</b></a>
+<a class="h2" href="#s12"><span>3.5 Photo Chooser</span><i></i><b>16</b></a>
+<a class="h1" href="#s13"><span>4. Photo Floor and Camera Guide</span><i></i><b>17</b></a>
+<a class="h2" href="#s14"><span>4.1 How a photo travels</span><i></i><b>17</b></a>
+<a class="h2" href="#s15"><span>4.2 What you need before the first shoot</span><i></i><b>18</b></a>
+<a class="h2" href="#s16"><span>4.3 Admin setup: adding a camera (once)</span><i></i><b>19</b></a>
+<a class="h2" href="#s17"><span>4.4 Laptop setup: connecting a laptop (once per laptop)</span><i></i><b>21</b></a>
+<a class="h2" href="#s18"><span>4.5 Running a shoot, step by step</span><i></i><b>23</b></a>
+<a class="h2" href="#s19"><span>4.6 Checking each shot (Check before sending)</span><i></i><b>24</b></a>
+<a class="h2" href="#s20"><span>4.7 The gallery, the shot list and finishing a client</span><i></i><b>26</b></a>
+<a class="h2" href="#s21"><span>4.8 When things do not go to plan</span><i></i><b>27</b></a>
+<a class="h2" href="#s22"><span>4.9 Re-shoots and the Done tab</span><i></i><b>28</b></a>
+<a class="h2" href="#s23"><span>4.10 Reading the status messages</span><i></i><b>29</b></a>
+<a class="h2" href="#s24"><span>4.11 Daily routine and golden rules</span><i></i><b>29</b></a>
+<a class="h2" href="#s25"><span>4.12 Photo Floor troubleshooting</span><i></i><b>31</b></a>
+<a class="h1" href="#s26"><span>5. The Admin area</span><i></i><b>32</b></a>
+<a class="h2" href="#s27"><span>5.1 Dashboard</span><i></i><b>32</b></a>
+<a class="h2" href="#s28"><span>5.2 Clients</span><i></i><b>36</b></a>
+<a class="h2" href="#s29"><span>5.3 Studio Floor</span><i></i><b>39</b></a>
+<a class="h2" href="#s30"><span>5.4 Catalog</span><i></i><b>42</b></a>
+<a class="h2" href="#s31"><span>5.5 Settings</span><i></i><b>45</b></a>
+<a class="h1" href="#s32"><span>6. Money rules you should know</span><i></i><b>46</b></a>
+<a class="h2" href="#s33"><span>Closing the day (cashier)</span><i></i><b>46</b></a>
+<a class="h1" href="#s34"><span>7. Reports and Excel files</span><i></i><b>47</b></a>
+<a class="h1" href="#s35"><span>8. Backups and safety</span><i></i><b>48</b></a>
+<a class="h1" href="#s36"><span>9. Checking the studio from home (Owner Online)</span><i></i><b>49</b></a>
+<a class="h2" href="#s37"><span>What you see on the website</span><i></i><b>49</b></a>
+<a class="h1" href="#s38"><span>10. When something goes wrong</span><i></i><b>50</b></a>
+<a class="h2" href="#s39"><span>10.1 Scenarios that may come up, and the fix</span><i></i><b>51</b></a>
+<a class="h1" href="#s40"><span>11. First-time setup checklist</span><i></i><b>57</b></a>
+<a class="h1" href="#s41"><span>12. Daily routine for every role</span><i></i><b>58</b></a>
+<a class="h1" href="#s42"><span>13. Function reference: what every button does</span><i></i><b>59</b></a>
+<a class="h2" href="#s43"><span>13.1 Kiosk</span><i></i><b>59</b></a>
+<a class="h2" href="#s44"><span>13.2 Cashier</span><i></i><b>60</b></a>
+<a class="h2" href="#s45"><span>13.3 Makeup station</span><i></i><b>61</b></a>
+<a class="h2" href="#s46"><span>13.4 Photo Floor</span><i></i><b>61</b></a>
+<a class="h2" href="#s47"><span>13.5 Photo Chooser and For Edits</span><i></i><b>62</b></a>
+<a class="h2" href="#s48"><span>13.6 Admin pages</span><i></i><b>63</b></a>
+<a class="h1" href="#s49"><span>14. Roles and keyboard shortcuts</span><i></i><b>64</b></a>
+<a class="h2" href="#s50"><span>14.1 Who can do what</span><i></i><b>64</b></a>
+<a class="h2" href="#s51"><span>14.2 Keyboard shortcuts</span><i></i><b>65</b></a>
+<a class="h1" href="#s52"><span>15. Words used in StudioFlow</span><i></i><b>66</b></a></div>
+<!--/TOC-->
 <div class="note"><b>Tip:</b> in every screen, the gold buttons are the main action. Grey and outlined buttons are optional. If a button is missing, your account is not allowed to use it. Ask the admin.</div>
 </section>
 
-<h1>1. What StudioFlow is and how to start it</h1>
+<h1 id="s2">1. What StudioFlow is and how to start it</h1>
 <p>StudioFlow runs the whole graduation pictorial: registration, payments, makeup, photos, photo selection, edits and pickup. It works <b>without internet</b>. Everything stays on the studio's own Wi-Fi and the studio server PC.</p>
-<h2>The server PC</h2>
+<h2 id="s3">The server PC</h2>
 <p>One Windows PC is the <b>server</b>. It keeps all the data. Every other device (cashier PC, photographer laptop, tablet kiosk) is just a screen that opens a web page from the server.</p>
 <ol>
 <li>Turn on the server PC and connect it to the studio router.</li>
 <li>Double-click <span class="k">run.bat</span> on the server. Two windows open (the gateway and PocketBase). <b>Leave them open all day.</b> Closing them stops the studio.</li>
 <li>Other devices open the server's address in Chrome or Edge.</li>
 </ol>
-<h2 class="pg">Two addresses, two Wi-Fi networks</h2>
+<h2 class="pg" id="s4">Two addresses, two Wi-Fi networks</h2>
 <table>
 <tr><th>Address</th><th>For</th><th>Who connects</th></tr>
 <tr><td><span class="k">http://&lt;server&gt;:8090</span></td><td><b>Client kiosk</b> (registration only)</td><td>Guest Wi-Fi, clients' phones, the kiosk tablet</td></tr>
@@ -63,11 +122,11 @@ th{background:#f3ead0}
 <div class="tip">You do not have to type addresses. In <b>Admin → Settings → QR Code Generator</b> the server makes ready-to-scan codes for the Client link, the Staff link and the Wi-Fi network. Print or show them.</div>
 <figure><img src="images/admin-qr.png"><figcaption>Admin → Settings → QR Code Generator. Scan to open StudioFlow or join the Wi-Fi.</figcaption></figure>
 
-<h2 class="pg">Signing in</h2>
+<h2 class="pg" id="s5">Signing in</h2>
 <p>Staff open the staff address and sign in with their own username and password. Each person only sees their station, for example the cashier sees the Cashier page. A login lasts about five days, so a station left signed in all week does not log out mid-shoot.</p>
 <figure><img src="images/login.png" style="max-width:70%"><figcaption>Staff sign-in</figcaption></figure>
 
-<h1>2. A client's journey</h1>
+<h1 id="s6">2. A client's journey</h1>
 <p>Every client follows the same path. Each station only sees clients who have reached it.</p>
 <table>
 <tr><th>#</th><th>Step</th><th>Where</th><th>What happens</th></tr>
@@ -82,8 +141,8 @@ th{background:#f3ead0}
 </table>
 <div class="note">An order can <b>only be released</b> when the balance is zero, the photo shoot is finished and production is marked ready. The system refuses otherwise, so nothing leaves unpaid.</div>
 
-<h1>3. The stations</h1>
-<h2>3.1 Client Kiosk (registration)</h2>
+<h1 id="s7">3. The stations</h1>
+<h2 id="s8">3.1 Client Kiosk (registration)</h2>
 <p>Clients register themselves on a tablet or their phone. The page walks them through a few short steps: <b>Start → Package → Options → About you → School → Add-ons and payment → Review and sign</b>. Some steps are skipped automatically when they do not apply (for example if the studio has only one type of client).</p>
 <figure><img src="images/kiosk-1-start.png"><figcaption>Step 1 is choosing a package. Tapping a card moves on.</figcaption></figure>
 <figure><img src="images/kiosk-2-about.png"><figcaption>"Your order" on the right shows the client what they are buying and the total.</figcaption></figure>
@@ -94,7 +153,7 @@ th{background:#f3ead0}
 <li>The kiosk can never set prices or payment status. The server recomputes everything.</li>
 </ul>
 
-<h2 class="pg">3.2 Cashier</h2>
+<h2 class="pg" id="s9">3.2 Cashier</h2>
 <p>The cashier station handles all money at the counter. Clients registered <b>today</b> are listed by default. Use the filter to see other days.</p>
 <figure><img src="images/cashier-new.png"><figcaption>Cashier → Pending. Each row has one main button (Pay now, Settle, Release…), quick buttons (Print, Edit) and a ⋯ menu.</figcaption></figure>
 <table>
@@ -127,23 +186,23 @@ th{background:#f3ead0}
 <li><b>Close my day</b>: count the drawer at closing (see section 6).</li>
 </ul>
 
-<h2 class="pg">3.3 Makeup &amp; Grooming (MUA)</h2>
+<h2 class="pg" id="s10">3.3 Makeup &amp; Grooming (MUA)</h2>
 <p>Only clients whose order includes makeup appear here, once they have paid. An artist presses <b>Claim client</b>, then Start, then Complete. Completion records what the artist earned for the day's payout.</p>
 <figure><img src="images/mua.png"><figcaption>Makeup station, Unassigned tab: waiting clients in priority order.</figcaption></figure>
 <div class="note">The system can switch the makeup station off (Admin → DEV CON). While off, makeup clients skip straight to photography and no artist is credited; their makeup money is held as shared MUA money.</div>
 
-<h2 class="pg">3.4 Photo Floor (photographers)</h2>
+<h2 class="pg" id="s11">3.4 Photo Floor (photographers)</h2>
 <p>The photographer sees the queue in <b>priority-number order</b>. The first card is <b>Next up</b>. Selecting a client puts them on set and links the camera to them; the camera's shots then file automatically into that client's folder. The full guide (camera setup, connecting the laptop, running a shoot, fixing mistakes) is <b>chapter 4</b>.</p>
 <figure><img src="images/photo-floor.png"><figcaption>Photo Floor queue. Each card shows the number, name, course and package.</figcaption></figure>
-<h2 class="pg">3.5 Photo Chooser</h2>
+<h2 class="pg" id="s12">3.5 Photo Chooser</h2>
 <p>The chooser sits with the client and lets them pick which photos to keep. The page lists clients not yet selected, already selected, or all. Open a client to see their gallery, tick photos (the package limit is enforced), add a note for the editor, and confirm.</p>
 <figure><img src="images/chooser.png"><figcaption>Chooser list, ordered by priority number.</figcaption></figure>
 <p>After choosing, the chooser or admin presses <b>Send to edits</b> in the <b>For Edits</b> section. The chosen photos are <b>moved</b> (never deleted) into <span class="k">FOR EDITS / date / school / course / section / client</span>, with an <span class="k">EDITOR_NOTES.txt</span>. A client may choose again later; new picks join the same folder.</p>
 
-<h1>4. Photo Floor and Camera Guide</h1>
+<h1 id="s13">4. Photo Floor and Camera Guide</h1>
 <p>This chapter is for the <b>photographers</b> and for whoever sets up the camera laptops. It explains how a photo gets from the camera into the right client's folder, how to set it up once, and how to run it correctly every day.</p>
 
-<h2>4.1 How a photo travels</h2>
+<h2 id="s14">4.1 How a photo travels</h2>
 <p>StudioFlow does not talk to the camera directly. The camera software on the photographer's laptop saves each picture into a folder on that laptop. A feature on the Photo Floor page called <b>Auto-send</b> watches that folder and sends every new picture to the studio server, which files it into the client who was on set <b>when the picture was taken</b>.</p>
 <table>
 <tr><th>Step</th><th>What happens</th><th>Where</th></tr>
@@ -156,7 +215,7 @@ th{background:#f3ead0}
 <div class="note"><b>Why not save straight to the server?</b> EOS Utility cannot save into a network folder, so the laptop keeps its own folder and Auto-send moves the pictures across. Nothing has to be installed on the laptop. Everything runs inside Chrome or Edge.</div>
 <p>On the server a client's photos end up in one folder named <span class="k">JOBNO_LAST_FIRST_MIDDLE</span> inside the photo folder (by default <span class="k">C:\StudioFlow_Photos</span>), in capital letters. Walk-in clients are filed under <span class="k">WALK-IN</span>. Deleted shots go to a <span class="k">_DELETED</span> folder inside the client's folder. Nothing is ever erased by the Photo Floor.</p>
 
-<h2>4.2 What you need before the first shoot</h2>
+<h2 id="s15">4.2 What you need before the first shoot</h2>
 <table>
 <tr><th>Item</th><th>Details</th></tr>
 <tr><td>A laptop per camera</td><td>Windows laptop with <b>Chrome or Edge</b> (Firefox and Safari cannot do Auto-send). It stays on the studio's staff Wi-Fi.</td></tr>
@@ -166,7 +225,7 @@ th{background:#f3ead0}
 <tr><td>The camera added in StudioFlow</td><td>Done once by the admin (section 4.3).</td></tr>
 </table>
 
-<h2 class="pg">4.3 Admin setup: adding a camera (once)</h2>
+<h2 class="pg" id="s16">4.3 Admin setup: adding a camera (once)</h2>
 <p>Each camera or booth is registered in StudioFlow so the system knows which client it is shooting. The admin (or a photographer with <b>Set Up</b>) does this once.</p>
 <ol>
 <li>Open <b>Admin → Studio Floor → Camera Import</b> (or press <b>Set Up</b> on the Photo Floor).</li>
@@ -179,7 +238,7 @@ th{background:#f3ead0}
 <div class="warn">The server's camera folder must <b>not</b> be a whole drive, a Windows system folder, or inside or around the photo folder (<span class="k">C:\StudioFlow_Photos</span>). StudioFlow refuses those. <b>Never point Auto-send on a laptop at that server folder</b> (see 4.4).</div>
 <p>To change a camera, press the pencil. Changing the folder or turning the camera off disconnects the client it is currently shooting. Only an admin can remove a camera; photos already filed stay where they are.</p>
 
-<h2 class="pg">4.4 Laptop setup: connecting a laptop (once per laptop)</h2>
+<h2 class="pg" id="s17">4.4 Laptop setup: connecting a laptop (once per laptop)</h2>
 <h3>A. Make the camera software save into a laptop folder</h3>
 <ol>
 <li>Create an ordinary folder on the laptop, for example <span class="k">C:\EOS_Shots</span>. Use <b>only this folder for the shoot</b>: keep videos and unrelated files out.</li>
@@ -203,7 +262,7 @@ th{background:#f3ead0}
 <figure><img src="images/phf-1-queue.png"><figcaption>Photo Floor with the Camera Auto-Import panel open: camera chosen, folder chosen, "No client linked. Press Select on a card to send photos to that client."</figcaption></figure>
 <div class="warn"><b>Important:</b> choose the <b>laptop's</b> own EOS folder, never the server's camera folder. StudioFlow refuses a folder that looks like the server's camera folder, because it would send the photos back into itself.</div>
 
-<h2 class="pg">4.5 Running a shoot, step by step</h2>
+<h2 class="pg" id="s18">4.5 Running a shoot, step by step</h2>
 <ol>
 <li><b>Open the Photo Floor</b> on the laptop and make sure it says <b>Auto-send online</b>. <b>Keep this page open all day.</b> Do not close the tab. A minimised window is fine.</li>
 <li>Look at the Queue. Clients are in <b>priority-number order</b>; the first card says <b>Next up</b>. Each card shows the number, name, job order, course or strand (large, because each course has its own toga band colour), package and what was bought.</li>
@@ -216,7 +275,7 @@ th{background:#f3ead0}
 <h3>The "Next shots are" row</h3>
 <p>The row of buttons (<i>With toga, Without toga, Toga with cap, Family, Couple…</i>) sets the <b>type</b> given to the following shots. Photographers often alternate, so change it when the pose changes. The type is written in the file name, for example <span class="k">IMG_0001 [TOGA CAP].JPG</span>, so the Chooser can group photos by type. Each photographer chooses which types appear in their menu with <b>My shot menu</b>. The admin edits the list itself (Camera Import → Shot types).</p>
 
-<h2 class="pg">4.6 Checking each shot (Check before sending)</h2>
+<h2 class="pg" id="s19">4.6 Checking each shot (Check before sending)</h2>
 <p>Each laptop has a switch called <b>Check before sending</b> (on by default). While it is on, a finished picture is <b>not sent</b> until you decide what it is. New shots are reviewed one by one, oldest first, <b>full screen and straight from the laptop's folder</b>, so there is no wait for the network.</p>
 <figure><img src="images/phf-4-gallery.png"><figcaption>One-by-one review. The shot is big; the choices are on the left.</figcaption></figure>
 <table>
@@ -235,7 +294,7 @@ th{background:#f3ead0}
 <li>You review <b>only your own</b> shots. Only the photographer who took a shot (or an admin) can delete, restore or retype it.</li>
 </ul>
 
-<h2 class="pg">4.7 The gallery, the shot list and finishing a client</h2>
+<h2 class="pg" id="s20">4.7 The gallery, the shot list and finishing a client</h2>
 <p>Press <b>Open shots</b> on the On set bar to see all of the client's pictures so far. New shots appear a second or two after they are sent.</p>
 <figure><img src="images/phf-5-onset-with-shots.png"><figcaption>On-set window with shots: each tile shows its type, the file name and who took it. The red bin deletes the shot (it can be restored).</figcaption></figure>
 <ul>
@@ -254,7 +313,7 @@ th{background:#f3ead0}
 </ul>
 <p>If you press <b>Select</b> on the next client without pressing Mark done, the last shots still go to the previous client and the client stays on the floor so they can be shot again.</p>
 
-<h2>4.8 When things do not go to plan</h2>
+<h2 id="s21">4.8 When things do not go to plan</h2>
 <h3>Shots taken when no client was linked</h3>
 <p>StudioFlow never guesses. A shot taken while no client was linked stays <b>on the laptop</b>. A window pops up: <b>Send to (client on set)</b> or <b>Not now</b> (or Delete when they are all still to check). The same shots wait above the On set bar as small pictures with <b>Send these to…</b>.</p>
 <h3>Shots went to the wrong client</h3>
@@ -270,7 +329,7 @@ th{background:#f3ead0}
 <h3>Shots from a card (not tethered)</h3>
 <p>For pictures taken without the laptop, open the on-set window and press <b>Add photos from card</b>. Choose the files (a whole card is fine; ones already in the client's folder are skipped). RAW files go to the client's RAW folder.</p>
 
-<h2 class="pg">4.9 Re-shoots and the Done tab</h2>
+<h2 class="pg" id="s22">4.9 Re-shoots and the Done tab</h2>
 <figure><img src="images/photo-done.png"><figcaption>The Done tab lists finished clients for the day. Each row has Re-shoot.</figcaption></figure>
 <ul>
 <li><b>Re-shoot</b> puts a finished client straight back on set, free, at any time until their order is released. Their earlier shots and their choices stay; new shots join them.</li>
@@ -278,7 +337,7 @@ th{background:#f3ead0}
 <li>Photographers are never blocked by the Chooser or the admin: you can always re-shoot.</li>
 </ul>
 
-<h2>4.10 Reading the status messages</h2>
+<h2 id="s23">4.10 Reading the status messages</h2>
 <table>
 <tr><th>You see</th><th>Meaning and what to do</th></tr>
 <tr><td><b>Auto-send online</b></td><td>The laptop is sending normally.</td></tr>
@@ -294,7 +353,7 @@ th{background:#f3ead0}
 <tr><td><b>Not heard from</b></td><td>The laptop has been silent for 30 seconds: check Wi-Fi, and that the Photo Floor page is still open and signed in.</td></tr>
 </table>
 
-<h2>4.11 Daily routine and golden rules</h2>
+<h2 id="s24">4.11 Daily routine and golden rules</h2>
 <h3>Start of the day</h3>
 <ol>
 <li>Camera battery and card OK, camera on JPEG, camera clock correct.</li>
@@ -318,7 +377,7 @@ th{background:#f3ead0}
 <li>The admin may then run Storage cleanup for finished clients (see Admin → Studio Floor → Storage).</li>
 </ol>
 
-<h2>4.12 Photo Floor troubleshooting</h2>
+<h2 id="s25">4.12 Photo Floor troubleshooting</h2>
 <table>
 <tr><th>Problem</th><th>What to do</th></tr>
 <tr><td>Pictures are not arriving in the gallery</td><td>1. Is a client linked (the card says <i>sending photos here</i>)? 2. Does the panel say Auto-send online? 3. Is the picture a JPEG in the chosen EOS folder? 4. Is Check before sending waiting for your choice? 5. Press Sync.</td></tr>
@@ -331,10 +390,10 @@ th{background:#f3ead0}
 <tr><td>"Shots are late" after the Wi-Fi dropped</td><td>Nothing is lost: Auto-send retries with longer pauses and sends when the network returns. Each shot is deleted from the laptop only after the server confirms it.</td></tr>
 </table>
 
-<h1>5. The Admin area</h1>
+<h1 id="s26">5. The Admin area</h1>
 <p>Admin is for the owner and trusted managers. It has five groups. The top bar switches group; the left menu opens a page. The <b>Export</b> button (top right) builds the Excel and Word files.</p>
 
-<h2>5.1 Dashboard</h2>
+<h2 id="s27">5.1 Dashboard</h2>
 <h3>Analytics &amp; Overview</h3>
 <figure><img src="images/admin-analytics.png"><figcaption>Today / This Month / All Time. All the money cards come from one calculation.</figcaption></figure>
 <table>
@@ -352,7 +411,7 @@ th{background:#f3ead0}
 <figure><img src="images/admin-ledger.png"><figcaption>Ledger, one row per client.</figcaption></figure>
 <figure><img src="images/admin-ledger-account.png"><figcaption>A client's account: payments, with Reprint and Void.</figcaption></figure>
 <p><b>Void</b> cancels a payment entered by mistake (reason required); the row stays on record. <b>Unvoid</b> restores it. Payments are never deleted. A banner warns if any client's saved figures do not match their receipts and offers <b>Recalculate</b>.</p>
-<h3>Expenses
+<h3>Expenses</h3>
 <figure><img src="images/admin-expenses.png"><figcaption>Expenses: money out, by category, with receipt photos, wages, school share and the Studio book.</figcaption></figure>
 <ul>
 <li>Record expenses with a category, amount and optional receipt photo (it can be read automatically).</li>
@@ -363,7 +422,7 @@ th{background:#f3ead0}
 <figure><img src="images/admin-activity.png"><figcaption>Everything that happened: payments, voids, refunds, edits, cancellations, releases, and admin actions.</figcaption></figure>
 <p>Use it to answer "who changed this and when?". It cannot be edited or deleted.</p>
 
-<h2 class="pg">5.2 Clients</h2>
+<h2 class="pg" id="s28">5.2 Clients</h2>
 <h3 class="pg">Clients Directory</h3>
 <figure><img src="images/admin-students.png"><figcaption>All job orders. Search, filter by school and status, edit, print, cancel.</figcaption></figure>
 <p>Search by name, job order number, <span class="k">#45</span> for priority number 45, or student ID. <b>Cancel</b> needs a reason; <b>Restore</b> brings it back. Orders with payments are never deleted.</p>
@@ -373,7 +432,7 @@ th{background:#f3ead0}
 <p>Paste or upload a school's list of students so the studio can check registrations against it.</p>
 <figure><img src="images/admin-roster.png"></figure>
 
-<h2 class="pg">5.3 Studio Floor</h2>
+<h2 class="pg" id="s29">5.3 Studio Floor</h2>
 <figure><img src="images/admin-workflow.png"><figcaption>Makeup &amp; Photo Selection: see and fix the makeup and chooser queues.</figcaption></figure>
 <ul>
 <li><b>For Edits</b>: which clients are ready, sent or changed since sending.</li>
@@ -384,7 +443,7 @@ th{background:#f3ead0}
 <figure><img src="images/admin-storage.png"></figure>
 <figure><img src="images/admin-edits.png"><figcaption>For Edits</figcaption></figure>
 
-<h2 class="pg">5.4 Catalog</h2>
+<h2 class="pg" id="s30">5.4 Catalog</h2>
 <figure><img src="images/admin-packages.png"><figcaption>Packages &amp; Add-ons: the price list.</figcaption></figure>
 <ul>
 <li><b>Every package and add-on must be marked Studio or MUA</b> (the "revenue type"). Without it the money cannot be split correctly and Analytics shows a warning banner.</li>
@@ -396,7 +455,7 @@ th{background:#f3ead0}
 <figure><img src="images/admin-orgs.png"><figcaption>Schools &amp; Courses: each school's levels, courses and sections.</figcaption></figure>
 <figure><img src="images/admin-types.png"><figcaption>Client Types &amp; Sessions: who may register at the kiosk (School / Walk-in) and which school levels are on.</figcaption></figure>
 
-<h2 class="pg">5.5 Settings</h2>
+<h2 class="pg" id="s31">5.5 Settings</h2>
 <figure><img src="images/admin-staff.png"><figcaption>Staff Accounts, with the switch for who may give refunds and discounts.</figcaption></figure>
 <ul>
 <li><b>Staff Accounts</b>: create accounts and set the role (admin, cashier, photographer, makeup artist, chooser). Turn an account off instead of deleting it. <b>Cashier refunds and discounts</b>: switch on to limit these to cashiers you tick.</li>
@@ -405,7 +464,7 @@ th{background:#f3ead0}
 <li><b>DEV CON</b>: dangerous tools (delete test clients, switch the makeup station off, remove the chooser's photo limit). <b>Do not use during real business.</b> Deleting clients needs your password and a typed confirmation, and a backup is taken first.</li>
 </ul>
 
-<h1>6. Money rules you should know</h1>
+<h1 id="s32">6. Money rules you should know</h1>
 <table>
 <tr><th>Topic</th><th>How it works</th></tr>
 <tr><td>Prices</td><td>The server always recalculates prices from the catalog. Devices cannot invent a price.</td></tr>
@@ -417,7 +476,7 @@ th{background:#f3ead0}
 <tr><td>Cancel</td><td>Needs a reason. A cancelled order owes nothing. Released orders cannot be cancelled; admin can <b>Undo release</b> first.</td></tr>
 <tr><td>Nothing is deleted</td><td>Payments, refunds, expenses, cash taken and the activity log can never be deleted, only voided.</td></tr>
 </table>
-<h2>Closing the day (cashier)</h2>
+<h2 id="s33">Closing the day (cashier)</h2>
 <ol>
 <li>Cashier presses <b>Close my day</b>.</li>
 <li>Counts the cash in the drawer (including the starting change fund) and the GCash / Maya / card totals.</li>
@@ -426,7 +485,7 @@ th{background:#f3ead0}
 </ol>
 <p>You see all cashiers under <b>Analytics → Cashier Day Close</b>: matched, difference, or changed after the count. You can switch on <b>blind count</b> so cashiers count without seeing what the system expects.</p>
 
-<h1>7. Reports and Excel files</h1>
+<h1 id="s34">7. Reports and Excel files</h1>
 <p>Press <b>Export</b> (top right in Admin) and pick the date range. Files are built on the spot from the live data.</p>
 <table>
 <tr><th>File</th><th>Use it for</th></tr>
@@ -440,7 +499,7 @@ th{background:#f3ead0}
 </table>
 <div class="tip">Dates start at the studio's first day. Pictorial dates may be in the future, so the end date has no limit.</div>
 
-<h1>8. Backups and safety</h1>
+<h1 id="s35">8. Backups and safety</h1>
 <ul>
 <li>The server makes a backup <b>every 10 minutes</b> if the day's is missing, and an <b>evening backup from 5 PM</b>. The last 14 of each are kept in <span class="k">pb_data\backups</span>. They hold the database and attachments, <b>not photos</b>.</li>
 <li><b>Admin → Storage → Database backups</b> lists them and has <b>Back up now</b>.</li>
@@ -450,10 +509,10 @@ th{background:#f3ead0}
 <li>Staff can only do what their role allows. Only admin can price, delete catalog items, export, or see accounts.</li>
 </ul>
 
-<h1>9. Checking the studio from home (Owner Online)</h1>
+<h1 id="s36">9. Checking the studio from home (Owner Online)</h1>
 <p>Owner Online is a private website that shows the studio's figures and files on your phone or computer at home. <b>The studio system stays on the studio network; nothing online can change it.</b> A small program on the server PC copies a summary up about once a minute.</p>
 <figure><img src="images/admin-owner.png"><figcaption>Admin → Settings → Owner Online shows whether the sync is running and when it last reported. (On this sample server it is not set up.)</figcaption></figure>
-<h2>What you see on the website</h2>
+<h2 id="s37">What you see on the website</h2>
 <ul>
 <li><b>Sign in</b> with your owner email and password (there is a show / hide password button).</li>
 <li><b>Overview</b>: the same cards as Analytics (collections, balance, discounts, Studio revenue, expenses, Studio net), by school and package, for Today, This month and All time. A line says whether the ledger check found any mismatch.</li>
@@ -463,7 +522,7 @@ th{background:#f3ead0}
 </ul>
 <div class="note">The website only updates while the studio PC is <b>on and online</b>. "Last update" on the page shows how fresh the figures are. If it is old, the PC is off or has no internet; nothing is lost, it catches up when it returns.</div>
 
-<h1>10. When something goes wrong</h1>
+<h1 id="s38">10. When something goes wrong</h1>
 <table>
 <tr><th>Problem</th><th>What to do</th></tr>
 <tr><td>A device cannot open StudioFlow</td><td>Is <span class="k">run.bat</span> still running on the server PC? Is the device on the right Wi-Fi (staff vs guest)? Use the QR codes.</td></tr>
@@ -478,7 +537,7 @@ th{background:#f3ead0}
 <tr><td>Before the real event</td><td>Admin → DEV CON can wipe test clients (catalog, schools and staff are kept). The handover script <span class="k">scripts\reset-for-handover.bat</span> does the same with the server stopped.</td></tr>
 </table>
 
-<h2 class="pg">10.1 Scenarios that may come up, and the fix</h2>
+<h2 class="pg" id="s39">10.1 Scenarios that may come up, and the fix</h2>
 <p>Real days are messy. These are the situations that usually happen, grouped by station, with what to do. Nothing here loses data: every fix keeps a record.</p>
 
 <h3>At the kiosk (client registration)</h3>
@@ -577,7 +636,170 @@ th{background:#f3ead0}
 </table>
 <div class="warn"><b>Never</b> delete files inside <span class="k">pb_data</span> or the photos folder by hand, and never close the <span class="k">run.bat</span> window during opening hours. If unsure, stop and ask before pressing anything that says Wipe, Restore or Empty.</div>
 
-<h1>11. Words used in StudioFlow</h1>
+<h1 id="s40">11. First-time setup checklist</h1>
+<p>Do these once, in this order, before the first real client. Each step says where to do it.</p>
+<table>
+<tr><th>#</th><th>Step</th><th>Where</th><th>Done when</th></tr>
+<tr><td>1</td><td>Start the server and check the other devices can open it</td><td><span class="k">run.bat</span> on the server PC</td><td>A phone on the guest Wi-Fi opens the kiosk; a staff PC opens the staff address</td></tr>
+<tr><td>2</td><td>Print the QR codes (Client, Staff, Wi-Fi)</td><td>Admin → Settings → QR Code Generator</td><td>Codes are posted at the studio</td></tr>
+<tr><td>3</td><td>Create a staff account for each person and set their role</td><td>Admin → Settings → Staff Accounts</td><td>Everyone can sign in and sees only their station</td></tr>
+<tr><td>4</td><td>Add the schools, their levels, courses and sections</td><td>Admin → Catalog → Schools &amp; Courses</td><td>Every level has at least one course</td></tr>
+<tr><td>5</td><td>Turn on the client types and school levels you will accept</td><td>Admin → Catalog → Client Types &amp; Sessions</td><td>The kiosk start screen shows the right cards</td></tr>
+<tr><td>6</td><td>Enter single items, packages and add-ons (or import from a flyer / Excel)</td><td>Admin → Catalog → Packages &amp; Add-ons</td><td>Every item is marked <b>Studio</b> or <b>MUA</b>; no "Revenue type missing" banner</td></tr>
+<tr><td>7</td><td>Set the MUA studio share on makeup add-ons, and the automatic no-makeup add-on if you use one</td><td>Packages &amp; Add-ons → the add-on</td><td>Artist pay (price minus share) is what you expect</td></tr>
+<tr><td>8</td><td>Add each camera and its folder; set the shot types</td><td>Admin → Studio Floor → Camera Import</td><td>Each camera is listed; shot types are On</td></tr>
+<tr><td>9</td><td>Connect each photographer laptop (folder access, camera, Auto-send)</td><td>Photo Floor page (section 4.4)</td><td>"Auto-send online" shows on the camera panel</td></tr>
+<tr><td>10</td><td>Add the staff list and daily rates, and the school share rates if you pay them</td><td>Admin → Expenses → Staff &amp; rates, School share</td><td>Pay wages shows the right amounts</td></tr>
+<tr><td>11</td><td>Set up Owner Online if you want to check from home</td><td>Admin → Settings → Owner Online (section 9)</td><td>"Last update" is recent</td></tr>
+<tr><td>12</td><td>Do a full practice client through every station, then wipe the test data</td><td>Admin → Settings → DEV CON</td><td>The directory is empty; catalog, schools and staff are still there</td></tr>
+<tr><td>13</td><td>Set up the external-drive backup habit</td><td>Server PC (section 8)</td><td>The backups folder and photos folder are copied somewhere else</td></tr>
+</table>
+
+<h1 id="s41">12. Daily routine for every role</h1>
+<table>
+<tr><th>Role</th><th>Start of the day</th><th>During the day</th><th>End of the day</th></tr>
+<tr><td><b>Admin / owner</b></td><td>Server PC on, <span class="k">run.bat</span> windows open. Check Storage has free space. Check yesterday's Day Close.</td><td>Watch Analytics. Mark orders ready in Production &amp; Pickup. Handle Edit, Cancel and Void requests.</td><td>Review Cashier Day Close. Press <b>Back up now</b>. Copy backups and photos to the external drive. Run Storage cleanup for finished days.</td></tr>
+<tr><td><b>Cashier</b></td><td>Sign in. Put the change fund in the drawer. Check the Today filter.</td><td>Pay now, hand out the priority stub, print the job order. Release finished orders. Record expenses and cash taken as they happen.</td><td><b>Close my day</b>: count the drawer, enter e-wallet totals, add a note for any difference.</td></tr>
+<tr><td><b>Makeup artist</b></td><td>Sign in. Open the Makeup page.</td><td>Claim → Start → Complete each client in order.</td><td>Check nobody is left Started. Admin pays out from MUA Payouts.</td></tr>
+<tr><td><b>Photographer</b></td><td>Open the Photo Floor, start Auto-send, check the camera panel is online, set "My shot menu".</td><td>Select the next client <b>before</b> shooting. Check each shot. Mark done when the client is finished.</td><td>Mark done every client. Clear shots waiting on the laptop. Stop Auto-send only after "nothing waiting".</td></tr>
+<tr><td><b>Chooser</b></td><td>Sign in. Open the Chooser list (Today).</td><td>Sit with each client, tick photos, add editor notes, Confirm. Send to edits.</td><td>Check For Edits shows nobody "changed" or "ready" unsent. Mark done clients with Done with photos.</td></tr>
+</table>
+
+<h1 id="s42">13. Function reference: what every button does</h1>
+<p>An A-to-Z look-up of the functions at each station. Where a function is explained in full elsewhere, the section is given.</p>
+
+<h2 id="s43">13.1 Kiosk</h2>
+<table>
+<tr><th>Function</th><th>What it does</th></tr>
+<tr><td>Start cards</td><td>Choose School (by level, when levels have their own packages) or Walk-in. A card with nothing behind it is hidden.</td></tr>
+<tr><td>Package card / details</td><td>Tap for the full package: frame, prints, poses, freebies, sample photos. <b>Compare packages</b> lays them side by side.</td></tr>
+<tr><td>Options</td><td>Gender and the package's choices (for example attire). Options never change the price.</td></tr>
+<tr><td>About you</td><td>Names (capitals), contact, student ID, school, level, course, section.</td></tr>
+<tr><td>Add-ons and payment</td><td>Hair &amp; Makeup, note for the makeup artist, Studio Extras, and whether the client plans to pay Full or a Downpayment (and how much now).</td></tr>
+<tr><td>Review and sign</td><td>Summary with <b>Edit</b> links, the Terms &amp; Conditions with the agree box, and the signature. Leaving this step clears the signature.</td></tr>
+<tr><td>Back / Next / total bar</td><td>Pinned to the bottom. Next only checks the current step; Submit checks everything and jumps to the step with an error.</td></tr>
+</table>
+
+<h2 id="s44">13.2 Cashier</h2>
+<table>
+<tr><th>Function</th><th>What it does</th></tr>
+<tr><td>Day filter</td><td>Today / All days / a date. Balances, Ready for Pickup, Refunds and any typed search always look at every day.</td></tr>
+<tr><td>Search</td><td>Words in any order: name, job order (00123 or 123), priority (#45), student ID, school, level, course, section.</td></tr>
+<tr><td>Hide filters</td><td>Folds the day and school rows away on this computer.</td></tr>
+<tr><td>Set price</td><td>Prices an add-on whose price is set at the counter, then goes on to payment.</td></tr>
+<tr><td>Pay now / Settle</td><td>Opens the payment window (section 3.2). First payment prints the job order; later ones print a receipt.</td></tr>
+<tr><td>Discount switch</td><td>In the payment window, before the first payment: percent or fixed pesos, with a reason (studio charges only).</td></tr>
+<tr><td>Print</td><td>Reprints the job order or the latest receipt. The paper choice (top third of a sheet or leftover piece) is saved per computer.</td></tr>
+<tr><td>Edit</td><td>Corrects client details, package, options, add-ons (added or removed), notes, makeup look. Logged. Not for cancelled orders.</td></tr>
+<tr><td>Add-on</td><td>Adds an item at the counter at its catalog price. The next receipt lists what was added.</td></tr>
+<tr><td>Frame price</td><td>Sets or changes the counter price and note of a counter-priced add-on.</td></tr>
+<tr><td>Priority ✎</td><td>Corrects the priority number; Swap exchanges two clients' numbers.</td></tr>
+<tr><td>Refund ₱…</td><td>Gives back an overpayment or what a cancelled order holds; prints the slip for the client to sign.</td></tr>
+<tr><td>Release</td><td>Hands the finished order over and records who collected it. Needs zero balance, shoot done, production ready.</td></tr>
+<tr><td>Notify</td><td>Records that the client was told the order is ready (they are also listed in Ready for Pickup).</td></tr>
+<tr><td>Cancel / Restore (⋯)</td><td>Cancels with a reason, or brings a cancelled order back. Delete exists only for a Pending order with no payment.</td></tr>
+<tr><td>Expense</td><td>Money paid from the drawer. Includes <b>Pay a wage</b> and <b>School share</b>.</td></tr>
+<tr><td>Cash taken</td><td>Money removed from the drawer that is not an expense. Includes the <b>Makeup staff share</b>.</td></tr>
+<tr><td>Close my day</td><td>Count the drawer and e-wallet totals; saved forever; difference needs a note.</td></tr>
+</table>
+
+<h2 id="s45">13.3 Makeup station</h2>
+<table>
+<tr><th>Function</th><th>What it does</th></tr>
+<tr><td>Unassigned tab</td><td>Paid clients waiting, in priority order, with their requested look and note.</td></tr>
+<tr><td>Claim client</td><td>The artist takes the client. Others can no longer take them.</td></tr>
+<tr><td>Start / Complete</td><td>Marks makeup begun, then done. Completion credits the artist for each service done and hands the client on to the photo queue.</td></tr>
+<tr><td>Search and filters</td><td>By name, priority, school, course and day.</td></tr>
+</table>
+
+<h2 id="s46">13.4 Photo Floor</h2>
+<table>
+<tr><th>Function</th><th>What it does</th></tr>
+<tr><td>Queue / Done tabs</td><td>Everyone waiting, in priority order, or finished clients. Filters beside the tabs.</td></tr>
+<tr><td>Select (card)</td><td>Puts the client on set and links the camera. The previous client's last shots go to the previous client first.</td></tr>
+<tr><td>Shoot too / Resume</td><td>Joins a client another camera is on; resumes sending after a pause.</td></tr>
+<tr><td>Open shots</td><td>Opens the on-set window with the gallery and resumes sending.</td></tr>
+<tr><td>Pause sending / Resume sending</td><td>Unlinks the camera without ending the client; shots wait on the laptop.</td></tr>
+<tr><td>Next shots are…</td><td>The shot type applied to the next pictures (for example Toga with cap).</td></tr>
+<tr><td>My shot menu</td><td>Chooses which shot types appear on your review screen.</td></tr>
+<tr><td>Check before sending</td><td>Switch: every shot is reviewed (Keep, a type, or Delete) before it is sent.</td></tr>
+<tr><td>Shots went to another client?</td><td>Moves shots between clients (section 4.8).</td></tr>
+<tr><td>Add photos from card</td><td>Uploads untethered shots, one file or a whole card.</td></tr>
+<tr><td>Mark done</td><td>Sends the last shots, frees the camera and closes the client's photography (section 4.7).</td></tr>
+<tr><td>Back to queue / Return to queue</td><td>Puts the client back in line without finishing.</td></tr>
+<tr><td>Re-shoot</td><td>Done tab: puts a finished client straight back on set (free).</td></tr>
+<tr><td>Delete / Restore / Retype (gallery)</td><td>Moves a shot to a deleted pile, brings it back, or changes its type. Nothing is erased.</td></tr>
+<tr><td>Auto-send panel</td><td>Choose the camera and folder, Start / Resume, send held shots, Move aside, see status and errors.</td></tr>
+</table>
+
+<h2 id="s47">13.5 Photo Chooser and For Edits</h2>
+<table>
+<tr><th>Function</th><th>What it does</th></tr>
+<tr><td>Client list and day record</td><td>Not yet selected / selected / all; Today, a date or All days; counts of Picked, Picked by hand and Sent to edits.</td></tr>
+<tr><td>Gallery tiles, View all, one by one</td><td>Three ways to view a client's photos. View all shows many at once; one by one shows full size.</td></tr>
+<tr><td>Tick / note</td><td>Choose a photo (within the package limit and one per shot type) and add a note for the editor (up to 500 characters).</td></tr>
+<tr><td>Chosen so far</td><td>A row of everything picked, including photos already in For Edits.</td></tr>
+<tr><td>Confirm</td><td>Saves the selection. Photos move between the selected and unselected folders; nothing is deleted.</td></tr>
+<tr><td>Reload gallery</td><td>Picks up new shots and keeps your ticks and notes.</td></tr>
+<tr><td>Done with photos</td><td>Closes photography for a client still on the floor. If the folder has no photos a reason is required.</td></tr>
+<tr><td>Picked by hand (no photos)</td><td>Records that a client chose from photos copied by hand, with a reason.</td></tr>
+<tr><td>Return to queue</td><td>Sends the client back to the Photo Floor as a logged re-shoot.</td></tr>
+<tr><td>Send to edits / Send all</td><td>Moves chosen photos and the notes file into FOR EDITS (one client, or every client of the day that can go).</td></tr>
+<tr><td>View photos (For Edits)</td><td>Read-only look at what was sent.</td></tr>
+</table>
+
+<h2 id="s48">13.6 Admin pages</h2>
+<table>
+<tr><th>Page</th><th>Main functions</th></tr>
+<tr><td>Analytics &amp; Overview</td><td>Money cards for Today / Month / All time, by school and package; MUA Payouts; Cashier Day Close; blind count switch; Export.</td></tr>
+<tr><td>Settlement &amp; Ledger</td><td>Every client's account; Reprint, Void, Unvoid, Refund, Void refund, sign a refund slip; ledger check and Recalculate.</td></tr>
+<tr><td>Expenses</td><td>Add, void and attach receipts to expenses; categories; Staff &amp; rates and Pay wages; School share; Cash taken and Makeup staff share; Studio book.</td></tr>
+<tr><td>Activity Log</td><td>Everything that changed, filtered by Money / Orders / Expenses / System, with search.</td></tr>
+<tr><td>Clients Directory</td><td>Search and filter every order; Edit (including the MUA billing fix and revenue review); Retake; Cancel / Restore; job order PDF; Ledger button.</td></tr>
+<tr><td>Production &amp; Pickup</td><td>Set production status for one or many orders; Undo release.</td></tr>
+<tr><td>Master Roster</td><td>Upload or paste a school's student list.</td></tr>
+<tr><td>Makeup &amp; Photo Selection</td><td>See and correct the makeup and Chooser queues.</td></tr>
+<tr><td>For Edits</td><td>See clients ready, sent or changed; send to edits.</td></tr>
+<tr><td>Camera Import</td><td>Add or edit cameras and folders; shot types; sender status; late shots kept on the server.</td></tr>
+<tr><td>Storage</td><td>Disk space, Storage cleanup and the Cleanup folder, database backups and Back up now.</td></tr>
+<tr><td>Packages &amp; Add-ons</td><td>Package builder (poses, frames, freebies, options, photos, levels), single items, saved poses, add-ons, export price list, Restore.</td></tr>
+<tr><td>Import from File</td><td>Read a flyer photo, Excel, Word or text into drafts you review.</td></tr>
+<tr><td>Schools &amp; Courses</td><td>Schools, levels, courses and sections.</td></tr>
+<tr><td>Client Types &amp; Sessions</td><td>Turn School / Walk-in on or off, walk-in session types and terms, school levels shown at the kiosk.</td></tr>
+<tr><td>Staff Accounts</td><td>Create, disable and change accounts and roles; the cashier money rights switch.</td></tr>
+<tr><td>QR Code Generator</td><td>Client, Staff and Wi-Fi codes; saved codes.</td></tr>
+<tr><td>Owner Online</td><td>Shows whether the home-access sync is running.</td></tr>
+<tr><td>DEV CON</td><td>Wipe test clients, MUA station switch, chooser limit override. Not for real business days.</td></tr>
+</table>
+
+<h1 id="s49">14. Roles and keyboard shortcuts</h1>
+<h2 id="s50">14.1 Who can do what</h2>
+<table>
+<tr><th>Role</th><th>Station(s)</th><th>Also allowed</th><th>Never allowed</th></tr>
+<tr><td>Admin</td><td>Everything</td><td>Prices, exports, voids, refund voids, undo release, accounts, DEV CON</td><td>Delete payments, refunds, expenses or the activity log (they can only be voided)</td></tr>
+<tr><td>Cashier</td><td>Cashier</td><td>Edit paid and unpaid orders, add-ons, refunds, expenses, cash taken, close own day</td><td>Change prices of the catalog, export, void a payment (admin does), change the workflow</td></tr>
+<tr><td>Photographer</td><td>Photo Floor</td><td>Delete, restore and retype their own shots; free re-shoot; move their shots</td><td>Change another photographer's shots; see money</td></tr>
+<tr><td>Makeup artist</td><td>Makeup</td><td>Claim, start and complete clients</td><td>See payments</td></tr>
+<tr><td>Chooser</td><td>Photo Chooser, For Edits</td><td>Send to edits, close photography, picked by hand</td><td>See payments; change the catalog</td></tr>
+</table>
+<div class="note">If a button is missing, the account is not allowed to use it. Cashier refunds and discounts on paid orders can be limited to chosen cashiers (Staff Accounts).</div>
+
+<h2 id="s51">14.2 Keyboard shortcuts</h2>
+<table>
+<tr><th>Where</th><th>Key</th><th>Does</th></tr>
+<tr><td>Any window</td><td>Esc</td><td>Closes the top window (not while it is busy saving)</td></tr>
+<tr><td>Payment window</td><td>Enter</td><td>Confirms, or takes you to the field that blocks Confirm</td></tr>
+<tr><td>Photo review (one by one)</td><td>Enter</td><td>Keep the shot as it arrived</td></tr>
+<tr><td>Photo review</td><td>1–9, 0</td><td>Set the shot's type from your menu</td></tr>
+<tr><td>Photo review</td><td>Delete</td><td>Delete the shot (recoverable)</td></tr>
+<tr><td>Photo review</td><td>H</td><td>Hide or show the menu</td></tr>
+<tr><td>Photo review</td><td>Esc</td><td>Pause reviewing</td></tr>
+<tr><td>Photo viewer</td><td>F</td><td>Load the full-size original to check focus</td></tr>
+<tr><td>Photo viewer</td><td>Mouse wheel, + / −, double-click</td><td>Zoom (up to 8×); double-click zooms 2.5×. Drag to move. Fit resets.</td></tr>
+<tr><td>Chooser View all</td><td>← →</td><td>Previous or next page of photos</td></tr>
+</table>
+
+<h1 id="s52">15. Words used in StudioFlow</h1>
 <table>
 <tr><th>Word</th><th>Meaning</th></tr>
 <tr><td>Job order (JO)</td><td>The client's order, numbered 00001… when first paid</td></tr>
