@@ -4,14 +4,18 @@ import type { PaymentRecord } from '../../types';
 import { STUDIO_INFO } from '../../constants/studio';
 import { formatJobOrderNo, formatQueueNumber } from '../../utils/formatters';
 import {
-  jobOrderChangeRows, signedPeso, lessDiscountLabel, orderDiscountCell, orderExtras, orderMuaExtras, orderPartsLine, receiptRevenueLine,
+  jobOrderChangeRows, paymentRowsAt, signedPeso, lessDiscountLabel, orderDiscountCell, orderExtras, orderMuaExtras, orderPartsLine, receiptRevenueLine,
   isCounted, isComplimentarySettlement, jobOrderMarks, methodLabel, soldPackagePrice, paymentTypeLabel, peso, receiptDate, receiptLabel, signatureUrl, statusLabel, visiblePayments, profileCells,
   type ReceiptData,
 } from './receiptData';
 
 /* Ink saver: outlines only, no solid fills. */
 /** Rows that fit the payment table on a half sheet. Older rows are summarized. */
-const MAX_ROWS = 4;
+/** Each step of squeezing a crowded half sheet: layout density, and how much the tables give way (see paymentRowsAt). */
+const SQUEEZE_STEPS = [
+  { density: 0, fit: 0 }, { density: 1, fit: 0 }, { density: 2, fit: 0 },
+  { density: 2, fit: 1 }, { density: 2, fit: 2 }, { density: 2, fit: 3 }, { density: 3, fit: 3 },
+];
 
 /**
  * One letter sheet (8.5 × 11 in) cut crosswise: customer claim stub on top,
@@ -36,17 +40,20 @@ const JobOrderHalf: React.FC<{ data: ReceiptData; cashierName: string; copy: 'cu
   const extras = orderExtras(reg);
   const muaExtras = orderMuaExtras(reg);
   const discountCell = orderDiscountCell(reg);
-  const changes = jobOrderChangeRows(data);
   // Many add-ons: when the half overflows its 5.5 in, step to a tighter layout until it fits
   // (1: tighter lines and smaller terms, 2: three columns of add-ons, 3: smallest terms; the studio copy uses part of its blank inch).
   const sectionRef = useRef<HTMLElement>(null);
-  const [density, setDensity] = useState(0);
+  // Steps of squeezing: tighter lines, three columns of add-ons, then the payment and changes tables give way
+  // (changes in one row each, fewer payments), and only last the smallest terms. The terms are never left out.
+  const [step, setStep] = useState(0);
   useLayoutEffect(() => {
     const section = sectionRef.current;
-    if (section && density < 3 && section.scrollHeight > section.clientHeight + 1) setDensity(density + 1);
-  }, [density, data]);
+    if (section && step < SQUEEZE_STEPS.length - 1 && section.scrollHeight > section.clientHeight + 1) setStep(step + 1);
+  }, [step, data]);
+  const { density, fit } = SQUEEZE_STEPS[step];
+  const changes = jobOrderChangeRows(data, true, fit >= 1);
   const crowded = density >= 1;
-  const { rows, hidden } = visiblePayments(payments, MAX_ROWS);
+  const { rows, hidden } = visiblePayments(payments, paymentRowsAt(fit));
   const latest = [...payments].reverse().find(isCounted);
   const credit = reg.status === 'cancelled' ? 0 : discountCents(reg) / 100;
   const settled = reg.balance <= 0 && reg.paid_amount + credit > 0;
@@ -161,7 +168,7 @@ const JobOrderHalf: React.FC<{ data: ReceiptData; cashierName: string; copy: 'cu
               </tr>
               {changes.map((row, index) => (
                 <tr key={index} className="font-bold">
-                  <td colSpan={isCustomer ? 5 : 6} className={`border border-[#0a0a0a] px-[5px] py-[2px] text-[9px] ${row.balance ? 'border-t-2 text-right font-black uppercase tracking-wider' : ''}`}>
+                  <td colSpan={isCustomer ? 5 : 6} className={`border border-[#0a0a0a] px-[5px] py-[2px] text-[9px] max-w-0 truncate ${row.balance ? 'border-t-2 text-right font-black uppercase tracking-wider' : ''}`}>
                     {!row.balance && <span className="mr-[6px] font-mono text-[7.5px] font-bold uppercase text-[#555]">{row.when}</span>}{row.what}
                   </td>
                   <td className={`border border-[#0a0a0a] px-[5px] py-[2px] text-right font-mono whitespace-nowrap ${row.balance ? 'border-t-2 text-[11px] font-black' : 'text-[9.5px]'}`}>

@@ -255,7 +255,7 @@ export function jobOrderAdjustments(data: ReceiptData, currency = true): string[
 
 /** Items, package and fee changes logged on the order in (start, end]. */
 /** One change to the order after it was sold: the words, and what it did to the amount due (pesos, signed). */
-export interface ChangeEntry { what: string; amount: number | null; text: string }
+export interface ChangeEntry { what: string; amount: number | null; text: string; short: string }
 
 function changeEntries(reg: Registration, start: number, end: number, currency: boolean): ChangeEntry[] {
   const changes = reg.order_changes;
@@ -270,11 +270,11 @@ function changeEntries(reg: Registration, start: number, end: number, currency: 
     const at = timeOf(change.at);
     if (!(at > start && at <= end)) continue;
     for (const item of change.added ?? []) {
-      out.push({ what: `Added ${item.name}`, amount: item.amount, text: `${item.name} ${peso(item.amount, currency)}` });
+      out.push({ what: `Added ${item.name}`, amount: item.amount, text: `${item.name} ${peso(item.amount, currency)}`, short: `+ ${item.name}` });
     }
     // Taken off the order: the balance column drops by it, so say so.
     for (const item of change.removed ?? []) {
-      out.push({ what: `Removed ${item.name}`, amount: -item.amount, text: `${minus} Removed ${item.name} ${peso(item.amount, currency)}` });
+      out.push({ what: `Removed ${item.name}`, amount: -item.amount, text: `${minus} Removed ${item.name} ${peso(item.amount, currency)}`, short: `${minus} ${item.name}` });
     }
     // What the order's charges moved by (the discount credit is not a charge), less what the lines name.
     const credit = change.discount ? Math.round((change.discount.to - change.discount.from) * 100) : 0;
@@ -283,12 +283,14 @@ function changeEntries(reg: Registration, start: number, end: number, currency: 
     if (change.package?.to) {
       // The package's own price change is what is left once the add-ons and fees that moved with it are taken out.
       const move = `${change.package.from ? `${change.package.from} ${to} ` : `${to} `}${change.package.to}`;
-      out.push({ what: `Package ${move}`, amount: rest / 100, text: `Package ${move}${rest ? ` (${signed(rest)})` : ''}` });
+      out.push({ what: `Package ${move}`, amount: rest / 100, text: `Package ${move}${rest ? ` (${signed(rest)})` : ''}`, short: `Package ${to} ${change.package.to}` });
     } else if (rest) {
       // A price set or changed on an item already on the order (a counter-priced frame): the balance moved by it.
       const item = change.item;
       const named = item && item.from != null;
+      const label = named ? `${item.name} price ${peso(item.from, currency)} ${to} ${peso(item.to, currency)}` : 'Price adjusted';
       out.push({
+        short: label,
         what: named ? `${item.name} price ${peso(item.from, currency)} ${to} ${peso(item.to, currency)}` : 'Price adjusted',
         amount: rest / 100,
         text: named ? `${item.name} price ${peso(item.from, currency)} ${to} ${peso(item.to, currency)}` : `Price adjusted (${signed(rest)})`,
@@ -298,7 +300,7 @@ function changeEntries(reg: Registration, start: number, end: number, currency: 
       const label = change.kind === 'retake_fee' ? 'Retake fee' : 'Other fees';
       const up = change.fees.to > change.fees.from;
       const amount = Math.abs(change.fees.to - change.fees.from);
-      out.push({ what: up ? label : `${label} lowered`, amount: up ? amount : -amount,
+      out.push({ short: up ? `+ ${label}` : `${minus} ${label}`, what: up ? label : `${label} lowered`, amount: up ? amount : -amount,
         text: up ? `${label} ${peso(amount, currency)}` : `${minus} ${label} ${peso(amount, currency)}` });
     }
   }
@@ -325,13 +327,13 @@ export function addedAddOnNames(before: unknown, after: unknown): string[] {
 const timeOf = (value: string) => Date.parse(value.includes('T') ? value : value.replace(' ', 'T'));
 
 /** A row of the "order changes" table on the job order: when it happened, what changed, and by how much the amount due moved. */
-export interface ChangeRow { when: string; what: string; amount: number | null; /** The closing row of a group: the amount due once these changes are in. */ balance?: boolean }
+export interface ChangeRow { when: string; what: string; amount: number | null; /** The closing row of a group: the amount due once these changes are in. */ balance?: boolean; short?: string }
 
 /**
  * Everything that changed on the order after a payment was recorded (items, package, prices, discount),
  * one row each, so the payment table's balance column can be reconciled with the current balance.
  */
-export function jobOrderChangeRows(data: ReceiptData, currency = true): ChangeRow[] {
+export function jobOrderChangeRows(data: ReceiptData, currency = true, compact = false): ChangeRow[] {
   const counted = data.payments.filter(isCounted).sort((a, b) => timeOf(a.created) - timeOf(b.created));
   const reg = data.registration;
   const rows: ChangeRow[] = [];
@@ -341,13 +343,13 @@ export function jobOrderChangeRows(data: ReceiptData, currency = true): ChangeRo
   };
   // After each group, what is now due: the balance the next payment was taken against (as printed above).
   const close = (from: number, when: string, due: number | null | undefined) => {
-    if (rows.length > from && due != null) rows.push({ when, what: 'New balance due', amount: due, balance: true });
+    if (rows.length > from && due != null) rows.push({ when, what: 'Balance due after these changes', amount: due, balance: true });
   };
   counted.forEach((payment, index) => {
     if (index === 0) return;
     const when = `Before ${receiptLabel(payment)}`;
     const from = rows.length;
-    for (const entry of changeEntries(reg, timeOf(counted[index - 1].created), timeOf(payment.created), currency)) rows.push({ when, what: entry.what, amount: entry.amount });
+    for (const entry of changeEntries(reg, timeOf(counted[index - 1].created), timeOf(payment.created), currency)) rows.push({ when, what: entry.what, amount: entry.amount, short: entry.short });
     const discount = paymentDiscount(payment, data.payments);
     discountRow(when, discount?.amount ?? 0, discount?.reason ?? '');
     close(from, when, payment.balance_before);
@@ -356,12 +358,31 @@ export function jobOrderChangeRows(data: ReceiptData, currency = true): ChangeRo
   if (last && reg.status !== 'cancelled') {
     const when = `After ${receiptLabel(last)}`;
     const from = rows.length;
-    for (const entry of changeEntries(reg, timeOf(last.created), Infinity, currency)) rows.push({ when, what: entry.what, amount: entry.amount });
+    for (const entry of changeEntries(reg, timeOf(last.created), Infinity, currency)) rows.push({ when, what: entry.what, amount: entry.amount, short: entry.short });
     discountRow(when, (discountCents(reg) - snapshotCents(last)) / 100, reg.revenue_discount?.reason ?? '');
     close(from, when, reg.balance);
   }
-  return rows;
+  return compact ? compactChangeRows(rows) : rows;
 }
+
+/** A crowded stub: each group's changes become one row ("+ Hair Only · − Grooming") with their net amount. */
+function compactChangeRows(rows: ChangeRow[]): ChangeRow[] {
+  const out: ChangeRow[] = [];
+  for (const row of rows) {
+    const last = out.at(-1);
+    if (!row.balance && last && !last.balance && last.when === row.when) {
+      last.what += ` · ${row.short ?? row.what}`;
+      last.amount = (last.amount ?? 0) + (row.amount ?? 0);
+    } else out.push({ ...row, what: row.balance ? row.what : (row.short ?? row.what) });
+  }
+  return out;
+}
+
+/**
+ * How many payment rows a crowded stub keeps at each step of squeezing (0: everything, 1: the changes in one row each,
+ * 2 and 3: fewer payments too). The terms and conditions always print in full: the table gives way, never the terms.
+ */
+export const paymentRowsAt = (fit: number) => [4, 4, 3, 2][Math.min(3, fit)];
 
 /** An amount with its sign for the changes table ("+₱600.00", "−₱150.00"); plain text in the PDF. */
 export const signedPeso = (amount: number | null, currency = true) => amount == null ? '' : `${amount < 0 ? (currency ? '−' : '-') : '+'}${peso(Math.abs(amount), currency)}`;

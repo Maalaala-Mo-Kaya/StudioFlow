@@ -5,7 +5,7 @@ import { STUDIO_INFO } from '../../constants/studio';
 import { pb } from '../../db/pocketbase';
 import { formatJobOrderNo, formatQueueNumber } from '../../utils/formatters';
 import {
-  jobOrderChangeRows, signedPeso, lessDiscountLabel, orderDiscountCell, orderExtras, orderMuaExtras, orderPartsLine, receiptRevenueLine,
+  jobOrderChangeRows, paymentRowsAt, signedPeso, lessDiscountLabel, orderDiscountCell, orderExtras, orderMuaExtras, orderPartsLine, receiptRevenueLine,
   changesLabel, isCounted, isComplimentarySettlement, jobOrderMarks, paymentAdditions, paymentDiscount, soldPackagePrice, loadReceiptData, loadRefundSignature, methodLabel, paymentTypeLabel, peso, receiptDate, receiptLabel, refundAcknowledgment, refundFigures, signatureUrl, statusLabel,
   visiblePayments, profileCells, profileLine,
   type ReceiptData, type ReceiptPaper, type RefundSlipData,
@@ -180,11 +180,14 @@ function drawJobOrderHalf(doc: jsPDF, data: ReceiptData, copy: 'customer' | 'stu
   // A cancelled order has one more line (money held by the studio), so its box is taller.
   const extra = (cancelled ? 0.2 : 0) + grow;
   // The payment table beside it: rows, then what changed between payments (so its balance column adds up).
-  const { rows, hidden } = visiblePayments(payments);
-  const changes = jobOrderChangeRows(data, false);
-  const tableH = 0.15 + Math.max(1, rows.length) * 0.17 + (hidden > 0 ? 0.11 : 0) + (changes.length ? 0.14 + changes.length * 0.15 : 0) + 0.13;
-  // Height of the payments + totals band: the taller of the two.
-  const band = Math.max(1.02 + extra, tableH + 0.04);
+  // A crowded half squeezes the tables (changes in one row each, fewer payments) before the terms get any smaller.
+  const tablesAt = (fit: number) => {
+    const shown = visiblePayments(payments, paymentRowsAt(fit));
+    const changes = jobOrderChangeRows(data, false, fit >= 1);
+    const tableH = 0.15 + Math.max(1, shown.rows.length) * 0.17 + (shown.hidden > 0 ? 0.11 : 0) + (changes.length ? 0.14 + changes.length * 0.15 : 0) + 0.13;
+    // Height of the payments + totals band: the taller of the two.
+    return { ...shown, changes, band: Math.max(1.02 + extra, tableH + 0.04) };
+  };
 
   // The studio copy sits at the bottom of the page: keep 1 in blank so printer margins never cut the last lines.
   const footerY = top + 5.5 - (isCustomer ? 0.24 : 1.0);
@@ -214,10 +217,14 @@ function drawJobOrderHalf(doc: jsPDF, data: ReceiptData, copy: 'customer' | 'stu
     + (muaExtras.length ? 0.14 + rowsIn(muaExtras.length, l.cols) * l.lineH + (l.partsOnTitle ? 0.03 : 0.12) : 0);
   const minimumTerms = isCustomer ? termsAt(5.6) : null;
   // Under the add-ons: payments and totals, sign-offs, then the terms (customer) or one line (studio).
-  const fits = (l: Layout) => cy + boxHeight(l) + 0.07 + band + l.signGap + 0.2
+  const fits = (l: Layout, bandH: number) => cy + boxHeight(l) + 0.07 + bandH + l.signGap + 0.2
     + (minimumTerms ? 0.21 + (minimumTerms.perColumn - 1) * minimumTerms.lineH : 0.2)
     <= footerY - (isCustomer ? 0.14 : 0.1);
-  const layout = layouts.find(fits) ?? layouts[layouts.length - 1];
+  // The first plan that leaves the terms room: tighter add-ons, then the tables give way, then three columns.
+  const plans: Array<[number, number]> = [[0, 0], [1, 0], [1, 1], [1, 2], [1, 3], [2, 3]];
+  const [layoutAt, fitAt] = plans.find(([l, f]) => fits(layouts[l], tablesAt(f).band)) ?? plans[plans.length - 1];
+  const layout = layouts[layoutAt];
+  const { rows, hidden, changes, band } = tablesAt(fitAt);
   const addOnsH = boxHeight(layout);
   box(doc, x, cy, w, addOnsH);
   const columnW = (w - 0.12 - layout.gap * (layout.cols - 1)) / layout.cols;
