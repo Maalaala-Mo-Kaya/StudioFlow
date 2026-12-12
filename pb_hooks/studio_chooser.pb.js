@@ -124,7 +124,7 @@ routerAdd("GET", "/api/studioflow/chooser-summary", (e) => {
   e.app.db().newQuery(`SELECT
       COALESCE(SUM(CASE WHEN COALESCE(r.photo_selection, '') NOT IN ('', 'null', '[]') AND ${within(pickedAt)} THEN 1 ELSE 0 END), 0) AS picked,
       COALESCE(SUM(CASE WHEN COALESCE(json_extract(${plan}, '$.closed.noPhotos'), 0) = 1
-        AND ${within(`json_extract(${plan}, '$.closed.at')`)} THEN 1 ELSE 0 END), 0) AS byHand,
+        AND ${within(`COALESCE(json_extract(${plan}, '$.closed.noPhotosAt'), json_extract(${plan}, '$.closed.at'))`)} THEN 1 ELSE 0 END), 0) AS byHand,
       COALESCE(SUM(CASE WHEN COALESCE(json_extract(${edits}, '$.moved'), 0) = 1 AND COALESCE(json_extract(${edits}, '$.pending'), 0) = 0
         AND ${within(`json_extract(${edits}, '$.at')`)} THEN 1 ELSE 0 END), 0) AS sent
     FROM registrations r WHERE r.status != 'cancelled'`).bind(bind).one(tally);

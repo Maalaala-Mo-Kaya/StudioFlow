@@ -508,16 +508,16 @@ function retag(app, id, auth, photo, rawCode) {
 // again. Only released and cancelled orders are closed. Each re-shoot is logged in
 // registrations.photo_reshoots.
 // The reason is optional (photographers re-shoot freely); it is still logged when given.
-function reshoot(app, id, auth, rawReason, taskId) {
+function reshoot(app, id, auth, rawReason, taskId, roles = ["admin", "photographer"]) {
   const reason = String(rawReason || "").trim() || "Re-shoot";
   if (reason.length > 300) throw new BadRequestError("Keep the reason under 300 characters.");
   const photography = require(__hooks + "/studio_photography.js");
-  workflow.staff(app, auth, ["admin", "photographer"]);
+  workflow.staff(app, auth, roles);
   // A selection left half-saved (the Chooser's tab closed mid-transfer) is finished first.
   let stuck = "";
   try { require(__hooks + "/studio_photo_selection.js").recover(app, id); } catch (error) { stuck = String(error?.message || error); }
   const result = workflow.withRegistration(app, id, (tx, record) => {
-    const account = workflow.staff(tx, auth, ["admin", "photographer"]);
+    const account = workflow.staff(tx, auth, roles);
     const status = record.getString("status");
     if (status === "released" || status === "cancelled") {
       throw new ApiError(409, "Released and cancelled orders can't be re-shot.");

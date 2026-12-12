@@ -83,7 +83,7 @@ function cameraName(app, station) {
  * it sent the client's last shots and moved off them: its own count of the client's shots it still holds.
  * It stands in for that laptop's heartbeat (no waiting for the next one); 0 closes at once, more refuses.
  */
-function setDone(app, id, auth, done, force = false, report = null) {
+function setDone(app, id, auth, done, force = false, report = null, reason = "") {
   // The photographer may mark a client done (Mark done on the Photo Floor, after their camera moved
   // off them); putting one back on the floor stays with the Chooser and the admin (a photographer
   // re-shoots through the re-shoot route instead).
@@ -126,34 +126,57 @@ function setDone(app, id, auth, done, force = false, report = null) {
       // Kept inside `closed`, so a re-shoot or retake (which clear it) puts them back to "not yet".
       const byHand = ["admin", "chooser"].includes(account.getString("role"))
         && require(__hooks + "/studio_photo_selection.js").photoCount(tx, record) === 0;
-      plan.closed = { at: now, by: account.id, by_name: name, ...(byHand ? { noPhotos: true } : {}) };
+      // Recording a client as picked by hand always says why (the Chooser asks).
+      const why = String(reason || "").trim().slice(0, 300);
+      if (byHand && !why) throw new BadRequestError("This client has no photos in their folder. Say why they are done (for example: picked by hand from photos copied from the camera).");
+      plan.closed = { at: now, by: account.id, by_name: name, ...(byHand ? { noPhotos: true, noPhotosAt: now, reason: why } : {}) };
       record.set("photography", plan);
       record.set("status", "done_shooting");
       if (["", "pending_shoot"].includes(record.getString("photo_status"))) record.set("photo_status", "shot_raw");
       tx.save(record);
       return { done: true, ...(byHand ? { noPhotos: true } : {}) };
     }
-    if (status !== "done_shooting") throw new ApiError(409, "This client is still on the Photo Floor.");
-    if (!["", "none", "pending_framing"].includes(record.getString("framing_status"))) {
-      throw new ApiError(409, "Production has started on this order, so it can't go back to the Photo Floor here.");
-    }
-    if (!workflow.paymentEligible(record)) throw new ApiError(409, "Only paid clients can go back to the Photo Floor.");
-    // Back on the floor: its assigned sessions (if any) are open again, so the status can follow.
-    for (const task of plan.tasks || []) {
-      if (task.removedAt) continue;
-      task.status = "pending";
-      delete task.completedAt;
-    }
-    plan.reopened = { at: new Date().toISOString(), by: account.id, by_name: name };
-    delete plan.closed;
-    record.set("photography", plan);
-    record.set("status", "shooting");
-    if (record.getString("photo_status") === "shot_raw") record.set("photo_status", "pending_shoot");
-    tx.save(record);
+    // Back on the floor: a re-shoot (the Chooser's Return to queue). It is logged in photo_reshoots, which
+    // also files the client under today's queue (an earlier priority day would hide them), and it works
+    // at any stage before release: the client's picks stay, production goes back to In production.
+    return null;
+  });
+  if (result === null) {
+    require(__hooks + "/studio_shoot_review.js").reshoot(app, id, auth, reason || "Returned to the queue by the Chooser", null, ["admin", "chooser"]);
     return { done: false };
+  }
+  require(__hooks + "/studio_station_events.js").notify(app);
+  return result;
+}
+
+/**
+ * A client already done (photography closed) whose folder holds no photo: the Chooser records that
+ * they picked by hand, with the reason. Same record as closing them with no photos (closed.noPhotos).
+ */
+function pickByHand(app, id, auth, reason) {
+  const account = workflow.staff(app, auth, ["admin", "chooser"]);
+  const why = String(reason || "").trim().slice(0, 300);
+  if (!why) throw new BadRequestError("Say why this client has no photos to choose from.");
+  const result = workflow.withRegistration(app, id, (tx, record) => {
+    if (!workflow.finishedShoot.includes(record.getString("status")) || record.getString("status") === "released") {
+      throw new ApiError(409, "Only clients done with photography (not yet released) can be recorded as picked by hand.");
+    }
+    if (!record.getBool("shoot_completed")) throw new ApiError(409, "This client's photography is not closed.");
+    const saved = workflow.json(record, "photo_selection");
+    if (Array.isArray(saved) && saved.length) throw new ApiError(409, "This client already chose photos.");
+    const count = require(__hooks + "/studio_photo_selection.js").photoCount(tx, record);
+    if (count < 0) throw new ApiError(503, "The photo folder could not be read. Try again when storage is available.");
+    if (count > 0) throw new ApiError(409, "This client has photos in their folder: open the photo selection instead.");
+    const plan = workflow.json(record, "photography") || { sources: {}, tasks: [] };
+    const now = new Date().toISOString();
+    const by = account.getString("name") || account.getString("username");
+    plan.closed = { ...(plan.closed || { at: now, by: account.id, by_name: by }), noPhotos: true, noPhotosAt: now, reason: why, picked_by: account.id, picked_by_name: by };
+    record.set("photography", plan);
+    tx.save(record);
+    return { ok: true, noPhotos: true };
   });
   require(__hooks + "/studio_station_events.js").notify(app);
   return result;
 }
 
-module.exports = { laptopShots, setDone };
+module.exports = { laptopShots, pickByHand, setDone };

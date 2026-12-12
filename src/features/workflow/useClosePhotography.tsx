@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ClientResponseError } from 'pocketbase';
 import { pb } from '../../db/pocketbase';
 import { workflowApi, workflowError } from '../../hooks/useWorkflowData';
@@ -70,11 +70,14 @@ export function useClosePhotography(onClosed: () => void) {
   const [closing, setClosing] = useState(false);
   const [ask, setAsk] = useState<{ id: string; name: string; message: string } | null>(null);
   const [problem, setProblem] = useState<{ id: string; name: string; problem: string; fix: string[] } | null>(null);
+  // Why a client with no photos is closed (picked by hand): kept for the retry and "close anyway" sends.
+  const reasonFor = useRef<{ id: string; reason: string }>({ id: '', reason: '' });
 
   /** `laptop`: this laptop's own report for its camera (Mark done), so the server needn't wait for its heartbeat. */
   const send = (id: string, force: boolean, laptop?: { station: string; held: number }) =>
     pb.send<{ noPhotos?: boolean }>(`${workflowApi}/photography-done/${id}`, {
-      method: 'POST', requestKey: null, body: { done: true, ...(force ? { force } : {}), ...(laptop ? { laptop } : {}) },
+      method: 'POST', requestKey: null,
+      body: { done: true, ...(force ? { force } : {}), ...(laptop ? { laptop } : {}), ...(reasonFor.current.id === id && reasonFor.current.reason ? { reason: reasonFor.current.reason } : {}) },
     });
 
   const done = (name: string, byHand = false) => {
@@ -89,7 +92,8 @@ export function useClosePhotography(onClosed: () => void) {
    * `settle`: the camera has just moved off them (Mark done on the Photo Floor): while its laptop is
    * still reporting in, ask again every second instead of showing the refusal.
    */
-  const close = async (id: string, name: string, settle = false, laptop?: { station: string; held: number }) => {
+  const close = async (id: string, name: string, settle = false, laptop?: { station: string; held: number }, reason?: string) => {
+    if (reason !== undefined) reasonFor.current = { id, reason: reason.trim() };
     setClosing(true);
     const started = Date.now();
     let result: { noPhotos?: boolean } = {};

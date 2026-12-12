@@ -18,10 +18,10 @@ import { clampDay, useStudioCalendar } from '../../hooks/useStudioCalendar';
 import { DataTable, tableActions, tableFilterControl, type DataTableColumn } from '../../components/common/DataTable';
 import { TablePagination } from '../../components/common/TablePagination';
 import { Modal } from '../../components/common/Modal';
+import { ConfirmModal } from '../../components/common/ConfirmModal';
 import { SearchableSelect } from '../../components/common/SearchableSelect';
 import { StationTabs } from './StationTabs';
 import { useClosePhotography } from './useClosePhotography';
-import { ConfirmModal } from '../../components/common/ConfirmModal';
 import { stationButton, stationCard, StationLayout, StationStudentDetails, type StationStudent } from './StationLayout';
 
 const availability = {
@@ -48,6 +48,8 @@ interface ChooserStudent extends StationStudent {
   unselectedCount: number;
   /** Still on the Photo Floor: new photos keep arriving (the Chooser marks the client done after Send to edits). */
   onFloor?: boolean;
+  /** Recorded as picked by hand (no photos in the folder): why, who and when. */
+  handPick?: { reason: string; byName: string; at: string };
 }
 interface Photo {
   id: string;
@@ -157,7 +159,9 @@ export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
   // offline laptop may be passed over on purpose (useClosePhotography).
   const { close: closePhotography, closing, dialog: closeDialog } = useClosePhotography(refresh);
   // Done with photos for a client who has no photo in their folder: asked first, since it takes them off the Photo Floor.
-  const [noShotsAsk, setNoShotsAsk] = useState<{ id: string; name: string } | null>(null);
+  // Return to queue: a client done with photography goes back on the Photo Floor (a re-shoot, their picks stay).
+  const [returnAsk, setReturnAsk] = useState<{ id: string; name: string } | null>(null);
+  const [noShotsAsk, setNoShotsAsk] = useState<{ id: string; name: string; onFloor: boolean } | null>(null);
   const schools = filters.data?.schools ?? [];
   const chosenSchool = schools.find((item) => item.id === school);
   const filtered = !!(search.trim() || done !== 'not_selected' || school || course || filter || dayMode);
@@ -332,12 +336,31 @@ export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
                 {chooserActions(student)}
                 {student.onFloor && (
                   <button type="button" className={stationButton} disabled={closing} onClick={() => {
-                    if (['empty', 'missing'].includes(student.availability)) setNoShotsAsk({ id: student.id, name: student.name });
+                    if (['empty', 'missing'].includes(student.availability)) setNoShotsAsk({ id: student.id, name: student.name, onFloor: true });
                     else void closePhotography(student.id, student.name);
                   }}
                     title="The client has all their photos: close the photography (they leave the Photo Floor)">
                     {closing ? 'Saving…' : 'Done with photos'}
                   </button>
+                )}
+                {/* Done with photography but nothing in the folder: the client picked by hand. */}
+                {!student.onFloor && ['empty', 'missing'].includes(student.availability) && student.selectionState === 'awaiting' && (
+                  <button type="button" className={stationButton} onClick={() => setNoShotsAsk({ id: student.id, name: student.name, onFloor: false })}
+                    title="No photos in the folder: record that the client picked by hand, with the reason">
+                    Picked by hand (no photos)
+                  </button>
+                )}
+                {student.photographyComplete && (
+                  <button type="button" className={stationButton} onClick={() => setReturnAsk({ id: student.id, name: student.name })}
+                    title="Put the client back in the Photo Floor queue to be shot again (what they picked stays)">
+                    Return to queue
+                  </button>
+                )}
+                {student.handPick && (
+                  <p className="m-0 border border-emerald-600/40 p-2 text-xs">
+                    <strong>Picked by hand.</strong> {student.handPick.reason || 'No reason was saved.'}
+                    <span className="block text-neutral-600">{[student.handPick.byName, student.handPick.at && new Date(student.handPick.at).toLocaleString()].filter(Boolean).join(' · ')}</span>
+                  </p>
                 )}
               </div>
               </Modal>
@@ -350,12 +373,71 @@ export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
         </>)}
       </>}
       {closeDialog}
-      <ConfirmModal isOpen={!!noShotsAsk} title={noShotsAsk ? `${noShotsAsk.name} has no photos yet` : ''}
-        message="No shot of this client is in their folder. Done with photos takes them off the Photo Floor and records them as already picked (they chose by hand, from photos copied from the camera). If they still need to be shot, cancel; a client marked done by mistake can be put back with Re-shoot."
-        confirmText="Yes, picked by hand" cancelText="Not yet"
-        onConfirm={() => { if (noShotsAsk) void closePhotography(noShotsAsk.id, noShotsAsk.name); }}
-        onClose={() => setNoShotsAsk(null)} />
+      <ConfirmModal isOpen={!!returnAsk} title={returnAsk ? `Return ${returnAsk.name} to the queue?` : ''}
+        message="The client goes back on the Photo Floor to be shot again, listed under today's queue. What they picked stays picked, and a picked-by-hand record is cleared. Production goes back to In production if it had finished."
+        confirmText="Return to queue" cancelText="Not yet"
+        onConfirm={async () => {
+          const ask = returnAsk;
+          setReturnAsk(null);
+          if (!ask) return;
+          try {
+            await pb.send(`${workflowApi}/photography-done/${ask.id}`, { method: 'POST', body: { done: false, reason: 'Returned to the queue by the Chooser' } });
+            toast.success(`${ask.name} is back in the Photo Floor queue.`);
+            setOpenId(null);
+            refresh();
+          } catch (error) {
+            toast.error(workflowError(error));
+          }
+        }}
+        onClose={() => setReturnAsk(null)} />
+      {noShotsAsk && (
+        <PickByHandModal ask={noShotsAsk} onClose={() => setNoShotsAsk(null)}
+          onSubmit={async (reason) => {
+            if (noShotsAsk.onFloor) { await closePhotography(noShotsAsk.id, noShotsAsk.name, false, undefined, reason); return; }
+            try {
+              await pb.send(`${workflowApi}/chooser/${noShotsAsk.id}/pick-by-hand`, { method: 'POST', body: { reason } });
+              toast.success(`${noShotsAsk.name} is recorded as already picked (by hand).`);
+              refresh();
+            } catch (error) {
+              toast.error(workflowError(error));
+              return;
+            }
+          }} />
+      )}
     </StationLayout>
+  );
+}
+
+const HAND_REASONS = ['Photos copied from the camera card', 'Client picked on the camera screen', 'Photos sent another way (flash drive, chat)'];
+
+/** Why a client with no photos in the folder counts as picked: asked every time, saved with the record. */
+function PickByHandModal({ ask, onClose, onSubmit }: { ask: { name: string; onFloor: boolean }; onClose: () => void; onSubmit: (reason: string) => Promise<void> }) {
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const ready = reason.trim().length >= 3;
+  return (
+    <Modal title={`${ask.name}: picked by hand`} icon={Images} size="md" busy={busy} onClose={onClose}
+      footer={<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <button type="button" className={stationButton} disabled={busy} onClick={onClose}>Not yet</button>
+        <button type="button" className={`${stationButton} bg-gold text-on-gold`} disabled={busy || !ready}
+          onClick={() => { setBusy(true); void onSubmit(reason.trim()).finally(() => { setBusy(false); onClose(); }); }}>
+          {busy ? 'Saving…' : ask.onFloor ? 'Done · picked by hand' : 'Record as picked by hand'}
+        </button>
+      </div>}>
+      <div className="space-y-3 text-sm">
+        <p className="m-0">No photo of this client is in their folder. This records them as <strong>already picked</strong>{ask.onFloor ? ' and takes them off the Photo Floor' : ''}: they chose by hand. If they still need to be shot, press Not yet.</p>
+        <div className="flex flex-wrap gap-2">
+          {HAND_REASONS.map((text) => (
+            <button key={text} type="button" onClick={() => setReason(text)} className={`${stationButton} text-[11px]`}>{text}</button>
+          ))}
+        </div>
+        <label className="block">
+          <span className="mb-1 block text-[11px] font-bold uppercase">Reason (required)</span>
+          <textarea value={reason} maxLength={300} rows={3} onChange={(event) => setReason(event.target.value)}
+            placeholder="Why are there no photos here?" className="w-full border border-neutral-400 bg-canvas px-2 py-1.5 text-sm" />
+        </label>
+      </div>
+    </Modal>
   );
 }
 

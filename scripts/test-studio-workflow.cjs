@@ -1730,6 +1730,10 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.deepEqual(await markDone(0), { done: true });
   // (Back on the floor, for the laptop cases below.)
   assert.deepEqual((await send(doneRoute, { method: 'POST', token: chooser.token, body: { done: false } })).payload, { done: false });
+  // Return to queue is a logged re-shoot: the client is filed under today's queue, whatever day their number is for.
+  const returned = (await send(records('registrations', pair.id), { token: admin })).payload;
+  assert.deepEqual([returned.status, returned.photography.closed, returned.photo_reshoots.at(-1).role], ['shooting', undefined, 'chooser']);
+  assert.match(returned.photo_reshoots.at(-1).reason, /Returned to the queue/);
   // Then the laptop goes offline (Wi-Fi down) before it says anything more: it may still hold shots of
   // the client, so closing waits, or goes ahead on purpose (late shots are then kept on the server).
   assert.equal((await pairBeat({ unsent: {} })).status, 200);
@@ -1757,9 +1761,13 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   await shoot(byHand, 'shooting');
   assert.ok(await chooserTabs('not_selected', byHand), 'Not picked yet while still being shot.');
   assert.ok(!await chooserTabs('selected', byHand));
-  const handClosed = (await send(`${api}/photography-done/${byHand.id}`, { method: 'POST', token: chooser.token, body: { done: true } })).payload;
+  // Recording a client as picked by hand always needs a reason.
+  await send(`${api}/photography-done/${byHand.id}`, { method: 'POST', token: chooser.token, body: { done: true }, status: 400 });
+  const handClosed = (await send(`${api}/photography-done/${byHand.id}`, { method: 'POST', token: chooser.token, body: { done: true, reason: 'Copied from the camera card' } })).payload;
   assert.deepEqual(handClosed, { done: true, noPhotos: true });
-  assert.equal((await chooserTabs('selected', byHand)).selectionState, 'done_no_photos');
+  const handItem = await chooserTabs('selected', byHand);
+  assert.equal(handItem.selectionState, 'done_no_photos');
+  assert.equal(handItem.handPick.reason, 'Copied from the camera card');
   assert.ok(!await chooserTabs('not_selected', byHand));
   assert.equal((await send(`${api}/chooser-summary?day=${handDay}`, { token: chooser.token })).payload.byHand, handBefore.byHand + 1);
   const handCounts = (await send(`${api}/chooser`, { token: chooser.token })).payload.counts;
@@ -1776,6 +1784,14 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   await shoot(markedDone, 'shooting');
   assert.deepEqual((await send(`${api}/photography-done/${markedDone.id}`, { method: 'POST', token: photographer, body: { done: true } })).payload, { done: true });
   assert.equal((await chooserTabs('not_selected', markedDone)).selectionState, 'awaiting');
+  // Already done, no photos (closed by the photographer): the Chooser records them as picked by hand, with a reason.
+  const handRoute = `${api}/chooser/${markedDone.id}/pick-by-hand`;
+  await send(handRoute, { method: 'POST', token: photographer, body: { reason: 'x' }, status: 403 });
+  await send(handRoute, { method: 'POST', token: chooser.token, body: { reason: '  ' }, status: 400 });
+  await send(handRoute, { method: 'POST', token: chooser.token, body: { reason: 'Client took the photos on a flash drive' } });
+  const markedItem = await chooserTabs('selected', markedDone);
+  assert.deepEqual([markedItem.selectionState, markedItem.handPick.reason], ['done_no_photos', 'Client took the photos on a flash drive']);
+  await send(`${api}/chooser/${pair.id}/pick-by-hand`, { method: 'POST', token: chooser.token, body: { reason: 'Has photos' }, status: 409 });
   // Admin → Storage: for the clients the Chooser marked done that day, deleted shots, previews and the
   // photos not chosen are MOVED into <photo root>/_CLEANUP/<day>/<client>/ (admin password; nothing erased).
   const cleanDay = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
@@ -2333,7 +2349,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
         // The Photo Floor's Re-shoot names no session: every finished one reopens.
         assert.equal((await reshootTask(primary, undefined)).status, 'shooting');
         assert.deepEqual((await read(student)).photography.tasks.map((task) => task.status), ['pending', 'pending']);
-        await send(`${api}/photography-done/${student.id}`, { method: 'POST', token: admin, body: { done: true, force: true } });
+        await send(`${api}/photography-done/${student.id}`, { method: 'POST', token: admin, body: { done: true, force: true, reason: "No shots taken" } });
         assert.equal((await read(student)).status, 'done_shooting');
         const log = (await send(records('registrations', student.id), { token: admin })).payload.photo_reshoots;
         assert.deepEqual(log.map((entry) => [entry.task_name, entry.role]), [['Family Picture', 'photographer'], ['Graduation Portrait', 'photographer'], [undefined, 'photographer']]);
@@ -2395,7 +2411,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     await pay(nextClient, 1000);
     await cameraApi('start', { registration: nextClient.id });
     await cameraApi('end');
-    await send(`${api}/photography-done/${midShoot.id}`, { method: 'POST', token: primary.token, body: { done: true, force: true } });
+    await send(`${api}/photography-done/${midShoot.id}`, { method: 'POST', token: primary.token, body: { done: true, force: true, reason: "No shots taken" } });
     const midShootDone = await read(midShoot);
     assert.equal(midShootDone.status, 'done_shooting');
     assert.ok(midShootDone.photography.tasks.every((task) => task.status === 'completed'));
@@ -4650,12 +4666,12 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     const refused = await send(`${api}/photography-done/${idle.id}`, { method: 'POST', token: chooser.token, status: 409, body: { done: true } });
     assert.match(refused.payload.message, /still on this client/, 'A camera on the client says why it can\'t close.');
     await act('end', { registration: idle.id });
-    await send(`${api}/photography-done/${idle.id}`, { method: 'POST', token: chooser.token, body: { done: true } });
+    await send(`${api}/photography-done/${idle.id}`, { method: 'POST', token: chooser.token, body: { done: true, reason: "No shots taken" } });
     assert.equal(await statusOf(idle), 'done_shooting');
     const closedAt = async (reg) => (await send(records('registrations', reg.id), { token: admin })).payload.photography?.closed?.at;
     assert.ok(await closedAt(idle), 'Closing records when photography was closed.');
     const idleAdmin = await readyClient();
-    await send(`${api}/photography-done/${idleAdmin.id}`, { method: 'POST', token: admin, body: { done: true } });
+    await send(`${api}/photography-done/${idleAdmin.id}`, { method: 'POST', token: admin, body: { done: true, reason: "No shots taken" } });
     assert.equal(await statusOf(idleAdmin), 'done_shooting', 'The admin can close a client with no shots too.');
     await send(`${api}/shoot/${idle.id}/reshoot`, { method: 'POST', token: shooter1.token, body: { reason: 'Re-shoot' } });
     assert.equal(await statusOf(idle), 'shooting', 'A photographer re-shoots a client closed with no shots.');
@@ -4763,7 +4779,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.match(refused.message, /Select one or more photographs/);
     assert.deepEqual(await topPhotos(), ['FLOOR_C.jpg', 'FLOOR_D.jpg'], 'Nothing moved by the refused confirm.');
     // Once photography is closed, a confirm sorts every shot as before: nothing is left at the top.
-    await send(`${api}/photography-done/${client.id}`, { method: 'POST', token: admin, body: { done: true } });
+    await send(`${api}/photography-done/${client.id}`, { method: 'POST', token: admin, body: { done: true, reason: "No shots taken" } });
     const closed = (await send(`${api}/chooser/${client.id}/open`, { token: chooser.token, method: 'POST' })).payload;
     assert.equal(closed.onFloor, false);
     await confirm({ version: closed.version, selected: [idOf(closed, 'FLOOR_A.jpg')], seen: closed.photos.map((photo) => photo.id) });

@@ -10,5 +10,13 @@ routerAdd("POST", "/api/studioflow/photography-done/{id}", (e) => {
   const laptop = body.laptop && typeof body.laptop.station === "string" && Number.isInteger(body.laptop.held) && body.laptop.held >= 0
     ? { station: body.laptop.station, held: body.laptop.held } : null;
   return e.json(200, require(__hooks + "/studio_photography_done.js").setDone(e.app, e.request.pathValue("id"), e.auth, body.done,
-    body.force === true, laptop));
+    body.force === true, laptop, typeof body.reason === "string" ? body.reason : ""));
+}, $apis.requireAuth("users"));
+
+// A client already done with photography and with no photo in their folder: record that they picked by
+// hand, with the reason (Chooser or admin). studio_photography_done.js pickByHand.
+routerAdd("POST", "/api/studioflow/chooser/{id}/pick-by-hand", (e) => {
+  const body = e.requestInfo().body || {};
+  return e.json(200, require(__hooks + "/studio_photography_done.js").pickByHand(e.app, e.request.pathValue("id"), e.auth,
+    typeof body.reason === "string" ? body.reason : ""));
 }, $apis.requireAuth("users"));

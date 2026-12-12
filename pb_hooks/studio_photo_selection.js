@@ -195,7 +195,10 @@ function describe(record, photos) {
   // Done with photos while the folder held none: the client chose by hand (copied from the folder), so
   // they count as already picked (set in studio_photography_done.js, cleared by a re-shoot).
   else if (workflow.json(record, "photography")?.closed?.noPhotos) selectionState = "done_no_photos";
-  return { selectionState, selectedCount: selected?.length ?? saved?.length ?? 0, unselectedCount: selected ? photos.length - selected.length : 0 };
+  const hand = workflow.json(record, "photography")?.closed;
+  const handPick = selectionState === "done_no_photos" && hand
+    ? { reason: hand.reason || "", byName: hand.picked_by_name || hand.by_name || "", at: hand.noPhotosAt || hand.at || "" } : undefined;
+  return { ...(handPick ? { handPick } : {}), selectionState, selectedCount: selected?.length ?? saved?.length ?? 0, unselectedCount: selected ? photos.length - selected.length : 0 };
 }
 
 function planMoves(root, folder, photos, chosen) {
