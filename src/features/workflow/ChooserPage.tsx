@@ -21,6 +21,7 @@ import { Modal } from '../../components/common/Modal';
 import { ConfirmModal } from '../../components/common/ConfirmModal';
 import { SearchableSelect } from '../../components/common/SearchableSelect';
 import { StationTabs } from './StationTabs';
+import { PickByHandModal } from './PickByHandModal';
 import { useClosePhotography } from './useClosePhotography';
 import { stationButton, stationCard, StationLayout, StationStudentDetails, type StationStudent } from './StationLayout';
 
@@ -408,39 +409,6 @@ export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
           }} />
       )}
     </StationLayout>
-  );
-}
-
-const HAND_REASONS = ['Photos copied from the camera card', 'Client picked on the camera screen', 'Photos sent another way (flash drive, chat)'];
-
-/** Why a client with no photos in the folder counts as picked: asked every time, saved with the record. */
-function PickByHandModal({ ask, onClose, onSubmit }: { ask: { name: string; onFloor: boolean }; onClose: () => void; onSubmit: (reason: string) => Promise<void> }) {
-  const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
-  const ready = reason.trim().length >= 3;
-  return (
-    <Modal title={`${ask.name}: picked by hand`} icon={Images} size="md" busy={busy} onClose={onClose}
-      footer={<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <button type="button" className={stationButton} disabled={busy} onClick={onClose}>Not yet</button>
-        <button type="button" className={`${stationButton} bg-gold text-on-gold`} disabled={busy || !ready}
-          onClick={() => { setBusy(true); void onSubmit(reason.trim()).finally(() => { setBusy(false); onClose(); }); }}>
-          {busy ? 'Saving…' : ask.onFloor ? 'Done · picked by hand' : 'Record as picked by hand'}
-        </button>
-      </div>}>
-      <div className="space-y-3 text-sm">
-        <p className="m-0">No photo of this client is in their folder. This records them as <strong>already picked</strong>{ask.onFloor ? ' and takes them off the Photo Floor' : ''}: they chose by hand. If they still need to be shot, press Not yet.</p>
-        <div className="flex flex-wrap gap-2">
-          {HAND_REASONS.map((text) => (
-            <button key={text} type="button" onClick={() => setReason(text)} className={`${stationButton} text-[11px]`}>{text}</button>
-          ))}
-        </div>
-        <label className="block">
-          <span className="mb-1 block text-[11px] font-bold uppercase">Reason (required)</span>
-          <textarea value={reason} maxLength={300} rows={3} onChange={(event) => setReason(event.target.value)}
-            placeholder="Why are there no photos here?" className="w-full border border-neutral-400 bg-canvas px-2 py-1.5 text-sm" />
-        </label>
-      </div>
-    </Modal>
   );
 }
 

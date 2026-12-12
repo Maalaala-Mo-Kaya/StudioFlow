@@ -4,6 +4,7 @@ import { pb } from '../../db/pocketbase';
 import { workflowApi, workflowError } from '../../hooks/useWorkflowData';
 import { useToast } from '../../context/ToastContext';
 import { ConfirmModal } from '../../components/common/ConfirmModal';
+import { PickByHandModal } from './PickByHandModal';
 
 /** The server refused only because a laptop that may hold the client's shots is offline (studio_photography_done.js). */
 function offlineLaptop(error: unknown) {
@@ -18,6 +19,11 @@ function offlineLaptop(error: unknown) {
  */
 function justMovedOff(error: unknown) {
   return error instanceof ClientResponseError && error.status === 409 && /just moved off this client/.test(error.message);
+}
+
+/** The server refused because the folder holds no photo and no reason was given (studio_photography_done.js). */
+function needsReason(error: unknown) {
+  return error instanceof ClientResponseError && error.status === 400 && /no photos in their folder/.test(error.message);
 }
 
 /** What went wrong in plain words and what to do about it, from the server's refusal. */
@@ -71,6 +77,8 @@ export function useClosePhotography(onClosed: () => void) {
   const [ask, setAsk] = useState<{ id: string; name: string; message: string } | null>(null);
   const [problem, setProblem] = useState<{ id: string; name: string; problem: string; fix: string[] } | null>(null);
   // Why a client with no photos is closed (picked by hand): kept for the retry and "close anyway" sends.
+  // Asked when the client has no photo in the folder (photographed without the system): Mark done anyway, with a reason.
+  const [handAsk, setHandAsk] = useState<{ id: string; name: string; settle: boolean; laptop?: { station: string; held: number } } | null>(null);
   const reasonFor = useRef<{ id: string; reason: string }>({ id: '', reason: '' });
 
   /** `laptop`: this laptop's own report for its camera (Mark done), so the server needn't wait for its heartbeat. */
@@ -110,7 +118,8 @@ export function useClosePhotography(onClosed: () => void) {
       done(name, result.noPhotos);
       return true;
     } catch (error) {
-      if (offlineLaptop(error)) setAsk({ id, name, message: workflowError(error) });
+      if (needsReason(error) && reason === undefined) setHandAsk({ id, name, settle, laptop });
+      else if (offlineLaptop(error)) setAsk({ id, name, message: workflowError(error) });
       else setProblem({ id, name, ...adviceFor(error) });
       return false;
     } finally {
@@ -165,5 +174,10 @@ export function useClosePhotography(onClosed: () => void) {
     />
   );
 
-  return { close, closing, dialog: <>{dialog}{problemDialog}</> };
+  const handDialog = handAsk && (
+    <PickByHandModal ask={{ name: handAsk.name, onFloor: true }} confirmText="Mark done anyway" onClose={() => setHandAsk(null)}
+      onSubmit={async (why) => { await close(handAsk.id, handAsk.name, handAsk.settle, handAsk.laptop, why); }} />
+  );
+
+  return { close, closing, dialog: <>{dialog}{problemDialog}{handDialog}</> };
 }
