@@ -4,7 +4,7 @@ import type { PaymentRecord } from '../../types';
 import { STUDIO_INFO } from '../../constants/studio';
 import { formatJobOrderNo, formatQueueNumber } from '../../utils/formatters';
 import {
-  jobOrderChangeRows, paymentRowsAt, TIGHT_PAYMENT_ROWS, signedPeso, lessDiscountLabel, orderDiscountCell, orderExtras, orderMuaExtras, orderPartsLine, receiptRevenueLine,
+  jobOrderChangeRows, paymentRowsAt, ROOMY_PAYMENT_ROWS, TIGHT_PAYMENT_ROWS, signedPeso, lessDiscountLabel, orderDiscountCell, orderExtras, orderMuaExtras, orderPartsLine, receiptRevenueLine,
   isCounted, isComplimentarySettlement, jobOrderMarks, methodLabel, soldPackagePrice, paymentTypeLabel, peso, receiptDate, receiptLabel, signatureUrl, statusLabel, visiblePayments, profileCells,
   type ReceiptData,
 } from './receiptData';
@@ -13,7 +13,7 @@ import {
 /** Rows that fit the payment table on a half sheet. Older rows are summarized. */
 /** Each step of squeezing a crowded half sheet: layout density, and how much the tables give way (see paymentRowsAt). */
 const SQUEEZE_STEPS = [
-  { density: 0, fit: 0 }, { density: 1, fit: 0 }, { density: 2, fit: 0 },
+  { density: 0, fit: 0, roomy: true }, { density: 0, fit: 0 }, { density: 1, fit: 0 }, { density: 2, fit: 0 },
   { density: 2, fit: 1 }, { density: 2, fit: 2 }, { density: 2, fit: 3 }, { density: 3, fit: 3 },
 ];
 
@@ -50,7 +50,7 @@ const JobOrderHalf: React.FC<{ data: ReceiptData; cashierName: string; copy: 'cu
     const section = sectionRef.current;
     if (section && step < SQUEEZE_STEPS.length - 1 && section.scrollHeight > section.clientHeight + 1) setStep(step + 1);
   }, [step, data]);
-  const { density, fit } = SQUEEZE_STEPS[step];
+  const { density, fit, roomy } = SQUEEZE_STEPS[step] as { density: number; fit: number; roomy?: boolean };
   const changes = jobOrderChangeRows(data, true, fit >= 1);
   const crowded = density >= 1;
   const { rows, hidden } = visiblePayments(payments, paymentRowsAt(fit));
@@ -152,7 +152,7 @@ const JobOrderHalf: React.FC<{ data: ReceiptData; cashierName: string; copy: 'cu
             {rows.length === 0 && (
               <tr><td colSpan={isCustomer ? 6 : 7} className="border border-[#0a0a0a] px-[4px] py-[3px] text-center italic text-[#666]">{complimentary ? 'Settled with discount credit' : 'No payment recorded yet'}</td></tr>
             )}
-            {rows.map((payment) => <PaymentRow key={payment.id} payment={payment} all={data.payments} studio={!isCustomer} tight={rows.length > TIGHT_PAYMENT_ROWS} />)}
+            {rows.map((payment) => <PaymentRow key={payment.id} payment={payment} all={data.payments} studio={!isCustomer} tight={rows.length > TIGHT_PAYMENT_ROWS} roomy={Boolean(roomy) && rows.length <= ROOMY_PAYMENT_ROWS} />)}
             {hidden > 0 && (
               <tr><td colSpan={isCustomer ? 6 : 7} className="px-[4px] pt-[1px] text-[7px] italic text-[#666]">
                 + {hidden} more payment{hidden === 1 ? '' : 's'} on file (older or voided)
@@ -269,9 +269,9 @@ const ItemList: React.FC<{ items: [string, number][]; density: number }> = ({ it
   </ol>
 );
 
-const PaymentRow: React.FC<{ payment: PaymentRecord; all: PaymentRecord[]; studio: boolean; tight?: boolean }> = ({ payment, all, studio, tight }) => {
+const PaymentRow: React.FC<{ payment: PaymentRecord; all: PaymentRecord[]; studio: boolean; tight?: boolean; roomy?: boolean }> = ({ payment, all, studio, tight, roomy }) => {
   const status = statusLabel(payment);
-  const cell = `border border-[#0a0a0a] px-[5px] align-top ${tight ? 'py-[0.5px] text-[8.5px] leading-[11px]' : 'py-[3px]'}`;
+  const cell = `border border-[#0a0a0a] px-[5px] align-top ${tight ? 'py-[0.5px] text-[8.5px] leading-[11px]' : roomy ? 'py-[6px] text-[12px]' : 'py-[3px]'}`;
   return (
     <tr className={status ? 'text-[#777] line-through' : ''}>
       <td className={`${cell} whitespace-nowrap`}>{receiptDate(payment.created)}</td>

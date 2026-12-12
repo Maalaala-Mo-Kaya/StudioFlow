@@ -5,7 +5,7 @@ import { STUDIO_INFO } from '../../constants/studio';
 import { pb } from '../../db/pocketbase';
 import { formatJobOrderNo, formatQueueNumber } from '../../utils/formatters';
 import {
-  jobOrderChangeRows, paymentRowsAt, TIGHT_PAYMENT_ROWS, signedPeso, lessDiscountLabel, orderDiscountCell, orderExtras, orderMuaExtras, orderPartsLine, receiptRevenueLine,
+  jobOrderChangeRows, paymentRowsAt, ROOMY_PAYMENT_ROWS, TIGHT_PAYMENT_ROWS, signedPeso, lessDiscountLabel, orderDiscountCell, orderExtras, orderMuaExtras, orderPartsLine, receiptRevenueLine,
   changesLabel, isCounted, isComplimentarySettlement, jobOrderMarks, paymentAdditions, paymentDiscount, soldPackagePrice, loadReceiptData, loadRefundSignature, methodLabel, paymentTypeLabel, peso, receiptDate, receiptLabel, refundAcknowledgment, refundFigures, signatureUrl, statusLabel,
   visiblePayments, profileCells, profileLine,
   type ReceiptData, type ReceiptPaper, type RefundSlipData,
@@ -181,10 +181,10 @@ function drawJobOrderHalf(doc: jsPDF, data: ReceiptData, copy: 'customer' | 'stu
   const extra = (cancelled ? 0.2 : 0) + grow;
   // The payment table beside it: rows, then what changed between payments (so its balance column adds up).
   // A crowded half squeezes the tables (changes in one row each, fewer payments) before the terms get any smaller.
-  const tablesAt = (fit: number) => {
+  const tablesAt = (fit: number, roomy = false) => {
     const shown = visiblePayments(payments, paymentRowsAt(fit));
     const changes = jobOrderChangeRows(data, false, fit >= 1);
-    const tableH = 0.15 + Math.max(1, shown.rows.length) * (shown.rows.length > TIGHT_PAYMENT_ROWS ? 0.125 : 0.17) + (shown.hidden > 0 ? 0.11 : 0) + (changes.length ? 0.14 + changes.length * 0.15 : 0) + 0.13;
+    const tableH = 0.15 + Math.max(1, shown.rows.length) * (shown.rows.length > TIGHT_PAYMENT_ROWS ? 0.125 : roomy && shown.rows.length <= ROOMY_PAYMENT_ROWS ? 0.21 : 0.17) + (shown.hidden > 0 ? 0.11 : 0) + (changes.length ? 0.14 + changes.length * 0.15 : 0) + 0.13;
     // Height of the payments + totals band: the taller of the two.
     return { ...shown, changes, band: Math.max(1.02 + extra, tableH + 0.04) };
   };
@@ -221,13 +221,15 @@ function drawJobOrderHalf(doc: jsPDF, data: ReceiptData, copy: 'customer' | 'stu
     + (minimumTerms ? 0.21 + (minimumTerms.perColumn - 1) * minimumTerms.lineH : 0.2)
     <= footerY - (isCustomer ? 0.14 : 0.1);
   // The first plan that leaves the terms room: tighter add-ons, then the tables give way, then three columns.
-  const plans: Array<[number, number]> = [[0, 0], [1, 0], [1, 1], [1, 2], [1, 3], [2, 3]];
-  const [layoutAt, fitAt] = plans.find(([l, f]) => fits(layouts[l], tablesAt(f).band)) ?? plans[plans.length - 1];
+  // Few payments print larger first (a roomy plan), if the terms still fit.
+  const plans: Array<[number, number, boolean]> = [[0, 0, true], [0, 0, false], [1, 0, false], [1, 1, false], [1, 2, false], [1, 3, false], [2, 3, false]];
+  const [layoutAt, fitAt, roomy] = plans.find(([l, f, r]) => fits(layouts[l], tablesAt(f, r).band)) ?? plans[plans.length - 1];
   const layout = layouts[layoutAt];
-  const { rows, hidden, changes, band } = tablesAt(fitAt);
+  const { rows, hidden, changes, band } = tablesAt(fitAt, roomy);
   // Many payments print in tighter rows so that all of them fit where four used to.
   const tight = rows.length > TIGHT_PAYMENT_ROWS;
-  const payRowH = tight ? 0.125 : 0.17;
+  const big = roomy && rows.length <= ROOMY_PAYMENT_ROWS;
+  const payRowH = tight ? 0.125 : big ? 0.21 : 0.17;
   const addOnsH = boxHeight(layout);
   box(doc, x, cy, w, addOnsH);
   const columnW = (w - 0.12 - layout.gap * (layout.cols - 1)) / layout.cols;
@@ -294,7 +296,7 @@ function drawJobOrderHalf(doc: jsPDF, data: ReceiptData, copy: 'customer' | 'stu
     columns.forEach(([, cw, align], index) => {
       box(doc, tx, ty, cw, payRowH);
       put(doc, values[index], align === 'right' ? tx + cw - 0.05 : tx + 0.05, ty + payRowH * 0.68, {
-        size: tight ? 6.5 : 7.5, bold: index === 1 || align === 'right', mono: index === 1 || align === 'right',
+        size: tight ? 6.5 : big ? 9 : 7.5, bold: index === 1 || align === 'right', mono: index === 1 || align === 'right',
         color: status ? GREY : INK, align, width: cw - 0.1,
       });
       tx += cw;

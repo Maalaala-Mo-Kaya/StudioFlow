@@ -387,6 +387,9 @@ export const paymentRowsAt = (fit: number) => [8, 8, 6, 6][Math.min(3, fit)];
 /** More than this many payment rows print in tight, smaller rows so that up to eight fit where four used to. */
 export const TIGHT_PAYMENT_ROWS = 4;
 
+/** Up to this many payment rows print larger when the stub has room (few payments: easy to read at the counter). */
+export const ROOMY_PAYMENT_ROWS = 3;
+
 /** An amount with its sign for the changes table ("+₱600.00", "−₱150.00"); plain text in the PDF. */
 export const signedPeso = (amount: number | null, currency = true) => amount == null ? '' : `${amount < 0 ? (currency ? '−' : '-') : '+'}${peso(Math.abs(amount), currency)}`;
 
