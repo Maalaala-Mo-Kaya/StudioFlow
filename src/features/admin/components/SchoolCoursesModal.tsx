@@ -383,7 +383,7 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
       <ConfirmModal
         isOpen={removingLevel}
         title={`Remove ${activeName}`}
-        message={`Remove the level "${activeName}" and its ${levelCourses.length} ${courseWord(activeName, levelCourses.length)} from ${school.name}? Students can no longer pick it. It is refused if a job order or roster entry uses this level.`}
+        message={`Remove the level "${activeName}" from ${school.name}? This also takes its ${levelCourses.length} ${courseWord(activeName, levelCourses.length)} off this school, and students can no longer pick them. The ${courseWord(activeName, 2)} stay in the catalog for other schools, and job orders that already have them keep them. It is refused if a job order or roster entry uses this level.`}
         confirmText="Remove level"
         isDestructive
         onConfirm={async () => {
