@@ -112,7 +112,7 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
             type="text"
             required
             maxLength={registrationNameLimit}
-            placeholder="e.g. DELA CRUZ"
+            placeholder="e.g. OTADOY"
             value={familyName}
             onChange={(e) => upperCase(e, onFamilyNameChange)}
             className={`w-full min-h-[48px] text-sm px-3.5 py-2.5 border border-neutral-400 focus:border-line bg-canvas focus:bg-panel uppercase font-bold transition ${invalidBorder}`}
@@ -129,7 +129,7 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
             type="text"
             required
             maxLength={registrationNameLimit}
-            placeholder="e.g. MARIA"
+            placeholder="e.g. KENT JAY"
             value={givenName}
             onChange={(e) => upperCase(e, onGivenNameChange)}
             className={`w-full min-h-[48px] text-sm px-3.5 py-2.5 border border-neutral-400 focus:border-line bg-canvas focus:bg-panel uppercase font-bold transition ${invalidBorder}`}
@@ -145,7 +145,7 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
             aria-describedby={errors.middle_name ? 'registration-middle_name-error registration-name-limit' : 'registration-name-limit'}
             type="text"
             maxLength={registrationNameLimit}
-            placeholder="e.g. SANTOS"
+            placeholder="e.g. DORIA"
             value={middleName}
             onChange={(e) => upperCase(e, onMiddleNameChange)}
             className={`w-full min-h-[48px] text-sm px-3.5 py-2.5 border border-neutral-400 focus:border-line bg-canvas focus:bg-panel uppercase font-bold transition ${invalidBorder}`}
