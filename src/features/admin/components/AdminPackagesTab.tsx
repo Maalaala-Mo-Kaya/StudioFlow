@@ -374,7 +374,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
             <DefaultAddOnInput checked={newAddonDefault} onChange={(checked) => {
               setNewAddonDefault(checked);
               if (checked) setNewAddonRequiresMua(false);
-            }} disabled={newAddonRevenue !== 'mua'} />
+            }} disabled={!newAddonRevenue} />
             <StudioShareInput value={newAddonShare} onChange={setNewAddonShare} revenue={newAddonRevenue} amount={newAddonAmount} />
             <CounterPricedInput checked={newAddonCounter} onChange={setNewAddonCounter} revenue={newAddonRevenue} />
           </div>
@@ -513,7 +513,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
                   <DefaultAddOnInput checked={editAddonDefault} onChange={(checked) => {
                     setEditAddonDefault(checked);
                     if (checked) setEditAddonRequiresMua(false);
-                  }} disabled={editAddonRevenue !== 'mua'} />
+                  }} disabled={!editAddonRevenue} />
                   <StudioShareInput value={editAddonShare} onChange={setEditAddonShare} revenue={editAddonRevenue} amount={editAddonAmount} />
                   <CounterPricedInput checked={editAddonCounter} onChange={setEditAddonCounter} revenue={editAddonRevenue} />
                   <div className="flex gap-2 justify-end pt-1">

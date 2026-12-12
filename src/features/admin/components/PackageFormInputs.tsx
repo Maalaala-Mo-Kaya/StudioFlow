@@ -90,8 +90,8 @@ export function DefaultAddOnInput({ checked, onChange, disabled }: {
           onChange={(event) => onChange(event.target.checked)} />
         Automatically apply if the client has no Makeup / Grooming service
       </label>
-      {disabled ? <p className="mt-1 text-[10px] text-neutral-600">Available only for Other Payment — MUA add-ons.</p>
-        : <p className="mt-1 text-[10px] text-neutral-600">Automatically adds this service when no Makeup / Grooming is selected. The client must still receive MUA confirmation before entering the photography queue.</p>}
+      {disabled ? <p className="mt-1 text-[10px] text-neutral-600">Choose the revenue type first.</p>
+        : <p className="mt-1 text-[10px] text-neutral-600">Automatically adds this item when no Makeup / Grooming is selected (for example Wardrobe). Its revenue type decides where the money goes: Studio, or the MUA team.</p>}
     </fieldset>
   );
 }

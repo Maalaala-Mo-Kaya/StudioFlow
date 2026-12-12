@@ -391,8 +391,9 @@ onRecordUpdateRequest(checkCatalogPrice, "packages", "add_ons");
 onRecordValidate((e) => {
   const item = e.record;
   if (item.getBool("default_when_no_mua")) {
-    if (item.getString("revenue_category") !== "mua") {
-      throw new BadRequestError("The Default Addon Rule is available only for Other Payment — MUA add-ons.");
+    // The automatic add-on may be Studio money (Wardrobe is) or MUA money: the revenue type says which.
+    if (!["studio", "mua"].includes(item.getString("revenue_category"))) {
+      throw new BadRequestError("Choose the add-on's revenue type (Studio or MUA) before making it the default add-on.");
     }
     // One default per client type and level: one for every level, plus one per level kind (a level's own
     // default wins for its clients, studio_pricing.defaultAddOns). Two for the same clients are refused.

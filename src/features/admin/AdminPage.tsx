@@ -114,6 +114,7 @@ export const AdminPage: React.FC = () => {
               onAddCourse={admin.handleAddCourse}
               onUpdateCourse={admin.handleUpdateCourse}
               onRemoveCourse={admin.handleRemoveCourse}
+              onRemoveLevel={admin.handleRemoveLevel}
               onSetSections={admin.handleSetCourseSections}
             />
           )}

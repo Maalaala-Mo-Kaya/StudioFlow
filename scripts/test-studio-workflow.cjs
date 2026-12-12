@@ -1501,6 +1501,16 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.deepEqual([pupilRow.level, pupilRow.course], ['ELEMENTARY', 'G6']);
   assert.equal(pupilRow.jobOrder, '');
 
+  // Removing a level: refused while a job order uses it and for non-admins; an unused one goes with its course links.
+  await send(api + '/levels/' + grade6.level + '/remove', { method: 'POST', token: admin, status: 400 });
+  const juniorLink = (await send(api + '/school-courses', {
+    method: 'POST', token: admin, status: 201, body: { schoolId: school.id, levelName: 'Junior Test', name: 'Junior Course', code: 'JRC' },
+  })).payload;
+  await send(api + '/levels/' + juniorLink.level + '/remove', { method: 'POST', token: cashier, status: 403 });
+  await send(api + '/levels/' + juniorLink.level + '/remove', { method: 'POST', token: admin, status: 200 });
+  await send(records('levels', juniorLink.level), { token: admin, status: 404 });
+  await send(records('school_courses', juniorLink.id), { token: admin, status: 404 });
+
   // Other fees change the price: the public kiosk can't set them; only an admin can, and the total follows.
   const feeClient = await register(standard, [], 200, { other_fees: '-900' });
   assert.deepEqual([feeClient.other_fees, feeClient.total_amount], [0, 1000], 'the kiosk cannot set other fees');
@@ -2591,6 +2601,9 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     await send(records('add_ons', groomingAddOn.id), {
       method: 'PATCH', token: admin, status: 400, body: { default_when_no_mua: true },
     });
+    // The automatic add-on may be Studio money too (Wardrobe is: it is not MUA); a blank revenue type is refused.
+    await create('add_ons', { ...wardrobeFields, code: 'STUDIO-DEFAULT', is_active: false, revenue_category: 'studio' });
+    await send(records('add_ons'), { method: 'POST', token: admin, status: 400, body: { ...wardrobeFields, code: 'NO-TYPE', is_active: false, revenue_category: '' } });
     const walkinDefault = await create('add_ons', { ...wardrobeFields, code: 'WALK-WARDROBE', amount: 65, client_kind: 'walkin' });
     await patchCatalog('studio_settings', settings, { walkin_enabled: true });
     const walkinWithDefault = await walkIn({ no_mua_default_quote: walkinDefault.id + ':6500' });

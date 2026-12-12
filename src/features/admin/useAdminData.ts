@@ -541,6 +541,11 @@ export function useAdminData() {
     await loadAllData();
   };
 
+  const handleRemoveLevel = async (levelId: string) => {
+    await pb.send(`/api/studioflow/levels/${encodeURIComponent(levelId)}/remove`, { method: 'POST' });
+    await loadAllData();
+  };
+
   /** The sections of a course at a school and level (the kiosk lists them; FOR EDITS files by them). */
   const handleSetCourseSections = async (assignmentId: string, sections: string[]) => {
     await pb.send(`/api/studioflow/school-courses/${encodeURIComponent(assignmentId)}/sections`, { method: 'POST', body: { sections } });
@@ -886,6 +891,7 @@ export function useAdminData() {
     handleAddCourse,
     handleUpdateCourse,
     handleRemoveCourse,
+    handleRemoveLevel,
     handleSetCourseSections,
     // Package & Add-on Mutations
     handleTogglePackageActive,

@@ -114,3 +114,34 @@ routerAdd("POST", "/api/studioflow/school-courses/{id}/sections", (e) => {
   e.app.save(assignment);
   return e.json(200, assignment);
 }, $apis.requireAuth("users"));
+
+// Remove a level from its school (Schools & Courses → Levels & courses). Its course links go with it.
+// Refused while a job order or a roster still points at the level, so nothing sold or listed loses it.
+routerAdd("POST", "/api/studioflow/levels/{id}/remove", (e) => {
+  if (e.auth.getString("role") !== "admin" || e.auth.getBool("disabled")) {
+    throw new ForbiddenError("Only administrators can remove a level.");
+  }
+  let level;
+  try { level = e.app.findRecordById("levels", e.request.pathValue("id")); } catch (_) {
+    throw new NotFoundError("This level no longer exists.");
+  }
+  const count = (table) => {
+    const row = new DynamicModel({ n: 0 });
+    e.app.db().newQuery("SELECT COUNT(*) AS n FROM " + table + " WHERE level = {:level}")
+      .bind({ level: level.id }).one(row);
+    return row.n;
+  };
+  const orders = count("registrations");
+  if (orders > 0) {
+    throw new BadRequestError("Cannot remove " + level.getString("name") + ": " + orders + " job order" + (orders === 1 ? "" : "s") + " use it. Rename it instead, or remove its courses so students can no longer pick it.");
+  }
+  const roster = count("master_lists");
+  if (roster > 0) {
+    throw new BadRequestError("Cannot remove " + level.getString("name") + ": " + roster + " master roster entr" + (roster === 1 ? "y uses" : "ies use") + " it. Delete those first.");
+  }
+  e.app.runInTransaction((tx) => {
+    for (const link of tx.findRecordsByFilter("school_courses", "level = {:level}", "", 0, 0, { level: level.id })) tx.delete(link);
+    tx.delete(tx.findRecordById("levels", level.id));
+  });
+  return e.json(200, { removed: level.id });
+}, $apis.requireAuth("users"));

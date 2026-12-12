@@ -27,6 +27,7 @@ interface SchoolCoursesModalProps {
   onAddCourse: (assignment: AssignSchoolCourse) => Promise<void>;
   onUpdateCourse: (id: string, name: string, code: string) => Promise<void>;
   onRemoveCourse: (assignmentId: string) => Promise<void>;
+  onRemoveLevel: (levelId: string) => Promise<void>;
   /** The sections of a course here (the kiosk lists them; FOR EDITS files clients by them). */
   onSetSections: (assignmentId: string, sections: string[]) => Promise<void>;
   onClose: () => void;
@@ -38,7 +39,7 @@ interface SchoolCoursesModalProps {
  * first course (a level with nothing to pick would only confuse students at the kiosk).
  */
 export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
-  school, levels, courses, schoolCourses, courseCatalogStatus, onAddCourse, onUpdateCourse, onRemoveCourse, onSetSections, onClose,
+  school, levels, courses, schoolCourses, courseCatalogStatus, onAddCourse, onUpdateCourse, onRemoveCourse, onRemoveLevel, onSetSections, onClose,
 }) => {
   const { toast } = useToast();
   const schoolLevels = levels.filter((level) => level.organization === school.id)
@@ -99,6 +100,7 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
   const [editing, setEditing] = useState<Course | null>(null);
   const [editName, setEditName] = useState('');
   const [editCode, setEditCode] = useState('');
+  const [removingLevel, setRemovingLevel] = useState(false);
   const [removing, setRemoving] = useState<{ course: Course; assignmentId: string } | null>(null);
   // Sections of one course: typed as "4A, 4B, 4C" or one per line.
   const [sectionsOf, setSectionsOf] = useState<{ course: Course; assignment: SchoolCourse } | null>(null);
@@ -251,6 +253,12 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
               <h4 id="courses-title" className="m-0 flex items-center gap-2 text-[11px] font-black uppercase tracking-wider text-ink">
                 <span className={step}>2</span> {word} for {activeName}
                 <span className="font-mono text-[10px] text-gold-soft">{levelCourses.length}</span>
+                {activeLevel && (
+                  <button type="button" onClick={() => setRemovingLevel(true)}
+                    className="btn-tactile ml-auto min-h-8 border border-red-600 px-2.5 text-[10px] font-black uppercase text-red-700 cursor-pointer">
+                    Remove level
+                  </button>
+                )}
               </h4>
               {isNewLevel && (
                 <p className="m-0 mt-1.5 border border-amber-400 bg-amber-50 p-2 text-[11px] text-amber-900">
@@ -372,6 +380,26 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
           </div>
         </Modal>
       )}
+      <ConfirmModal
+        isOpen={removingLevel}
+        title={`Remove ${activeName}`}
+        message={`Remove the level "${activeName}" and its ${levelCourses.length} ${courseWord(activeName, levelCourses.length)} from ${school.name}? Students can no longer pick it. It is refused if a job order or roster entry uses this level.`}
+        confirmText="Remove level"
+        isDestructive
+        onConfirm={async () => {
+          if (!activeLevel) return;
+          try {
+            await onRemoveLevel(activeLevel.id);
+            toast.success(`${activeName} removed from ${school.code || school.name}.`);
+            const next = schoolLevels.find((level) => level.id !== activeLevel.id);
+            setActive(next ? { id: next.id, name: next.name } : null);
+            setPicking(!next);
+          } catch (err: unknown) {
+            toast.error(err instanceof Error ? err.message : 'Could not remove the level.');
+          }
+        }}
+        onClose={() => setRemovingLevel(false)}
+      />
       <ConfirmModal
         isOpen={removing !== null}
         title={`Remove ${removing?.course.code || removing?.course.name || ''}`}
