@@ -18,7 +18,7 @@ export function RegistrationStepBar({ steps, current, reached, onSelect }: {
   onSelect: (index: number) => void;
 }) {
   return (
-    <nav aria-label="Registration steps" className="mb-6 border-2 border-t-0 border-line bg-obsidian px-3 pb-3 pt-2 sm:px-6 shadow-lux-gold">
+    <nav aria-label="Registration steps" className="mb-6 short:mb-3 border-2 border-t-0 border-line bg-obsidian px-3 pb-3 short:pb-2 pt-2 short:pt-1 sm:px-6 shadow-lux-gold">
       {/* Phones: one progress line (the boxes' names would be cut off); Back and the review's Edit go back. */}
       <div aria-hidden="true" className="flex gap-1 sm:hidden">
         {steps.map((step, index) => <span key={step.id} className={`h-1.5 flex-1 ${index <= current ? 'bg-gold' : 'bg-neutral-700'}`} />)}

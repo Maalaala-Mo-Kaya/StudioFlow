@@ -193,12 +193,12 @@ export const RegisterPage: React.FC = () => {
   );
 
   return (
-    <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-12 py-3 sm:py-5">
+    <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-12 py-3 sm:py-5 short:py-2">
       {/* A short masthead, so the step itself is on the first screen. */}
-      <div ref={top} className="scroll-mt-24 animate-enter bg-obsidian text-white p-3 sm:px-6 sm:py-4 border-2 border-b-0 border-line shadow-lux-gold">
+      <div ref={top} className="scroll-mt-24 animate-enter bg-obsidian text-white p-3 sm:px-6 sm:py-4 short:py-2 border-2 border-b-0 border-line shadow-lux-gold">
         <div className="flex flex-wrap items-center justify-between gap-3">
           {/* Phones show only the step line and progress. */}
-          <h1 className="max-sm:sr-only text-2xl font-black tracking-tight uppercase text-white leading-none">
+          <h1 className="max-sm:sr-only text-2xl short:text-xl font-black tracking-tight uppercase text-white leading-none">
             Client <span className="text-gold">Registration</span>
           </h1>
           <div className="flex flex-1 flex-wrap items-center justify-between gap-3 sm:flex-none">
@@ -479,7 +479,7 @@ export const RegisterPage: React.FC = () => {
             {/* Three fixed columns (Back · total · Next) so the total is never covered on a narrow phone:
                 the buttons say just "Back" / "Next" there, and "Next: <step>" from sm up. */}
             {/* The first step has no bar: tapping a card is what moves on. */}
-            {current !== 'start' && <div className={`sticky bottom-0 z-20 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 sm:gap-3 border-t-2 border-line bg-panel/95 backdrop-blur-xs p-2.5 sm:p-3 sm:px-8`}>
+            {current !== 'start' && <div className={`sticky bottom-0 z-20 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 sm:gap-3 border-t-2 border-line bg-panel/95 backdrop-blur-xs p-2.5 sm:p-3 short:py-1.5 sm:px-8`}>
               <button type="button" disabled={index === 0} onClick={() => goTo(index - 1)} aria-label="Back"
                 className="btn-tactile min-h-[48px] px-3 sm:px-4 inline-flex items-center gap-1.5 border-2 border-line bg-canvas text-ink text-xs font-black uppercase tracking-wider cursor-pointer disabled:opacity-30 disabled:cursor-default">
                 <ArrowLeft className="w-4 h-4 shrink-0" /> <span className="hidden min-[340px]:inline">Back</span>

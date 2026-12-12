@@ -105,7 +105,7 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
         onClick={() => onSelectPackage(pkg.id)}
         // Hover: lifts 4px (the track's pt-3 leaves room, so the top border isn't clipped),
         // glows gold, and a gold bar sweeps across the top. The chosen card keeps the bar.
-        className={`group p-5 border-2 flex flex-col justify-between relative shrink-0 w-(--package-width) snap-start cursor-pointer
+        className={`group p-5 short:p-4 border-2 flex flex-col justify-between relative shrink-0 w-(--package-width) snap-start cursor-pointer
           transition-[transform,border-color,box-shadow,background-color] duration-300 ease-out hover-any:-translate-y-1 motion-reduce:hover-any:translate-y-0
           before:absolute before:inset-x-0 before:top-0 before:h-1 before:bg-gold before:origin-left before:transition-transform before:duration-300 before:ease-out motion-reduce:before:transition-none ${
           // hover-any: (index.css) applies on every screen, unlike Tailwind's hover:. Touch screens also get
@@ -141,7 +141,7 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
           </h3>
 
           <div
-            className={`font-mono text-2xl font-black mb-0.5 ${
+            className={`font-mono text-2xl short:text-xl font-black mb-0.5 ${
               isSelected ? 'text-gold' : 'text-ink'
             }`}
           >
@@ -156,7 +156,7 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
               type="button"
               aria-pressed={isSelected}
               onClick={(event) => { event.stopPropagation(); onSelectPackage(pkg.id); }}
-              className={`btn-tactile w-full min-h-14 px-3 flex items-center justify-center gap-2 border-2 text-sm font-black uppercase tracking-widest cursor-pointer ${
+              className={`btn-tactile w-full min-h-14 short:min-h-11 px-3 flex items-center justify-center gap-2 border-2 text-sm short:text-xs font-black uppercase tracking-widest short:tracking-wider cursor-pointer ${
                 isSelected
                   ? 'bg-transparent text-gold border-gold'
                   : 'bg-gold text-on-gold border-gold shadow-lux-gold hover:bg-gold-bright'

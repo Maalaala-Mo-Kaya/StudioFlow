@@ -6,6 +6,10 @@
    package cards, where a tap selects the card anyway, so a hover that stays after a tap is harmless. */
 @custom-variant hover-any (&:hover);
 
+/* A laptop-height window (a 1366x768 screen leaves about 650 px under the browser bar), wide enough not to be a phone:
+   the kiosk tightens its masthead, step bar and cards so more of the step is on the first screen. */
+@custom-variant short (@media (min-width: 640px) and (max-height: 820px));
+
 @layer components {
   .studio-data-table > thead > tr {
     background-color: inherit;
