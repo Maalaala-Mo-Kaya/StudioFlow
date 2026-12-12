@@ -337,7 +337,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     const studentId = 'WF-' + ++sequence;
     const form = new FormData();
     for (const [key, value] of Object.entries({
-      family_name: 'Dela Cruz', given_name: 'Juan Carlos', middle_name: 'D', gender: 'male', mobile_number: '09170000000',
+      family_name: 'Dela Cruz', given_name: 'Juan Carlos', middle_name: 'D', gender: 'male',
       organization: school.id, level: level.id, course: course.id, package: pkg.id, student_id: studentId, section: '4a',
       terms_accepted: 'true', email: 'person@example.test', mobile_number: '0917-000-0000', add_ons: JSON.stringify(addOns),
       status: 'shooting', paid_amount: '1000', makeup_look: 'full',
