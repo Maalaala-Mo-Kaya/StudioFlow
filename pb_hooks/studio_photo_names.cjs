@@ -1,6 +1,6 @@
 // Shared by PocketBase and the offline repository migration.
 const folderNameBytes = 120;
-const registrationNameLimit = 100;
+const registrationNameLimit = 25;
 
 function utf8Bytes(character) {
   const code = character.codePointAt(0);

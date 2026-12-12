@@ -1,6 +1,6 @@
 import React from 'react';
 import type { Organization, Level, Course } from '../../../types';
-import { genderOptions, registrationNameLimit, validationProps, type RegistrationErrors } from '../registrationValidation';
+import { genderOptions, registrationNameLimit, studentIdMax, validationProps, type RegistrationErrors } from '../registrationValidation';
 import { RegistrationFieldError } from './RegistrationFieldError';
 import { SearchableSelect } from '../../../components/common/SearchableSelect';
 import { SECTION_MAX } from '../../../utils/sections';
@@ -111,6 +111,7 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
             aria-describedby={errors.family_name ? 'registration-family_name-error registration-name-limit' : 'registration-name-limit'}
             type="text"
             required
+            maxLength={registrationNameLimit}
             placeholder="e.g. DELA CRUZ"
             value={familyName}
             onChange={(e) => upperCase(e, onFamilyNameChange)}
@@ -127,6 +128,7 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
             aria-describedby={errors.given_name ? 'registration-given_name-error registration-name-limit' : 'registration-name-limit'}
             type="text"
             required
+            maxLength={registrationNameLimit}
             placeholder="e.g. MARIA"
             value={givenName}
             onChange={(e) => upperCase(e, onGivenNameChange)}
@@ -142,6 +144,7 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
             {...validationProps('middle_name', errors.middle_name)}
             aria-describedby={errors.middle_name ? 'registration-middle_name-error registration-name-limit' : 'registration-name-limit'}
             type="text"
+            maxLength={registrationNameLimit}
             placeholder="e.g. SANTOS"
             value={middleName}
             onChange={(e) => upperCase(e, onMiddleNameChange)}
@@ -173,7 +176,7 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
       <div className={`grid grid-cols-1 sm:grid-cols-2 gap-4 ${part === 'school' ? '' : 'mt-4'}`}>
         <label className="block text-[11px] font-black text-ink uppercase tracking-wider">
           Student ID <span className="font-normal normal-case">(optional)</span>
-          <input value={studentId} onChange={(event) => onStudentIdChange(event.target.value)} maxLength={80}
+          <input value={studentId} onChange={(event) => onStudentIdChange(event.target.value)} maxLength={studentIdMax}
             className="block w-full mt-1.5 min-h-[48px] text-sm px-3.5 py-2.5 border border-neutral-400 bg-canvas focus:bg-panel font-bold" />
         </label>
         <div>

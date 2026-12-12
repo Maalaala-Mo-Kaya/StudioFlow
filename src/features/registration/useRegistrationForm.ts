@@ -21,7 +21,7 @@ import { keepValidPicks, missingPicks, optionGroups, picksPayload, type OptionPi
 import { levelKey, packageLevels } from '../../utils/levelKinds';
 import { cleanSection, sectionProblem, sectionsFor } from '../../utils/sections';
 import {
-  emailPattern, mobilePattern, packageRequiredMessage, registrationFields, registrationNameLimit, validationProps,
+  emailMax, emailPattern, mobilePattern, packageRequiredMessage, registrationFields, registrationNameLimit, validationProps,
   type RegistrationErrors,
 } from './registrationValidation';
 
@@ -359,7 +359,7 @@ export function useRegistrationForm() {
     }
     // The level is picked on the first step, with the type of client.
     if (asksLevel && !chosenLevelKind) fieldErrors.client_kind = 'Choose your level.';
-    if (cleanEmail && !emailPattern.test(cleanEmail)) fieldErrors.email = 'Enter a valid email address.';
+    if (cleanEmail && (cleanEmail.length > emailMax || !emailPattern.test(cleanEmail))) fieldErrors.email = 'Enter a valid email address.';
     if (!cleanMobile) fieldErrors.mobile_number = 'Mobile number is required.';
     else if (!/^09\d{9}$/.test(cleanMobile) || !mobilePattern.test(cleanMobile)) {
       fieldErrors.mobile_number = 'Enter the 11-digit mobile number starting with 09, such as 09170000000.';

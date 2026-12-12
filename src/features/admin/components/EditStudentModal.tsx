@@ -319,7 +319,9 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
     }
     if (cashierCatalog) {
       const names = [familyName.trim(), givenName.trim(), middleName.trim()];
-      if (!names[0] || !names[1] || names.some((name) => Array.from(name).length > registrationNameLimit)) {
+      // A name saved before the limit was lowered may stay as it is: only a name that was changed is held to it.
+      const was = [reg.family_name, reg.given_name, reg.middle_name].map((name) => (name || '').trim());
+      if (!names[0] || !names[1] || names.some((name, index) => name !== was[index] && Array.from(name).length > registrationNameLimit)) {
         setSaveError(`Enter the client's given and family names. Names can be up to ${registrationNameLimit} characters each.`);
         return;
       }

@@ -1,5 +1,5 @@
 import React from 'react';
-import { validationProps, type RegistrationErrors } from '../registrationValidation';
+import { emailMax, validationProps, type RegistrationErrors } from '../registrationValidation';
 import { RegistrationFieldError } from './RegistrationFieldError';
 
 interface ContactDetailsSectionProps {
@@ -57,6 +57,7 @@ export const ContactDetailsSection: React.FC<ContactDetailsSectionProps> = ({
           <input
             {...validationProps('email', errors.email)}
             type="email"
+            maxLength={emailMax}
             placeholder="name@email.com"
             value={email}
             onChange={(e) => onEmailChange(e.target.value)}

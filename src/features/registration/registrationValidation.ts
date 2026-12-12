@@ -15,7 +15,10 @@ export const genderOptions = [
 export const packageRequiredMessage = 'Please select a Job Order Package to continue.';
 
 // Keep in sync with pb_hooks/studio_photo_names.cjs.
-export const registrationNameLimit = 100;
+export const registrationNameLimit = 25;
+// Keep in sync with pb_hooks/registration_validation.pb.js (an email address is at most 254 characters).
+export const emailMax = 254;
+export const studentIdMax = 80;
 
 // Keep the contact formats in sync with pb_hooks/registration_validation.pb.js.
 export const emailPattern = /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i;

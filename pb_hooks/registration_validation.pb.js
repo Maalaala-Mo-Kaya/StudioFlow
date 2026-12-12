@@ -28,7 +28,10 @@ onRecordCreateRequest((e) => {
   // Keep the contact formats in sync with src/features/registration/registrationValidation.ts.
   const email = record.getString("email");
   const emailPattern = /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i;
-  if (email && !emailPattern.test(email)) invalid("email", "Enter a valid email address.");
+  if (email && (email.length > 254 || !emailPattern.test(email))) invalid("email", "Enter a valid email address.");
+  // Free-text fields the kiosk limits: refused here too, so the raw API can't store pages of text.
+  if (record.getString("student_id").trim().length > 80) invalid("student_id", "Keep the student ID under 80 characters.");
+  if (record.getString("event_venue").trim().length > 200) invalid("event_venue", "Keep the venue under 200 characters.");
 
   const mobile = record.getString("mobile_number");
   const mobilePattern = /^(?:0|\+?63)9\d{9}$/;

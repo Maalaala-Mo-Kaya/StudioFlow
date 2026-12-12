@@ -468,6 +468,10 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.deepEqual(await contactErrors({ mobile_number: '' }), ['mobile_number']);
   assert.deepEqual(await contactErrors({ mobile_number: '12345' }), ['mobile_number']);
   assert.deepEqual(await contactErrors({ email: 'not-an-email' }), ['email']);
+  // Free text is capped: names (25), email (254), student ID (80), venue (200).
+  assert.deepEqual(await contactErrors({ email: 'a'.repeat(250) + '@x.com' }), ['email']);
+  assert.deepEqual(await contactErrors({ student_id: '9'.repeat(81) }), ['student_id']);
+  assert.deepEqual(await contactErrors({ family_name: 'A'.repeat(26) }), ['family_name']);
   // Each job order keeps the package contents it was sold with.
   assert.deepEqual([plain.package_snapshot.inclusions, plain.package_snapshot.photo_selection_limit, plain.package_snapshot.amount],
     [['Makeup and grooming'], 0, 1000]);
