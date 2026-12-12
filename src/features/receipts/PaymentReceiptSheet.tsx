@@ -1,5 +1,5 @@
 import React from 'react';
-import { orderPartsLine, paymentAdditions, paymentDiscount, receiptRevenueLine } from './receiptData';
+import { orderPartsLine, changesLabel, paymentAdditions, paymentDiscount, receiptRevenueLine } from './receiptData';
 import type { PaymentRecord } from '../../types';
 import { STUDIO_INFO } from '../../constants/studio';
 import { formatJobOrderNo, formatQueueNumber } from '../../utils/formatters';
@@ -96,7 +96,7 @@ const ReceiptSlip: React.FC<{ data: ReceiptData; payment: PaymentRecord; copy: '
       <div className="mt-[6px] space-y-[3px] font-mono">
         <Row label="Payment For" value={paymentTypeLabel(payment, data.payments)} />
         {additions.length > 0 && (
-          <p className="line-clamp-2 break-words text-[8px] leading-[9px]">Added · {additions.join(', ')}</p>
+          <p className="line-clamp-2 break-words text-[8px] leading-[9px]">{changesLabel(additions)} · {additions.join(', ')}</p>
         )}
         <Row label="Method" value={method} />
         <Row label="Previous Balance" value={peso(previousBalance)} />

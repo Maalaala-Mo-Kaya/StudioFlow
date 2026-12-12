@@ -392,6 +392,8 @@ export interface OrderChange {
   fees?: { from: number; to: number };
   /** The discount credit followed the new Studio charges (pesos). */
   discount?: { from: number; to: number };
+  /** A counter-priced item whose price was set or changed (from null = first price). */
+  item?: { name: string; from: number | null; to: number; detail?: string };
   total_before: number;
   total_after: number;
   /** "retake_fee": a paid retake added its fee (in `fees`); "mua_billing_fix": the MUA fix; "counter_price": the cashier priced a frame. */

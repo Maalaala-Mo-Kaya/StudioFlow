@@ -230,7 +230,7 @@ export function jobOrderAdjustments(data: ReceiptData, currency = true): string[
   // The PDF's built-in fonts have no minus sign: a plain "-" there.
   const minus = currency ? '−' : '-';
   const describe = (additions: string[], discount: number, reason: string) => [
-    ...additions.map((line) => `+ ${line}`),
+    ...additions.map((line) => (/^(−|-|Package|Price)/.test(line) || / price /.test(line) ? line : `+ ${line}`)),
     ...(discount > 0 ? [`${minus} Discount ${money(discount)}${reason ? ` (${reason})` : ''}`]
       : discount < 0 ? [`+ Discount reduced ${money(-discount)}`] : []),
   ].join(' · ');
@@ -258,17 +258,43 @@ function changeLines(reg: Registration, start: number, end: number, currency: bo
   const changes = reg.order_changes;
   if (!Array.isArray(changes) || !changes.length) return [];
   const lines: string[] = [];
+  // The PDF's built-in fonts have no minus sign: a plain "-" there.
+  const minus = currency ? '−' : '-';
+  const sum = (items: { amount: number }[] = []) => Math.round(items.reduce((total, item) => total + (Number(item.amount) || 0), 0) * 100);
   for (const change of changes) {
     const at = timeOf(change.at);
     if (!(at > start && at <= end)) continue;
     for (const item of change.added ?? []) lines.push(`${item.name} ${peso(item.amount, currency)}`);
-    if (change.package?.to) lines.push(`Package → ${change.package.to}`);
-    if (change.fees && change.fees.to > change.fees.from) {
-      lines.push(`${change.kind === 'retake_fee' ? 'Retake fee' : 'Other fees'} ${peso(change.fees.to - change.fees.from, currency)}`);
+    // Taken off the order: the balance column drops by it, so say so.
+    for (const item of change.removed ?? []) lines.push(`${minus} Removed ${item.name} ${peso(item.amount, currency)}`);
+    // What the order's charges moved by (the discount credit is not a charge), less what the lines below name.
+    const credit = change.discount ? Math.round((change.discount.to - change.discount.from) * 100) : 0;
+    const feeMove = change.fees ? Math.round((change.fees.to - change.fees.from) * 100) : 0;
+    const rest = Math.round((change.total_after - change.total_before) * 100) + credit - sum(change.added) + sum(change.removed) - feeMove;
+    const signed = (cents: number) => `${cents > 0 ? '+' : minus}${peso(Math.abs(cents) / 100, currency)}`;
+    if (change.package?.to) {
+      // The package's own price change is what is left once the add-ons and fees that moved with it are taken out.
+      lines.push(`Package ${change.package.from ? `${change.package.from} → ` : '→ '}${change.package.to}${rest ? ` (${signed(rest)})` : ''}`);
+    } else if (rest) {
+      // A price set or changed on an item already on the order (a counter-priced frame): the balance moved by it.
+      const item = change.item;
+      lines.push(item && item.from != null
+        ? `${item.name} price ${peso(item.from, currency)} → ${peso(item.to, currency)}`
+        : `Price adjusted (${signed(rest)})`);
+    }
+    if (change.fees && change.fees.to !== change.fees.from) {
+      const label = change.kind === 'retake_fee' ? 'Retake fee' : 'Other fees';
+      lines.push(change.fees.to > change.fees.from
+        ? `${label} ${peso(change.fees.to - change.fees.from, currency)}`
+        : `${minus} ${label} ${peso(change.fees.from - change.fees.to, currency)}`);
     }
   }
   return lines;
 }
+
+/** "Added" when a receipt's lines are only additions, "Changed" when something was removed or the package moved. */
+export const changesLabel = (lines: string[]) => lines.some((line) => /^(−|-|Package|Price)/.test(line) || / price /.test(line)) ? 'Changed' : 'Added';
+
 
 /** An order with a job order number already has a printed claim stub (worth reprinting after a change). */
 export const hasPrintedJobOrder = (reg: Registration) => Boolean(reg.job_order_no) && reg.status !== 'cancelled';
