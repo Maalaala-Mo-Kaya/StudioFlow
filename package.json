@@ -12,6 +12,7 @@
     "prebuild": "node scripts/copy-ocr-assets.cjs",
     "build": "npm run typecheck && vite build && vite build --mode kiosk && npm run build:gateway -- --optional",
     "build:gateway": "node scripts/build-gateway-exe.cjs",
+    "build:launcher": "scripts\\build-launcher.bat",
     "postbuild": "node scripts/publish-build.cjs",
     "deploy": "npm run build",
     "lint": "eslint .",
