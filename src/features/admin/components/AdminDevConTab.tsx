@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Database, Images, Lock, Palette, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
+import { AlertTriangle, Database, Images, Lock, Palette, RefreshCw, Search, ShieldCheck, Trash2, UserX } from 'lucide-react';
 import { pb } from '../../../db/pocketbase';
 import { useToast } from '../../../context/ToastContext';
 import { DataFeedback } from '../../../components/common/DataFeedback';
@@ -21,6 +21,27 @@ interface WipeResult {
   fileErrors: string[];
 }
 
+interface DevConClient {
+  id: string;
+  jobOrder: string;
+  name: string;
+  status: string;
+  paymentStatus: string;
+  total: number;
+  paid: number;
+  created: string;
+}
+
+interface DeleteClientResult {
+  name: string;
+  jobOrder: string;
+  deleted: Record<string, number>;
+  backup: string;
+  photos: { movedTo: string; failed?: string } | null;
+  fileErrors: string[];
+}
+
+const CLIENT_PHRASE = 'DELETE THIS CLIENT';
 const api = '/api/studioflow/devcon';
 const label = 'block text-[11px] font-black text-ink uppercase tracking-wider mb-1.5';
 const input = 'w-full min-h-[42px] text-xs sm:text-sm px-3 py-2 border border-neutral-400 bg-canvas focus:bg-panel font-semibold';
@@ -100,6 +121,53 @@ export const AdminDevConTab: React.FC = () => {
 
   const clientTotal = summary ? Object.values(summary.clients).reduce((sum, n) => sum + n, 0) : 0;
 
+  // --- Delete one client (even a released one) ---
+  const [clientQuery, setClientQuery] = useState('');
+  const [clients, setClients] = useState<DevConClient[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [picked, setPicked] = useState<DevConClient | null>(null);
+  const [onePassword, setOnePassword] = useState('');
+  const [oneConfirm, setOneConfirm] = useState('');
+  const [onePhotos, setOnePhotos] = useState(true);
+  const [oneBusy, setOneBusy] = useState(false);
+  const [oneResult, setOneResult] = useState<DeleteClientResult | null>(null);
+
+  const searchClients = async (event?: React.FormEvent) => {
+    event?.preventDefault();
+    setSearching(true);
+    try {
+      const found = await pb.send<{ items: DevConClient[] }>(api + '/clients', { method: 'GET', query: { q: clientQuery.trim() } });
+      setClients(found.items);
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const oneReady = !!picked && !!onePassword && oneConfirm.trim() === CLIENT_PHRASE && !oneBusy;
+  const deleteOne = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!picked || !oneReady) return;
+    setOneBusy(true);
+    try {
+      const done = await pb.send<DeleteClientResult>(api + '/delete-client', {
+        method: 'POST', body: { id: picked.id, password: onePassword, confirm: oneConfirm.trim(), photos: onePhotos },
+      });
+      setOneResult(done);
+      setPicked(null);
+      setOnePassword('');
+      setOneConfirm('');
+      setClients((current) => current && current.filter((item) => item.id !== picked.id));
+      toast.success(`Deleted ${done.name}. Backup: ${done.backup}`);
+      await load();
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setOneBusy(false);
+    }
+  };
+
   const [switching, setSwitching] = useState(false);
   const setOverride = async (on: boolean) => {
     setSwitching(true);
@@ -176,6 +244,79 @@ export const AdminDevConTab: React.FC = () => {
             {muaSwitching ? 'Saving…' : muaOff ? 'MUA station OFF · tap to turn on' : 'MUA station ON · tap to turn off'}
           </button>
         </div>
+      </div>
+
+      <div className="bg-panel border-2 border-red-600 shadow-lux p-6 space-y-4">
+        <div className="flex items-start gap-3">
+          <UserX className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+          <div className="min-w-0">
+            <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-ink m-0">DEV CON · Delete One Client</h3>
+            <p className="text-[11px] text-neutral-600 mt-1 mb-0">
+              Removes a single client's job order (any status, released too) with their payments, refunds, signatures, makeup logs and shot records.
+              Use it for a test client or one made by mistake. A database backup is made first, the photo folder is moved aside, and
+              the job order number is not reused. Not allowed while an MUA payout that still counts includes their makeup: void it first.
+            </p>
+          </div>
+        </div>
+        <form onSubmit={(event) => void searchClients(event)} className="flex gap-2">
+          <input value={clientQuery} onChange={(event) => setClientQuery(event.target.value)} placeholder="Name or job order number"
+            aria-label="Find a client" className={input} />
+          <button type="submit" disabled={searching}
+            className="btn-tactile shrink-0 min-h-[42px] px-4 flex items-center gap-1.5 bg-obsidian text-gold text-[10px] font-black uppercase tracking-wider cursor-pointer disabled:opacity-40">
+            <Search className="w-4 h-4" /> {searching ? 'Searching…' : 'Find'}
+          </button>
+        </form>
+        {clients && (clients.length === 0
+          ? <p className="m-0 text-xs text-neutral-600">No client matches.</p>
+          : (
+            <ul className="m-0 p-0 list-none grid gap-1.5">
+              {clients.map((item) => (
+                <li key={item.id}>
+                  <button type="button" onClick={() => { setPicked(item); setOneResult(null); }}
+                    className={`btn-tactile w-full text-left min-h-11 border-2 px-3 py-1.5 text-xs cursor-pointer flex flex-wrap items-center justify-between gap-2 ${picked?.id === item.id ? 'border-red-600 bg-red-50' : 'border-line bg-canvas hover:border-gold'}`}>
+                    <span className="font-black uppercase text-ink">{item.name || '(no name)'}</span>
+                    <span className="font-mono text-[10px] text-neutral-600">
+                      {item.jobOrder ? `JO ${item.jobOrder}` : 'no job order'} · {item.status} · paid {item.paid} of {item.total}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ))}
+        {picked && (
+          <form onSubmit={(event) => void deleteOne(event)} className="space-y-3 border-t-2 border-line pt-4">
+            <p className="m-0 text-xs font-black uppercase text-red-700">Delete {picked.name} ({picked.jobOrder ? `JO ${picked.jobOrder}` : 'no job order'}, {picked.status})</p>
+            <label className="flex items-start gap-3 text-xs cursor-pointer">
+              <input type="checkbox" checked={onePhotos} onChange={(event) => setOnePhotos(event.target.checked)} className="mt-0.5 w-4 h-4 accent-red-600" />
+              <span>Also move this client's photo folder aside (next to the photo root, not deleted)</span>
+            </label>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="devcon-one-password" className={label}><Lock className="inline w-3.5 h-3.5 mr-1" />Your admin password</label>
+                <input id="devcon-one-password" type="password" autoComplete="current-password" value={onePassword}
+                  onChange={(event) => setOnePassword(event.target.value)} className={input} />
+              </div>
+              <div>
+                <label htmlFor="devcon-one-confirm" className={label}>Type <span className="font-mono text-red-700">{CLIENT_PHRASE}</span></label>
+                <input id="devcon-one-confirm" autoComplete="off" value={oneConfirm} onChange={(event) => setOneConfirm(event.target.value)}
+                  placeholder={CLIENT_PHRASE} className={`${input} font-mono`} />
+              </div>
+            </div>
+            <button type="submit" disabled={!oneReady}
+              className="btn-tactile w-full sm:w-auto min-h-[44px] px-5 flex items-center justify-center gap-2 bg-red-600 text-white text-xs font-black uppercase tracking-wider cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+              <Trash2 className="w-4 h-4" /> {oneBusy ? 'Backing up and deleting…' : 'Delete this client'}
+            </button>
+          </form>
+        )}
+        {oneResult && (
+          <div className="border-2 border-emerald-600 p-4 text-xs space-y-1">
+            <p className="m-0 font-black uppercase text-emerald-700">Deleted {oneResult.name}{oneResult.jobOrder ? ` · JO ${oneResult.jobOrder}` : ''}</p>
+            <p className="m-0">Backup: <span className="font-mono">{oneResult.backup}</span></p>
+            {oneResult.photos?.movedTo && <p className="m-0">Photo folder moved to <span className="font-mono">{oneResult.photos.movedTo}</span>.</p>}
+            {oneResult.photos?.failed && <p className="m-0 text-red-700">The photo folder could not be moved (close anything using it and move it by hand): {oneResult.photos.failed}</p>}
+            {!!oneResult.fileErrors.length && <p className="m-0 text-red-700">Some signature files could not be removed: {oneResult.fileErrors.join('; ')}</p>}
+          </div>
+        )}
       </div>
 
       <div className="bg-panel border-2 border-red-600 shadow-lux p-6">

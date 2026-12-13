@@ -40,6 +40,32 @@ routerAdd("POST", "/api/studioflow/devcon/mua-station", (e) => {
   return e.json(200, { muaStationOff: off, released });
 }, $apis.requireAuth("users"));
 
+// Delete ONE client's record (even a released one): search first, then delete with the admin's password.
+routerAdd("GET", "/api/studioflow/devcon/clients", (e) => {
+  require(__hooks + "/studio_workflow.js").staff(e.app, e.auth, ["admin"]);
+  e.response.header().set("Cache-Control", "private, no-store");
+  const query = e.request.url.query().get("q") || "";
+  return e.json(200, { items: require(__hooks + "/studio_devcon.js").findClients(e.app, query) });
+}, $apis.requireAuth("users"));
+
+routerAdd("POST", "/api/studioflow/devcon/delete-client", (e) => {
+  const devcon = require(__hooks + "/studio_devcon.js");
+  const account = require(__hooks + "/studio_workflow.js").staff(e.app, e.auth, ["admin"]);
+  const body = e.requestInfo().body || {};
+  const refuse = (message) => {
+    require(__hooks + "/studio_admin_events.js").record(e.app, account, "devcon_wipe_refused", "Delete one client refused", message + " Nothing was deleted.");
+    throw new BadRequestError(message + " Nothing was deleted.");
+  };
+  const password = typeof body.password === "string" ? body.password : "";
+  if (!password || !account.validatePassword(password)) {
+    e.app.logger().warn("DEV CON: wrong admin password (one client)", "by", account.getString("username"));
+    refuse("Wrong admin password.");
+  }
+  if (String(body.confirm || "").trim() !== devcon.clientConfirmPhrase) refuse('Type "' + devcon.clientConfirmPhrase + '" to confirm.');
+  if (typeof body.id !== "string" || !body.id) throw new BadRequestError("Choose the client to delete.");
+  return e.json(200, devcon.deleteClient(e, body.id, { photos: body.photos === true }));
+}, $apis.requireAuth("users"));
+
 routerAdd("POST", "/api/studioflow/devcon/wipe-clients", (e) => {
   const devcon = require(__hooks + "/studio_devcon.js");
   const account = require(__hooks + "/studio_workflow.js").staff(e.app, e.auth, ["admin"]);

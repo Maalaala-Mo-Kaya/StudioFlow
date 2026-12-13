@@ -124,4 +124,118 @@ function wipe(e, options) {
   return { deleted: before.clients, backup, photos, fileErrors: fileErrors.slice(0, 5), after: summary(app) };
 }
 
-module.exports = { confirmPhrase, summary, wipe };
+const clientConfirmPhrase = "DELETE THIS CLIENT";
+
+/** Job orders matching a search (name or job order number), newest first, for the DEV CON picker. */
+function findClients(app, query) {
+  const text = String(query || "").trim().toLowerCase();
+  const rows = arrayOf(new DynamicModel({
+    id: "", job_order_no: "", family_name: "", given_name: "", middle_name: "", status: "", payment_status: "",
+    total_amount: 0, paid_amount: 0, created: "",
+  }));
+  const where = text
+    ? "WHERE lower(family_name || ' ' || given_name || ' ' || middle_name || ' ' || given_name || ' ' || family_name || ' ' || job_order_no) LIKE {:q}"
+    : "";
+  app.db().newQuery(`SELECT id, job_order_no, family_name, given_name, middle_name, status, payment_status, total_amount,
+    paid_amount, created FROM registrations ${where} ORDER BY created DESC LIMIT 25`)
+    .bind({ q: "%" + text.replace(/[%_]/g, "") + "%" }).all(rows);
+  return rows.map((row) => ({
+    id: row.id, jobOrder: row.job_order_no,
+    name: [row.family_name, row.given_name, row.middle_name].filter(Boolean).join(", "),
+    status: row.status, paymentStatus: row.payment_status, total: row.total_amount, paid: row.paid_amount, created: row.created,
+  }));
+}
+
+/** Tables that hold one client's rows, and the column that names the registration. */
+const perClient = [
+  ["refunds", "registration"], ["voided_refunds", "registration"], ["payments", "registration"],
+  ["cashier_confirmations", "registration"], ["cashier_registration_edits", "registration"],
+  ["shot_origins", "registration"], ["mua_completions", "job_id"], ["mua_assignment_events", "job_id"],
+];
+
+/**
+ * Deletes ONE client (a test or mistaken job order, even a released one) with everything recorded
+ * for them. A PocketBase backup is made first; the photo folder is moved aside, never deleted.
+ * Refused when an artist payout that still counts includes the client's makeup (void it first).
+ */
+function deleteClient(e, id, options) {
+  const app = e.app;
+  let client;
+  try { client = app.findRecordById("registrations", id); } catch (_) { throw new NotFoundError("This client no longer exists."); }
+  const name = [client.getString("family_name"), client.getString("given_name")].filter(Boolean).join(", ");
+  const jobOrder = client.getString("job_order_no");
+
+  const paid = arrayOf(new DynamicModel({ n: 0 }));
+  app.db().newQuery(`SELECT COUNT(*) AS n FROM mua_completions c JOIN mua_payouts p ON p.id = c.payout_id
+    WHERE c.job_id = {:id} AND COALESCE(p.voided_at, '') = ''`).bind({ id }).all(paid);
+  if (paid[0] && paid[0].n > 0) {
+    throw new BadRequestError("Cannot delete " + name + ": an MUA payout that is not voided includes their makeup. Void that payout in Analytics → MUA Payouts first.");
+  }
+
+  const when = stamp();
+  const backup = "devcon_before_client_delete_" + when + ".zip";
+  try {
+    app.createBackup(e.request.context(), backup);
+  } catch (error) {
+    throw new BadRequestError("The backup could not be made, so nothing was deleted: " + String(error?.message || error));
+  }
+
+  // Record ids first, so the uploaded files (signatures) can be removed after the rows.
+  const filePrefixes = [];
+  const counts = {};
+  const tables = perClient.filter(([table]) => app.hasTable(table));
+  for (const [table, column] of tables) {
+    const rows = arrayOf(new DynamicModel({ id: "" }));
+    app.db().newQuery(`SELECT id FROM "${table}" WHERE "${column}" = {:id}`).bind({ id }).all(rows);
+    counts[table] = rows.length;
+    if (rows.length) {
+      const collection = app.findCollectionByNameOrId(table);
+      for (const row of rows) filePrefixes.push(collection.id + "/" + row.id + "/");
+    }
+  }
+  filePrefixes.push(app.findCollectionByNameOrId("registrations").id + "/" + id + "/");
+
+  // Raw SQL on purpose: the ledger hooks refuse deleting payments and refunds.
+  app.runInTransaction((tx) => {
+    for (const [table, column] of tables) tx.db().newQuery(`DELETE FROM "${table}" WHERE "${column}" = {:id}`).bind({ id }).execute();
+    if (tx.hasTable("camera_stations")) {
+      tx.db().newQuery(`UPDATE camera_stations SET active_registration = '', session_started = '', session_imported = 0,
+        session_skip = '[]', waiting_count = 0 WHERE active_registration = {:id}`).bind({ id }).execute();
+    }
+    tx.db().newQuery("DELETE FROM registrations WHERE id = {:id}").bind({ id }).execute();
+  });
+
+  const fileErrors = [];
+  const fsys = app.newFilesystem();
+  try {
+    for (const prefix of filePrefixes) for (const error of fsys.deletePrefix(prefix) || []) fileErrors.push(String(error));
+  } finally { fsys.close(); }
+
+  let photos = null;
+  const folder = client.getString("photo_folder");
+  if (options.photos && folder) {
+    const root = storage.basePath();
+    const from = $filepath.join(root, folder);
+    const to = $filepath.join(root.replace(/[\\/]+$/, "") + "_DEVCON_" + when, folder);
+    try {
+      $os.stat(from);
+      $os.mkdirAll($filepath.dir(to), 0o750);
+      $os.rename(from, to);
+      photos = { movedTo: to };
+    } catch (error) {
+      photos = { movedTo: "", failed: String(error?.message || error).slice(0, 200) };
+    }
+  }
+
+  require(__hooks + "/studio_station_events.js").notify(app);
+  app.logger().warn("DEV CON: one client deleted", "by", e.auth.getString("username"), "client", name, "job", jobOrder, "backup", backup);
+  const counted = Object.entries(counts).filter(([, n]) => n > 0).map(([table, n]) => n + " " + table.replace(/_/g, " "));
+  require(__hooks + "/studio_admin_events.js").record(app, e.auth, "devcon_delete_client",
+    "Client deleted (DEV CON): " + name + (jobOrder ? " · JO " + jobOrder : ""),
+    ["Status " + client.getString("status"), counted.length ? "Also deleted " + counted.join(", ") : "No payments or logs", "Backup " + backup,
+      photos ? (photos.movedTo ? "Photo folder moved to " + photos.movedTo : "Photo folder could not be moved") : "Photos left in place"].join(" · "),
+    { id, name, jobOrder, deleted: counts, backup, photos });
+  return { name, jobOrder, deleted: counts, backup, photos, fileErrors: fileErrors.slice(0, 5) };
+}
+
+module.exports = { confirmPhrase, clientConfirmPhrase, summary, wipe, findClients, deleteClient };

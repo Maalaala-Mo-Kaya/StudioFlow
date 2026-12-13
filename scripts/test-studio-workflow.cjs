@@ -4967,6 +4967,31 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     const devcon = api + '/devcon';
     const phrase = 'DELETE ALL CLIENTS';
     await send(devcon + '/summary', { token: cashier, status: 403 });
+    // Delete ONE client: admin only, password and phrase, backup first, only that client's rows go.
+    const oneDb = new DatabaseSync(join(data, 'data.db'), { readOnly: true });
+    let victim;
+    try {
+      victim = oneDb.prepare('SELECT r.id, r.job_order_no AS jo, (SELECT COUNT(*) FROM payments p WHERE p.registration = r.id) AS pays FROM registrations r WHERE r.job_order_no != \'\' ORDER BY pays DESC LIMIT 1').get();
+    } finally { oneDb.close(); }
+    assert.ok(victim && victim.pays > 0);
+    const found = (await send(devcon + '/clients?q=' + victim.jo, { token: admin })).payload.items;
+    assert.ok(found.some((item) => item.id === victim.id));
+    await send(devcon + '/clients', { token: cashier, status: 403 });
+    const onePhrase = 'DELETE THIS CLIENT';
+    const wholeBefore = (await send(devcon + '/summary', { token: admin })).payload;
+    await send(devcon + '/delete-client', { token: cashier, method: 'POST', status: 403, body: { id: victim.id, password: 'password123', confirm: onePhrase } });
+    await send(devcon + '/delete-client', { token: admin, method: 'POST', status: 400, body: { id: victim.id, password: 'wrong', confirm: onePhrase } });
+    await send(devcon + '/delete-client', { token: admin, method: 'POST', status: 400, body: { id: victim.id, password: 'password123', confirm: 'delete' } });
+    assert.equal((await send(devcon + '/summary', { token: admin })).payload.clients.registrations, wholeBefore.clients.registrations);
+    const one = (await send(devcon + '/delete-client', { token: admin, method: 'POST', body: { id: victim.id, password: 'password123', confirm: onePhrase, photos: true } })).payload;
+    assert.equal(one.deleted.payments, victim.pays);
+    assert.ok((await readdir(join(data, 'backups'))).includes(one.backup));
+    const wholeAfter = (await send(devcon + '/summary', { token: admin })).payload;
+    assert.equal(wholeAfter.clients.registrations, wholeBefore.clients.registrations - 1);
+    assert.equal(wholeAfter.clients.payments, wholeBefore.clients.payments - victim.pays);
+    await send(records('registrations', victim.id), { token: admin, status: 404 });
+    await send(devcon + '/delete-client', { token: admin, method: 'POST', status: 404, body: { id: victim.id, password: 'password123', confirm: onePhrase } });
+
     const before = (await send(devcon + '/summary', { token: admin })).payload;
     assert.ok(before.clients.registrations > 0 && before.clients.payments > 0);
     await send(devcon + '/wipe-clients', { token: cashier, method: 'POST', status: 403, body: { password: 'password123', confirm: phrase } });
