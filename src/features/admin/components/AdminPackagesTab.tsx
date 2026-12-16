@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Sparkles, Package as PackageIcon, Layers, Box, FileSpreadsheet, FileText, FileDown, Loader2, Search, LayoutGrid, List, ArrowLeftRight } from 'lucide-react';
+import { Plus, Sparkles, Package as PackageIcon, Layers, Box, FileSpreadsheet, FileText, FileDown, Loader2, Search, LayoutGrid, List } from 'lucide-react';
 import { RecordActionButton, recordActionGroup } from '../../../components/common/RecordActionButton';
 import type { Package, AddOn, RevenueCategory, CatalogItem, CatalogItemInput, ItemPackage, StaffUser } from '../../../types';
 import { formatCurrency } from '../../../utils/formatters';
@@ -13,6 +13,7 @@ import { PackageBuilder } from './PackageBuilder';
 import { ItemPackagesPanel } from './ItemPackagesPanel';
 import { CatalogItemsPanel } from './CatalogItemsPanel';
 import { PackageCatalog } from './PackageCatalog';
+import { ExportSelect, NewButton, ViewButton } from './CatalogToolbar';
 import { levelLabel, packageLevels, type LevelKind } from '../../../utils/levelKinds';
 import { ListPager } from '../../../components/common/ListPager';
 import { usePagedList } from '../../../hooks/usePagedList';
@@ -286,7 +287,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
         ))}
       </div>
 
-      {view !== 'addons' && <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-panel border border-line">
+      {view !== 'addons' && view !== 'items' && <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-panel border border-line">
         <span className="flex items-center gap-2 text-[11px] font-black uppercase tracking-wider text-ink">
           <FileDown className="w-4 h-4 text-gold" /> Export price list
           <span className="font-sans normal-case font-normal text-neutral-500 tracking-normal">Single items, packages with their contents, and add-ons. Each file is also a backup: Import from File restores the catalog from it.</span>
@@ -332,7 +333,8 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
       )}
 
       {view === 'items' && (
-        <CatalogItemsPanel items={catalogItems} staffAccounts={staffAccounts} onSave={onSaveCatalogItem} onDelete={onDeleteCatalogItem} />
+        <CatalogItemsPanel items={catalogItems} staffAccounts={staffAccounts} onSave={onSaveCatalogItem} onDelete={onDeleteCatalogItem}
+          exportControl={<ExportSelect exporting={!!exporting} onExport={(format) => void exportPriceList(format)} />} />
       )}
 
       {view === 'addons' && (
@@ -356,27 +358,10 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
                 {(choices as readonly (readonly [string, string])[]).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
               </select>
             ))}
-            {/* One button: it names the view a press changes to. */}
-            <button type="button" onClick={() => chooseAddOnLayout(addOnLayout === 'list' ? 'cards' : 'list')}
-              title={addOnLayout === 'list' ? 'Change to cards' : 'Change to a list'}
-              className="btn-tactile min-h-[38px] px-3 flex items-center gap-1.5 whitespace-nowrap border border-line bg-panel text-[11px] font-black uppercase text-ink cursor-pointer hover:bg-gold-wash">
-              <ArrowLeftRight className="w-3.5 h-3.5 text-gold" aria-hidden="true" />
-              {addOnLayout === 'list' ? <LayoutGrid className="w-4 h-4" aria-hidden="true" /> : <List className="w-4 h-4" aria-hidden="true" />}
-              {addOnLayout === 'list' ? 'Card view' : 'List view'}
-            </button>
-            <select aria-label="Export price list" value="" disabled={!!exporting}
-              title="Single items, packages with their contents, and add-ons. Each file is also a backup: Import from File restores the catalog from it."
-              onChange={(event) => void exportPriceList(event.target.value as 'xlsx' | 'csv' | 'docx')}
-              className="min-h-[38px] border border-gold bg-canvas px-2 text-[11px] font-bold uppercase text-gold-soft cursor-pointer disabled:opacity-50">
-              <option value="" disabled>{exporting ? 'Exporting…' : 'Export'}</option>
-              <option value="xlsx">Excel</option>
-              <option value="csv">CSV</option>
-              <option value="docx">Word</option>
-            </select>
-            <button type="button" onClick={startNewAddon}
-              className="btn-tactile min-h-[42px] px-5 flex items-center gap-2 whitespace-nowrap bg-gold text-on-gold border-2 border-gold text-sm font-black uppercase tracking-wider shadow-lux-gold cursor-pointer hover:brightness-110">
-              <Plus className="w-5 h-5" strokeWidth={3} aria-hidden="true" /> New add-on
-            </button>
+            <ViewButton label={addOnLayout === 'list' ? 'Card view' : 'List view'} icon={addOnLayout === 'list' ? LayoutGrid : List}
+              onClick={() => chooseAddOnLayout(addOnLayout === 'list' ? 'cards' : 'list')} />
+            <ExportSelect exporting={!!exporting} onExport={(format) => void exportPriceList(format)} />
+            <NewButton label="New add-on" onClick={startNewAddon} />
           </div>
           <p className="m-0 flex flex-wrap items-center gap-2 text-[11px] text-neutral-600" aria-live="polite">
             {addOnFiltered || addOnPager.query ? `${addOnPager.matching} of ${soldAlone.length} add-ons` : `${soldAlone.length} add-ons`}

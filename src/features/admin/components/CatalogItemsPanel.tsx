@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Plus, Pencil, Check, X, Printer, Frame, Box, Store, Shirt, Palette, Loader2, ShieldCheck, AlertTriangle, Search, LayoutGrid, List } from 'lucide-react';
+import { Pencil, Check, X, Printer, Frame, Box, Store, Shirt, Palette, Loader2, ShieldCheck, AlertTriangle, Search, LayoutGrid, List } from 'lucide-react';
 import type { CatalogItem, CatalogItemCategory, CatalogItemInput, StaffUser } from '../../../types';
 import { useToast } from '../../../context/ToastContext';
 import { formatCurrency } from '../../../utils/formatters';
@@ -11,6 +11,8 @@ import { PACKAGE_KIND_LABELS } from '../packageLabels';
 import { ITEM_CATEGORY_LABELS } from '../packageLabels';
 import { ListPager, Paged } from '../../../components/common/ListPager';
 import { usePagedList } from '../../../hooks/usePagedList';
+import { Modal } from '../../../components/common/Modal';
+import { NewButton, ViewButton } from './CatalogToolbar';
 
 const CATEGORY_HELP: Record<CatalogItemCategory, string> = {
   print: 'A print size, such as 11R or wallet size. Counted in "N pcs hard printout copy".',
@@ -29,9 +31,9 @@ type ItemLayout = 'grouped' | 'list';
 const ITEM_LAYOUT_KEY = 'studioflow-single-items-layout';
 function savedItemLayout(): ItemLayout {
   try {
-    return localStorage.getItem(ITEM_LAYOUT_KEY) === 'list' ? 'list' : 'grouped';
+    return localStorage.getItem(ITEM_LAYOUT_KEY) === 'grouped' ? 'grouped' : 'list';
   } catch {
-    return 'grouped';
+    return 'list';
   }
 }
 
@@ -40,6 +42,8 @@ interface CatalogItemsPanelProps {
   staffAccounts: StaffUser[];
   onSave: (id: string | null, data: CatalogItemInput) => Promise<CatalogItem>;
   onDelete: (id: string) => Promise<void>;
+  /** The price list export, shown in the toolbar. */
+  exportControl: React.ReactNode;
 }
 
 function PhotographyRequirementFields({ enabled, setEnabled, ids, setIds, staff, disabled }: {
@@ -242,7 +246,7 @@ function CatalogItemEditModal({ item, staffAccounts, onSave, onClose }: {
  * ① Single items: the building blocks of poses, packages and freebies. Each has its own
  * price (one piece) and is sold on its own at the kiosk only while "Sell at kiosk" is on.
  */
-export const CatalogItemsPanel: React.FC<CatalogItemsPanelProps> = ({ items, staffAccounts, onSave, onDelete }) => {
+export const CatalogItemsPanel: React.FC<CatalogItemsPanelProps> = ({ items, staffAccounts, onSave, onDelete, exportControl }) => {
   const { toast } = useToast();
   const [name, setName] = useState('');
   const [category, setCategory] = useState<CatalogItemCategory>('print');
@@ -250,6 +254,7 @@ export const CatalogItemsPanel: React.FC<CatalogItemsPanelProps> = ({ items, sta
   const [kind, setKind] = useState<PackageKind>('both');
   const [editing, setEditing] = useState<CatalogItem | null>(null);
   const [busy, setBusy] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [photographers, setPhotographers] = useState<string[]>([]);
   const [requiresPhotography, setRequiresPhotography] = useState(false);
   const missingPhotographer = category === 'other' && requiresPhotography && !photographers.length;
@@ -284,9 +289,20 @@ export const CatalogItemsPanel: React.FC<CatalogItemsPanelProps> = ({ items, sta
     }
   };
 
+  /** A blank form, on the kind being shown. */
+  const startNew = () => {
+    setName('');
+    setPrice('');
+    setKind('both');
+    setCategory(show === 'all' ? 'print' : show);
+    setPhotographers([]);
+    setRequiresPhotography(false);
+    setCreating(true);
+  };
+
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || missingPhotographer) return;
+    if (busy || !name.trim() || missingPhotographer) return;
     const amount = toAmount(price);
     if (Number.isNaN(amount)) { toast.error('Enter a valid price, such as 150 or 150.50.'); return; }
     const data: CatalogItemInput = { name: name.trim(), category };
@@ -295,10 +311,7 @@ export const CatalogItemsPanel: React.FC<CatalogItemsPanelProps> = ({ items, sta
     if (await run(() => onSave(null, data), `"${name.trim()}" added.`)) {
       // Keep the new item in view when another kind was being shown.
       if (show !== 'all' && show !== category) setShow(category);
-      setName('');
-      setPrice('');
-      setPhotographers([]);
-      setRequiresPhotography(false);
+      setCreating(false);
     }
   };
 
@@ -329,78 +342,32 @@ export const CatalogItemsPanel: React.FC<CatalogItemsPanelProps> = ({ items, sta
   };
 
   return (
-    <div className="space-y-6 font-mono text-xs">
-      <form onSubmit={create} className="bg-panel border-2 border-line shadow-lux p-5 space-y-3">
-        <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-ink pb-2 border-b-2 border-line">① Create a single item</h3>
-        <p className="font-sans text-xs text-neutral-600">
-          Use single items in poses (with a quantity), in packages, as the frame, or as freebies. The price is for one
-          piece bought on its own: the kiosk shows an item only after you switch on <b>Sell at kiosk</b>. Package prices stay as set on each package.
-        </p>
-        <div className="grid grid-cols-1 md:grid-cols-[1fr_9rem_auto] gap-3 items-end">
-          <label className="block">
-            <span className="block text-[11px] font-black uppercase mb-1">Item name <span className="text-red-500">*</span></span>
-            <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={120}
-              placeholder={{ print: 'e.g. 11R or Wallet size', frame: 'e.g. 13x16 classic frame', attire: 'e.g. Toga w/out cap', background: 'e.g. Colored or B&W', other: 'e.g. Free family picture' }[category]}
-              className="w-full min-h-[42px] px-3 py-2 border border-neutral-400 bg-canvas font-semibold placeholder:italic placeholder:font-normal placeholder:text-neutral-400" />
-          </label>
-          {sellable(category) ? (
-            <label className="block">
-              <span className="block text-[11px] font-black uppercase mb-1">Price (₱ each)</span>
-              <PriceInput value={price} onChange={setPrice} label="Price" />
-            </label>
-          ) : <span />}
-          <button type="submit" disabled={busy || !name.trim() || missingPhotographer}
-            className="btn-tactile min-h-[42px] px-4 flex items-center justify-center gap-1.5 bg-obsidian text-gold border border-line font-black uppercase cursor-pointer disabled:opacity-50">
-            <Plus className="w-4 h-4" /> Add item
-          </button>
-        </div>
-        <CategoryPicker value={category} onChange={setCategory} />
-        {sellable(category) && <PackageKindInput value={kind} onChange={setKind} />}
-        {category === 'other' && <PhotographyRequirementFields enabled={requiresPhotography} setEnabled={setRequiresPhotography}
-          ids={photographers} setIds={setPhotographers} staff={staffAccounts} disabled={busy} />}
-        <p className="text-[10px] font-sans text-neutral-600">{CATEGORY_HELP[category]}</p>
-      </form>
-
-      {/* Find items: one kind at a time (e.g. only Attire), by name, grouped or as one list. */}
+    <div className="space-y-4 font-mono text-xs">
+      {/* One row: find, one kind at a time, list or categories, export, add. */}
       <div className="bg-panel border-2 border-line shadow-lux p-3 space-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          <div role="radiogroup" aria-label="Show item kind" className="flex flex-wrap gap-1.5">
-            {(['all', ...CATEGORY_ORDER] as const).map((value) => {
-              const Icon = value === 'all' ? null : ICONS[value];
-              const count = value === 'all' ? items.length : counts[value];
-              return (
-                <button key={value} type="button" role="radio" aria-checked={show === value} onClick={() => setShow(value)}
-                  className={`min-h-[34px] px-2.5 flex items-center gap-1.5 border text-[10px] font-black uppercase cursor-pointer ${
-                    show === value ? 'bg-obsidian text-gold border-line' : 'bg-canvas text-neutral-600 border-neutral-300 hover:border-line'}`}>
-                  {Icon && <Icon className="w-3.5 h-3.5" aria-hidden="true" />}
-                  {value === 'all' ? 'All' : ITEM_CATEGORY_LABELS[value]}
-                  <span className="text-[9px] opacity-70">{count}</span>
-                </button>
-              );
-            })}
-          </div>
-          <label className="relative flex-1 min-w-[180px]">
+          <label className="relative flex-1 min-w-[150px]">
             <span className="sr-only">Search items</span>
             <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-neutral-500" aria-hidden="true" />
             <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search items…"
-              className="w-full min-h-[34px] border border-line bg-canvas pl-7 pr-2 text-xs" />
+              className="w-full min-h-[38px] border border-line bg-canvas pl-7 pr-2 text-xs" />
           </label>
-          {/* How the items are shown, remembered on this device. */}
-          <span role="radiogroup" aria-label="Show items as" className="flex border border-line">
-            {([['grouped', 'By category', LayoutGrid], ['list', 'List', List]] as const).map(([value, label, Icon]) => (
-              <button key={value} type="button" role="radio" aria-checked={layout === value} onClick={() => chooseLayout(value)}
-                className={`min-h-[32px] px-2.5 flex items-center gap-1 text-[10px] font-black uppercase cursor-pointer ${
-                  layout === value ? 'bg-obsidian text-gold' : 'bg-panel text-neutral-600 hover:text-ink'}`}>
-                <Icon className="w-3.5 h-3.5" aria-hidden="true" /> {label}
-              </button>
-            ))}
-          </span>
+          <select aria-label="Show item kind" value={show} onChange={(e) => setShow(e.target.value as CatalogItemCategory | 'all')}
+            className="min-h-[38px] border border-line bg-canvas px-2 text-[11px] font-bold uppercase text-ink cursor-pointer">
+            <option value="all">All kinds ({items.length})</option>
+            {CATEGORY_ORDER.map((value) => <option key={value} value={value}>{ITEM_CATEGORY_LABELS[value]} ({counts[value]})</option>)}
+          </select>
+          <ViewButton label={layout === 'list' ? 'Category view' : 'List view'} icon={layout === 'list' ? LayoutGrid : List}
+            onClick={() => chooseLayout(layout === 'list' ? 'grouped' : 'list')} />
+          {exportControl}
+          <NewButton label="New item" onClick={startNew} />
         </div>
-        {(query.trim() || show !== 'all') && (
-          <p className="text-[11px] text-neutral-600" aria-live="polite">
-            {shownItems.length} of {items.length} items{show !== 'all' ? ` · ${ITEM_CATEGORY_LABELS[show]} only` : ''}
-          </p>
-        )}
+        <p className="m-0 flex flex-wrap items-center gap-2 text-[11px] text-neutral-600" aria-live="polite">
+          {query.trim() || show !== 'all' ? `${shownItems.length} of ${items.length} items` : `${items.length} items`}
+          {(!!query.trim() || show !== 'all') && (
+            <button type="button" onClick={() => { setQuery(''); setShow('all'); }} className="underline cursor-pointer">Clear</button>
+          )}
+        </p>
       </div>
 
       {layout === 'list' ? (
@@ -422,7 +389,7 @@ export const CatalogItemsPanel: React.FC<CatalogItemsPanelProps> = ({ items, sta
                     const group = item.category || 'other';
                     const Icon = ICONS[group];
                     return (
-                      <tr key={item.id} className="border-t border-line hover:bg-gold-wash">
+                      <tr key={item.id} className="border-t border-line hover:bg-gold-wash [&>td]:py-0.5">
                         <td className="p-2 font-semibold text-ink break-words">{item.name}</td>
                         <td className="p-2 whitespace-nowrap">
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase"><Icon className="w-3.5 h-3.5 text-gold" aria-hidden="true" />{ITEM_CATEGORY_LABELS[group]}</span>
@@ -479,6 +446,41 @@ export const CatalogItemsPanel: React.FC<CatalogItemsPanelProps> = ({ items, sta
           </div>
         );
       })}
+      {creating && (
+        <Modal title="New single item" icon={Box} size="md" busy={busy} onClose={() => setCreating(false)}
+          footer={<>
+            <button type="button" disabled={busy} onClick={() => setCreating(false)}
+              className="btn-tactile min-h-[42px] px-5 bg-panel border border-line font-bold uppercase cursor-pointer disabled:opacity-50">Cancel</button>
+            <button type="submit" form="item-form" disabled={busy || !name.trim() || missingPhotographer}
+              className="btn-tactile min-h-[42px] px-6 bg-obsidian text-gold border border-line font-black uppercase cursor-pointer disabled:opacity-50">Add item</button>
+          </>}>
+          <form id="item-form" onSubmit={create} className="space-y-3">
+            <p className="font-sans text-xs text-neutral-600">
+              Used in poses, packages, as the frame or as a freebie. The price is for one piece bought on its own: the kiosk
+              shows the item only after you switch on <b>Sell at kiosk</b>.
+            </p>
+            <CategoryPicker value={category} onChange={setCategory} />
+            <p className="text-[10px] font-sans text-neutral-600">{CATEGORY_HELP[category]}</p>
+            <label className="block">
+              <span className="block text-[11px] font-black uppercase mb-1">Item name <span className="text-red-500">*</span></span>
+              <input value={name} onChange={(e) => setName(e.target.value)} required autoFocus maxLength={120}
+                placeholder={{ print: 'e.g. 11R or Wallet size', frame: 'e.g. 13x16 classic frame', attire: 'e.g. Toga w/out cap', background: 'e.g. Colored or B&W', other: 'e.g. Free family picture' }[category]}
+                className="w-full min-h-[42px] px-3 py-2 border border-neutral-400 bg-canvas font-semibold placeholder:italic placeholder:font-normal placeholder:text-neutral-400" />
+            </label>
+            {sellable(category) && (
+              <>
+                <label className="block">
+                  <span className="block text-[11px] font-black uppercase mb-1">Price (₱ each)</span>
+                  <PriceInput value={price} onChange={setPrice} label="Price" />
+                </label>
+                <PackageKindInput value={kind} onChange={setKind} />
+              </>
+            )}
+            {category === 'other' && <PhotographyRequirementFields enabled={requiresPhotography} setEnabled={setRequiresPhotography}
+              ids={photographers} setIds={setPhotographers} staff={staffAccounts} disabled={busy} />}
+          </form>
+        </Modal>
+      )}
       {editing && <CatalogItemEditModal item={editing} staffAccounts={staffAccounts} onSave={onSave} onClose={() => setEditing(null)} />}
     </div>
   );
