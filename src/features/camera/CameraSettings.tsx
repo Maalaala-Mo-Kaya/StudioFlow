@@ -1,6 +1,6 @@
 import { DataFeedback } from '../../components/common/DataFeedback';
 import React, { useState } from 'react';
-import { Aperture, FolderSearch, HelpCircle, Inbox, Pencil, Plus, Save, Tags } from 'lucide-react';
+import { Aperture, FolderSearch, HelpCircle, Inbox, LayoutGrid, List, Pencil, Plus, Save, Tags } from 'lucide-react';
 import { Modal } from '../../components/common/Modal';
 import { RecordActionButton, recordActionGroup } from '../../components/common/RecordActionButton';
 import { pb } from '../../db/pocketbase';
@@ -11,7 +11,8 @@ import { ConfirmModal } from '../../components/common/ConfirmModal';
 import { formatJobOrderNo } from '../../utils/formatters';
 import { Block } from '../../components/common/Block';
 import { useAlignedBlocks } from '../../hooks/useAlignedBlocks';
-import { NewButton } from '../admin/components/CatalogToolbar';
+import { NewButton, ViewButton } from '../admin/components/CatalogToolbar';
+import { useSavedLayout } from './useSavedLayout';
 import { FolderPickerModal } from './FolderPickerModal';
 import { ParkedShots } from './ParkedShots';
 import { ShotTypesSettings } from './ShotTypesSettings';
@@ -50,6 +51,7 @@ export const CameraSettings: React.FC = () => {
   const [help, setHelp] = useState<boolean>();
   const showHelp = help ?? stations?.length === 0;
   const tableRef = useAlignedBlocks();
+  const [layout, toggleLayout] = useSavedLayout('studioflow-camera-layout');
   const tabs: { id: Tab; label: string; count?: number; icon: typeof Aperture; hint: string }[] = [
     { id: 'cameras', label: 'Cameras', count: stations?.length, icon: Aperture, hint: 'The folders StudioFlow watches for new photos.' },
     ...(isAdmin ? [
@@ -137,6 +139,18 @@ export const CameraSettings: React.FC = () => {
   );
   const editing = editingId ? stations?.find((station) => station.id === editingId) : undefined;
 
+  const status = (station: CameraStatus) => (
+    <Badge tone={!station.enabled ? 'grey' : station.folderOk ? 'green' : 'red'}>
+      {!station.enabled ? 'Off' : station.folderOk ? 'Watching' : 'Folder missing'}
+    </Badge>
+  );
+  const actions = (station: CameraStatus) => (
+    <span className={recordActionGroup}>
+      <RecordActionButton variant="edit" recordName={station.name} onClick={() => edit(station)} />
+      {isAdmin && <RecordActionButton variant="delete" recordName={station.name} onClick={() => setDeleting(station)} />}
+    </span>
+  );
+
   return (
     <div className="space-y-4 animate-enter">
       <div role="tablist" aria-label="Camera import" className={`grid gap-1.5 p-1.5 bg-panel border-2 border-line ${isAdmin ? 'grid-cols-3' : 'grid-cols-1'}`}>
@@ -162,6 +176,7 @@ export const CameraSettings: React.FC = () => {
             className="btn-tactile min-h-[42px] px-3 inline-flex items-center gap-2 border border-line bg-panel text-[11px] font-black uppercase text-ink cursor-pointer hover:bg-gold-wash">
             <HelpCircle className="w-4 h-4 text-gold" aria-hidden="true" /> {showHelp ? 'Hide help' : 'How it works'}
           </button>
+          <ViewButton label={layout === 'list' ? 'Card view' : 'List view'} icon={layout === 'list' ? LayoutGrid : List} onClick={toggleLayout} />
           <NewButton label="New camera" onClick={() => setAdding(true)} />
         </div>
 
@@ -184,7 +199,41 @@ export const CameraSettings: React.FC = () => {
         <DataFeedback loading={loading} refreshing={refreshing} error={error} onRetry={refresh}
           loadingMessage="Loading cameras…" className="min-h-16 p-4 text-center"
           emptyMessage={stations?.length === 0 ? 'No camera yet. Press New camera to add one.' : undefined} />
-        {!!stations?.length && (
+        {layout === 'cards' && !!stations?.length && (
+          <ul className="m-0 grid list-none gap-3 p-0 md:grid-cols-2 xl:grid-cols-3">
+            {stations.map((station) => (
+              <li key={station.id} className={`flex flex-col gap-3 border-2 border-line bg-panel p-4 text-xs ${editingId === station.id ? 'bg-gold-wash' : ''}`}>
+                <div className="flex items-start justify-between gap-2">
+                  <span className="min-w-0 break-words text-sm font-black uppercase text-ink">{station.name}</span>
+                  {status(station)}
+                </div>
+                <div>
+                  <span className="block truncate font-mono text-[11px] text-neutral-500" title={station.watchFolder}>{station.watchFolder}</span>
+                  {(station.includeSubfolders || station.importRaw) && (
+                    <span className="mt-1 flex gap-1">
+                      {station.includeSubfolders && <Badge tone="grey">Subfolders</Badge>}
+                      {station.importRaw && <Badge tone="grey">RAW</Badge>}
+                    </span>
+                  )}
+                  {station.lastError && <span className="mt-1 block text-[11px] text-red-700">{station.lastError}</span>}
+                </div>
+                <dl className="m-0 space-y-1 border-t border-line pt-3 text-neutral-600">
+                  <div className="flex justify-between gap-2">
+                    <dt>Client now</dt>
+                    <dd className="m-0 text-right font-bold text-ink">
+                      {station.client ? `${station.client.name} ${formatJobOrderNo(station.client.jobOrder)}` : 'No client'}
+                    </dd>
+                  </div>
+                  {station.client && <div className="flex justify-between gap-2"><dt>Shots this session</dt><dd className="m-0 font-bold text-ink">{station.sessionImported}</dd></div>}
+                  <div className="flex justify-between gap-2"><dt>Waiting in folder</dt><dd className={`m-0 font-bold ${station.waiting ? 'text-amber-700' : 'text-ink'}`}>{station.waiting}</dd></div>
+                  <div className="flex justify-between gap-2"><dt>Last checked</dt><dd className="m-0 font-bold text-ink">{sinceLabel(station.lastScan)}</dd></div>
+                </dl>
+                <div className="mt-auto flex justify-end border-t border-line pt-3">{actions(station)}</div>
+              </li>
+            ))}
+          </ul>
+        )}
+        {layout === 'list' && !!stations?.length && (
           <div className="overflow-x-auto border-2 border-line bg-panel">
             <table ref={tableRef} className="w-full min-w-[720px] border-collapse text-xs [&_th]:text-center [&_td]:text-center">
               <thead>
@@ -209,11 +258,7 @@ export const CameraSettings: React.FC = () => {
                         {station.lastError && <span className="mt-1 block max-w-72 text-[11px] text-red-700">{station.lastError}</span>}
                       </Block>
                     </td>
-                    <td>
-                      <Badge tone={!station.enabled ? 'grey' : station.folderOk ? 'green' : 'red'}>
-                        {!station.enabled ? 'Off' : station.folderOk ? 'Watching' : 'Folder missing'}
-                      </Badge>
-                    </td>
+                    <td>{status(station)}</td>
                     <td className="text-left!">
                       <Block column="client">
                         {station.client ? (
@@ -226,12 +271,7 @@ export const CameraSettings: React.FC = () => {
                     </td>
                     <td className={station.waiting ? 'font-black text-amber-700' : 'text-neutral-500'}>{station.waiting}</td>
                     <td className="whitespace-nowrap">{sinceLabel(station.lastScan)}</td>
-                    <td>
-                      <span className={recordActionGroup}>
-                        <RecordActionButton variant="edit" recordName={station.name} onClick={() => edit(station)} />
-                        {isAdmin && <RecordActionButton variant="delete" recordName={station.name} onClick={() => setDeleting(station)} />}
-                      </span>
-                    </td>
+                    <td>{actions(station)}</td>
                   </tr>
                 ))}
               </tbody>

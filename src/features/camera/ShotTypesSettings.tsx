@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Pencil, Plus, Save, Tags } from 'lucide-react';
+import { ArrowDown, ArrowUp, LayoutGrid, List, Pencil, Plus, Save, Tags } from 'lucide-react';
 import { Modal } from '../../components/common/Modal';
 import { pb } from '../../db/pocketbase';
 import { useToast } from '../../context/ToastContext';
 import { workflowError } from '../../hooks/useWorkflowData';
 import { Block } from '../../components/common/Block';
 import { useAlignedBlocks } from '../../hooks/useAlignedBlocks';
-import { NewButton } from '../admin/components/CatalogToolbar';
+import { NewButton, ViewButton } from '../admin/components/CatalogToolbar';
+import { useSavedLayout } from './useSavedLayout';
 import { codeFromName, SHOT_CODE_PATTERN, useShotTypes, type ShotType } from './shotTypes';
 
 interface CatalogItem { id: string; name: string; category: string }
@@ -31,6 +32,7 @@ export const ShotTypesSettings: React.FC<{ onCount?: (count: number) => void }> 
   const [saving, setSaving] = useState(false);
   const [adding, setAdding] = useState(false);
   const tableRef = useAlignedBlocks();
+  const [layout, toggleLayout] = useSavedLayout('studioflow-shot-types-layout');
   const count = types?.length;
   useEffect(() => { if (count !== undefined) onCount?.(count); }, [count, onCount]);
 
@@ -86,12 +88,59 @@ export const ShotTypesSettings: React.FC<{ onCount?: (count: number) => void }> 
     }
   };
 
+  const orderButtons = (type: ShotType, index: number) => (
+    <span className="inline-flex gap-1">
+                      <button type="button" aria-label={`Move ${type.name} up`} title="Move up" disabled={index === 0} onClick={() => void move(index, -1)}
+                        className="p-1.5 border border-line text-ink cursor-pointer disabled:opacity-30"><ArrowUp size={14} /></button>
+                      <button type="button" aria-label={`Move ${type.name} down`} title="Move down" disabled={index === (types?.length ?? 0) - 1} onClick={() => void move(index, 1)}
+                        className="p-1.5 border border-line text-ink cursor-pointer disabled:opacity-30"><ArrowDown size={14} /></button>
+                    </span>
+  );
+  const onOff = (type: ShotType) => (
+    <button type="button" aria-pressed={type.active} title={type.active ? 'Press to turn off' : 'Press to turn on'} onClick={() => void toggle(type)}
+                      className={`min-h-7 min-w-14 px-2 border text-[10px] font-black uppercase cursor-pointer ${
+                        type.active ? 'border-gold bg-gold text-on-gold' : 'border-neutral-400 text-neutral-600'
+                      }`}>{type.active ? 'On' : 'Off'}</button>
+  );
+  const editButton = (type: ShotType) => (
+    <button type="button" aria-label={`Edit ${type.name}`} onClick={() => setEditing(type)}
+                      className="min-h-7 px-2.5 inline-flex items-center gap-1.5 border border-gold text-[10px] font-black uppercase text-gold cursor-pointer">
+                      <Pencil size={14} /> Edit
+                    </button>
+  );
+  const requiredBy = (type: ShotType) => (type.items.length
+    ? <span className="text-neutral-700">{type.items.map((id) => itemName.get(id) ?? 'removed item').join(', ')}</span>
+    : <span className="text-neutral-500">Never required</span>);
+
   return (
     <section aria-label="Shot types" className="space-y-3">
-      <div className="flex justify-end"><NewButton label="New shot type" onClick={() => setAdding(true)} /></div>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <ViewButton label={layout === 'list' ? 'Card view' : 'List view'} icon={layout === 'list' ? LayoutGrid : List} onClick={toggleLayout} />
+        <NewButton label="New shot type" onClick={() => setAdding(true)} />
+      </div>
 
       {types?.length === 0 && <p className="m-0 border border-line bg-panel p-4 text-center text-xs text-neutral-600">No shot type yet. Press New shot type to add one.</p>}
-      {!!types?.length && (
+      {layout === 'cards' && !!types?.length && (
+        <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 xl:grid-cols-3">
+          {types.map((type, index) => (
+            <li key={type.id} className={`flex flex-col gap-3 border-2 border-line bg-panel p-3 text-xs ${type.active ? '' : 'opacity-60'}`}>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="block text-sm font-bold text-ink">{type.name}</span>
+                  <span className="font-mono text-[10px] text-neutral-500">[{type.code}]</span>
+                </div>
+                {onOff(type)}
+              </div>
+              <p className="m-0"><span className="block text-[10px] font-black uppercase text-neutral-500">Required when the package has</span>{requiredBy(type)}</p>
+              <div className="mt-auto flex items-center justify-between gap-2 border-t border-line pt-2">
+                {orderButtons(type, index)}
+                {editButton(type)}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {layout === 'list' && !!types?.length && (
         <div className="overflow-x-auto border-2 border-line bg-panel">
           <table ref={tableRef} className="w-full min-w-[720px] border-collapse text-xs [&_th]:text-center [&_td]:text-center">
             <thead>
@@ -104,12 +153,7 @@ export const ShotTypesSettings: React.FC<{ onCount?: (count: number) => void }> 
               {types.map((type, index) => (
                 <tr key={type.id} className={`border-t border-line hover:bg-gold-wash [&>td]:px-2 [&>td]:py-0.5 ${type.active ? '' : 'opacity-60'}`}>
                   <td>
-                    <span className="inline-flex gap-1">
-                      <button type="button" aria-label={`Move ${type.name} up`} title="Move up" disabled={index === 0} onClick={() => void move(index, -1)}
-                        className="p-1.5 border border-line text-ink cursor-pointer disabled:opacity-30"><ArrowUp size={14} /></button>
-                      <button type="button" aria-label={`Move ${type.name} down`} title="Move down" disabled={index === types.length - 1} onClick={() => void move(index, 1)}
-                        className="p-1.5 border border-line text-ink cursor-pointer disabled:opacity-30"><ArrowDown size={14} /></button>
-                    </span>
+                    {orderButtons(type, index)}
                   </td>
                   <td className="text-left!">
                     <Block column="name">
@@ -119,22 +163,14 @@ export const ShotTypesSettings: React.FC<{ onCount?: (count: number) => void }> 
                   </td>
                   <td className="text-left!">
                     <Block column="items">
-                      {type.items.length
-                        ? <span className="text-neutral-700">{type.items.map((id) => itemName.get(id) ?? 'removed item').join(', ')}</span>
-                        : <span className="text-neutral-500">Never required</span>}
+                      {requiredBy(type)}
                     </Block>
                   </td>
                   <td>
-                    <button type="button" aria-pressed={type.active} title={type.active ? 'Press to turn off' : 'Press to turn on'} onClick={() => void toggle(type)}
-                      className={`min-h-7 min-w-14 px-2 border text-[10px] font-black uppercase cursor-pointer ${
-                        type.active ? 'border-gold bg-gold text-on-gold' : 'border-neutral-400 text-neutral-600'
-                      }`}>{type.active ? 'On' : 'Off'}</button>
+                    {onOff(type)}
                   </td>
                   <td>
-                    <button type="button" aria-label={`Edit ${type.name}`} onClick={() => setEditing(type)}
-                      className="min-h-7 px-2.5 inline-flex items-center gap-1.5 border border-gold text-[10px] font-black uppercase text-gold cursor-pointer">
-                      <Pencil size={14} /> Edit
-                    </button>
+                    {editButton(type)}
                   </td>
                 </tr>
               ))}
