@@ -1,7 +1,13 @@
 import { CashierMoneyRights } from './CashierMoneyRights';
 import type { DataRequestState } from '../../../components/common/DataFeedback';
 import React, { useState } from 'react';
-import { UserPlus, Eye, EyeOff, KeyRound, Search, ShieldCheck } from 'lucide-react';
+import { UserPlus, Eye, EyeOff, KeyRound, Search, Users, ShieldCheck, Check, LayoutGrid, List } from 'lucide-react';
+import { Modal } from '../../../components/common/Modal';
+import { ListPager } from '../../../components/common/ListPager';
+import { usePagedList } from '../../../hooks/usePagedList';
+import { useSavedLayout } from '../../../hooks/useSavedLayout';
+import { STAFF_ROLES, STAFF_ROLE_ORDER } from '../staffRoles';
+import { NewButton, ViewButton } from './CatalogToolbar';
 import { RecordActionButton } from '../../../components/common/RecordActionButton';
 import { ResetPasswordModal } from './ResetPasswordModal';
 import type { StaffUser, StaffRole } from '../../../types';
@@ -12,20 +18,7 @@ import { useToast } from '../../../context/ToastContext';
 import { changeOwnPassword } from './changeOwnPassword';
 import { tableActions, DataTable, tableFilterControl, type DataTableColumn } from '../../../components/common/DataTable';
 
-const roles: Record<StaffRole, string> = {
-  cashier: 'Cashier', photographer: 'Photographer', mua: 'MUA', chooser: 'Chooser', admin: 'Studio Admin',
-};
-
-/** What each role opens, shown under the role picker so the admin knows what they are giving. */
-const roleAccess: Record<StaffRole, string> = {
-  cashier: 'Payments, receipts, add-ons at the counter, expenses and their own day close.',
-  photographer: 'The Photo Floor: queue, cameras, shoot review and re-shoots.',
-  mua: 'The makeup queue and their own completed services.',
-  chooser: 'The Photo Chooser, where clients pick their photos.',
-  admin: 'Everything: catalog, clients, money, reports, staff and settings.',
-};
-
-const roleOrder = Object.keys(roles) as StaffRole[];
+const TAB_KEY = 'studioflow-staff-tab';
 const inputClass = 'w-full min-h-11 text-sm px-3.5 py-2 border border-line bg-canvas focus:bg-panel focus-visible:outline-2 focus-visible:outline-gold';
 const labelClass = 'block text-[11px] font-black text-ink uppercase tracking-wider mb-1.5';
 const actionButton = 'flex min-h-9 items-center justify-center gap-1 border border-line px-2.5 text-xs font-bold hover:bg-gold-wash disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed';
@@ -51,7 +44,8 @@ interface AdminStaffTabProps {
   onStaffNameChange: (val: string) => void;
   staffRole: StaffRole;
   onStaffRoleChange: (val: StaffRole) => void;
-  onCreateStaff: (e: React.FormEvent) => void;
+  /** True when the account was made (the popup then closes). */
+  onCreateStaff: (e: React.FormEvent) => Promise<boolean>;
   onDeleteStaff: (id: string, username: string) => void;
   onUpdateStaff: (id: string, changes: Partial<Pick<StaffUser, 'role' | 'disabled'>>) => Promise<void>;
   onResetStaffPassword: (id: string, username: string, password: string) => Promise<void>;
@@ -78,6 +72,14 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({
   const [updating, setUpdating] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [resetTarget, setResetTarget] = useState<StaffUser | null>(null);
+  const [tab, setTabState] = useState<'accounts' | 'roles'>(() => (localStorage.getItem(TAB_KEY) === 'roles' ? 'roles' : 'accounts'));
+  const setTab = (next: 'accounts' | 'roles') => { localStorage.setItem(TAB_KEY, next); setTabState(next); };
+  const [layout, toggleLayout] = useSavedLayout('studioflow-staff-layout');
+  const [adding, setAdding] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [viewRole, setViewRole] = useState<StaffRole>('cashier');
+  // A role change or a disable waits here for the admin to confirm it.
+  const [pending, setPending] = useState<{ account: StaffUser; changes: { role: StaffRole } | { disabled: true } } | null>(null);
   const [roleFilter, setRoleFilter] = useState<StaffRole | ''>('');
   const [search, setSearch] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<StaffUser | null>(null);
@@ -87,20 +89,25 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({
     try { await onUpdateStaff(account.id, changes); } finally { setUpdating(''); }
   }
 
-  const counts = Object.fromEntries(roleOrder.map((role) => [role, staffAccounts.filter((a) => a.role === role).length])) as Record<StaffRole, number>;
-  const disabledCount = staffAccounts.filter((account) => account.disabled).length;
   const query = search.trim().toLowerCase();
   const shown = staffAccounts.filter((account) => (!roleFilter || account.role === roleFilter)
     && (!query || account.username.toLowerCase().includes(query) || (account.name ?? '').toLowerCase().includes(query)));
   const isSelf = (account: StaffUser) => account.id === user?.id;
+  const nameOf = (account: StaffUser) => account.name || account.username;
+  const pager = usePagedList(shown);
+
+  const create = async (event: React.FormEvent) => {
+    setCreating(true);
+    try { if (await onCreateStaff(event)) setAdding(false); } finally { setCreating(false); }
+  };
 
   const roleSelect = (account: StaffUser) => (
     <select aria-label={'Role for ' + account.username} value={account.role}
       disabled={isSelf(account) || !!updating}
       title={isSelf(account) ? "You can't change your own role." : undefined}
-      onChange={(event) => void update(account, { role: event.target.value as StaffRole })}
+      onChange={(event) => setPending({ account, changes: { role: event.target.value as StaffRole } })}
       className={`${tableFilterControl} w-full font-bold disabled:opacity-65`}>
-      {roleOrder.map((value) => <option key={value} value={value}>{roles[value]}</option>)}
+      {STAFF_ROLE_ORDER.map((value) => <option key={value} value={value}>{STAFF_ROLES[value].label}</option>)}
     </select>
   );
 
@@ -122,13 +129,13 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({
   const actions = (account: StaffUser) => (
     <div className={tableActions + ' gap-1.5'}>
       <button type="button" disabled={isSelf(account) || !!updating}
-        onClick={() => void update(account, { disabled: !account.disabled })}
+        onClick={() => (account.disabled ? void update(account, { disabled: false }) : setPending({ account, changes: { disabled: true } }))}
         className={actionButton}>
         {account.disabled ? 'Enable' : 'Disable'}
       </button>
       <button type="button" disabled={!!updating} onClick={() => setResetTarget(account)}
         title={isSelf(account) ? 'Change your own password' : 'Reset password for @' + account.username} className={actionButton}>
-        <KeyRound className="size-3.5" aria-hidden="true" /> {isSelf(account) ? 'Change my password' : 'Reset password'}
+        <KeyRound className="size-3.5" aria-hidden="true" /> {isSelf(account) ? 'My password' : 'Password'}
       </button>
       {!isSelf(account) && !PROTECTED_SYSTEM_USERNAMES.includes(account.username) && (
         <RecordActionButton variant="delete" recordName={`staff account ${account.username}`} onClick={() => setDeleteTarget(account)} />
@@ -137,63 +144,117 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({
   );
 
   const columns: DataTableColumn<StaffUser>[] = [
-    { id: 'account', header: 'Account', sortable: true, minWidth: 200, accessor: (account) => account.name || account.username,
-      cell: accountLabel },
-    { id: 'role', header: 'Role', sortable: true, width: 170, accessor: (account) => roles[account.role], cell: roleSelect },
-    { id: 'status', header: 'Status', sortable: true, width: 120, accessor: (account) => account.disabled ? 'Disabled' : 'Enabled',
+    { id: 'account', header: 'Account', sortable: true, minWidth: 180, accessor: nameOf, cell: accountLabel },
+    { id: 'role', header: 'Role', sortable: true, width: 160, accessor: (account) => STAFF_ROLES[account.role].label, cell: roleSelect },
+    { id: 'can', header: 'Can do', minWidth: 160, cell: (account) => <span className="text-neutral-600">{STAFF_ROLES[account.role].summary}</span> },
+    { id: 'status', header: 'Status', sortable: true, width: 110, accessor: (account) => account.disabled ? 'Disabled' : 'Enabled',
       cell: (account) => <StatusBadge disabled={account.disabled} /> },
-    { id: 'actions', width: 250, header: 'Actions', cell: actions },
+    { id: 'actions', width: 260, header: 'Actions', cell: actions },
   ];
 
-  const filterChip = (value: StaffRole | '', label: string, count: number) => (
-    <button key={value || 'all'} type="button" aria-pressed={roleFilter === value} onClick={() => setRoleFilter(value)}
-      className={`flex min-h-9 shrink-0 cursor-pointer items-center gap-2 border px-3 text-xs font-black uppercase tracking-wider ${
-        roleFilter === value ? 'border-gold bg-gold text-on-gold' : 'border-line bg-panel text-ink hover:bg-gold-wash'}`}>
-      {label}
-      <span className={`font-mono text-[10px] ${roleFilter === value ? '' : 'text-gold-soft'}`}>{count}</span>
+  const card = (account: StaffUser) => (
+    <article key={account.id} className={`flex flex-col gap-3 border-2 border-line bg-panel p-3 ${account.disabled ? 'opacity-70' : ''}`}>
+      <div className="flex items-start justify-between gap-2">
+        {accountLabel(account)}
+        <StatusBadge disabled={account.disabled} />
+      </div>
+      {roleSelect(account)}
+      <p className="m-0 text-[11px] text-neutral-600">{STAFF_ROLES[account.role].summary}</p>
+      <div className="mt-auto border-t border-line pt-2">{actions(account)}</div>
+    </article>
+  );
+
+  const tabButton = (id: 'accounts' | 'roles', label: string, Icon: typeof Users, count?: number) => (
+    <button type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
+      className={`btn-tactile min-h-[46px] flex flex-wrap items-center justify-center gap-2 border text-xs font-black uppercase tracking-wider cursor-pointer ${
+        tab === id ? 'bg-obsidian text-gold border-gold' : 'bg-canvas text-neutral-600 border-neutral-300 hover:border-line'
+      }`}>
+      <Icon className="size-4" aria-hidden="true" /> {label}
+      {count !== undefined && <span className="min-w-6 border border-line px-1.5 py-0.5 font-mono text-[11px]">{count}</span>}
     </button>
   );
 
+  const role = STAFF_ROLES[viewRole];
+  const people = staffAccounts.filter((account) => account.role === viewRole);
+  // What a confirmed change means, in the person's own terms.
+  const pendingName = pending ? nameOf(pending.account) : '';
+  const newRole = pending && 'role' in pending.changes ? STAFF_ROLES[pending.changes.role] : undefined;
+
   return (
-    <div className="space-y-6 animate-enter">
-      <CashierMoneyRights />
-      {/* Summary: who has which role, plus search and role filter for the list */}
-      <section aria-label="Staff by role" className="min-w-0 border-2 border-line bg-panel p-4 shadow-lux sm:p-5">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h3 className="m-0 text-sm font-black uppercase tracking-wider text-ink sm:text-base">Staff &amp; Roles</h3>
-            <p className="text-xs text-neutral-500">
-              {staffAccounts.length} account{staffAccounts.length === 1 ? '' : 's'}
-              {disabledCount > 0 && <> · <span className="font-bold text-red-700">{disabledCount} disabled</span></>}
-            </p>
-          </div>
-          <label className="relative w-full sm:w-64">
-            <span className="sr-only">Search staff</span>
-            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-500" />
-            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name or username"
-              className={`${inputClass} pl-9`} />
-          </label>
-        </div>
-        <div className="mt-4 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:thin]" role="group" aria-label="Filter by role">
-          {filterChip('', 'All', staffAccounts.length)}
-          {roleOrder.map((role) => filterChip(role, roles[role], counts[role]))}
-        </div>
-      </section>
+    <div className="space-y-4 animate-enter">
+      <div role="tablist" aria-label="Staff accounts" className="grid grid-cols-2 gap-1.5 border-2 border-line bg-panel p-1.5">
+        {tabButton('accounts', 'Accounts', Users, staffAccounts.length)}
+        {tabButton('roles', 'Roles & permissions', ShieldCheck)}
+      </div>
 
-      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-        {/* New account */}
-        <section aria-labelledby="new-staff-heading" className="min-w-0 border-2 border-line bg-panel p-4 shadow-lux sm:p-5 xl:sticky xl:top-4">
-          <div className="mb-4 flex items-center gap-3 border-b-2 border-line pb-3">
-            <div className="flex size-9 shrink-0 items-center justify-center bg-obsidian text-gold">
-              <UserPlus className="size-4" aria-hidden="true" />
-            </div>
+      {tab === 'accounts' && (
+        <div role="tabpanel" className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="relative min-w-48 flex-1">
+              <span className="sr-only">Search staff</span>
+              <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-500" />
+              <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name or username"
+                className={`${inputClass} pl-9`} />
+            </label>
+            <select aria-label="Filter by role" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value as StaffRole | '')}
+              className={`${tableFilterControl} min-h-11 font-bold`}>
+              <option value="">All roles</option>
+              {STAFF_ROLE_ORDER.map((value) => <option key={value} value={value}>{STAFF_ROLES[value].label}</option>)}
+            </select>
+            <ViewButton label={layout === 'list' ? 'Card view' : 'List view'} icon={layout === 'list' ? LayoutGrid : List} onClick={toggleLayout} />
+            <NewButton label="New account" onClick={() => setAdding(true)} />
+          </div>
+
+          {layout === 'list' ? (
+            <DataTable {...request} label="Staff accounts" rows={shown} columns={columns} getRowId={(account) => account.id}
+              headerClassName="uppercase" filtered={!!roleFilter} searching={!!query}
+              emptyMessage="No staff accounts yet. Press New account."
+              filteredEmptyMessage="No accounts with this role." searchEmptyMessage="No account matches your search."
+              rowClassName={(account) => account.disabled ? 'opacity-70' : ''}
+              renderCompactRow={card} />
+          ) : (
+            <>
+              {shown.length
+                ? <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{pager.items.map(card)}</div>
+                : <p className="m-0 border border-line bg-panel p-4 text-center text-xs text-neutral-600">No account matches.</p>}
+              <ListPager pager={pager} noun="accounts" />
+            </>
+          )}
+        </div>
+      )}
+
+      {tab === 'roles' && (
+        <div role="tabpanel" className="space-y-3">
+          <div role="group" aria-label="Choose a role" className="flex flex-wrap gap-2">
+            {STAFF_ROLE_ORDER.map((value) => (
+              <button key={value} type="button" aria-pressed={viewRole === value} onClick={() => setViewRole(value)}
+                className={`btn-tactile min-h-11 flex-1 cursor-pointer whitespace-nowrap border px-3 text-xs font-black uppercase tracking-wider ${
+                  viewRole === value ? 'border-gold bg-gold text-on-gold' : 'border-line bg-panel text-ink hover:bg-gold-wash'
+                }`}>{STAFF_ROLES[value].label}</button>
+            ))}
+          </div>
+          <section aria-label={role.label} className="space-y-4 border-2 border-line bg-panel p-4 shadow-lux sm:p-5">
             <div>
-              <h3 id="new-staff-heading" className="m-0 text-xs font-black uppercase tracking-wider text-ink sm:text-sm">New staff account</h3>
-              <p className="text-[11px] text-neutral-500">A login for one person or station.</p>
+              <h3 className="m-0 text-base font-black uppercase tracking-wider text-ink">{role.label}</h3>
+              <p className="m-0 mt-1 text-xs text-neutral-600">
+                {people.length ? <>{people.length} {people.length === 1 ? 'person' : 'people'}: <strong className="text-ink">{people.map(nameOf).join(', ')}</strong></> : 'No one has this role yet.'}
+              </p>
             </div>
-          </div>
+            <ul className="m-0 grid list-none gap-x-6 gap-y-2 p-0 sm:grid-cols-2">
+              {role.can.map((item) => (
+                <li key={item} className="flex items-start gap-2 text-sm text-ink">
+                  <Check className="mt-0.5 size-4 shrink-0 text-gold" aria-hidden="true" /> {item}
+                </li>
+              ))}
+            </ul>
+            {viewRole === 'cashier' && <CashierMoneyRights />}
+          </section>
+        </div>
+      )}
 
-          <form onSubmit={onCreateStaff} className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-1">
+      {adding && (
+        <Modal title="New staff account" subtitle="A login for one person or station." icon={UserPlus} size="lg" busy={creating} onClose={() => setAdding(false)}>
+          <form onSubmit={(event) => void create(event)} className="grid gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="new-staff-username" className={labelClass}>
                 Username <span className="text-red-600">*</span>
@@ -210,22 +271,19 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({
                 onChange={(e) => onStaffNameChange(e.target.value)} className={`${inputClass} font-semibold`} />
             </div>
 
-            <fieldset className="sm:col-span-2 xl:col-span-1">
+            <fieldset className="sm:col-span-2">
               <legend className={labelClass}>Role <span className="text-red-600">*</span></legend>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5 xl:grid-cols-2">
-                {roleOrder.map((role) => (
-                  <label key={role} className={`flex min-h-10 cursor-pointer items-center justify-center border px-2 text-center text-[11px] font-black uppercase tracking-wider has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-gold ${
-                    staffRole === role ? 'border-gold bg-gold text-on-gold' : 'border-line bg-canvas text-ink hover:bg-gold-wash'}`}>
-                    <input type="radio" name="new-staff-role" value={role} checked={staffRole === role}
-                      onChange={() => onStaffRoleChange(role)} className="sr-only" />
-                    {roles[role]}
+              <div className="grid gap-2 sm:grid-cols-2">
+                {STAFF_ROLE_ORDER.map((value) => (
+                  <label key={value} className={`cursor-pointer border p-2.5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-gold ${
+                    staffRole === value ? 'border-gold bg-gold text-on-gold' : 'border-line bg-canvas text-ink hover:bg-gold-wash'}`}>
+                    <input type="radio" name="new-staff-role" value={value} checked={staffRole === value}
+                      onChange={() => onStaffRoleChange(value)} className="sr-only" />
+                    <span className="block text-xs font-black uppercase tracking-wider">{STAFF_ROLES[value].label}</span>
+                    <span className="block text-[11px]">{STAFF_ROLES[value].summary}</span>
                   </label>
                 ))}
               </div>
-              <p className="mt-2 border-l-2 border-gold bg-gold-wash px-3 py-2 text-[11px] leading-relaxed text-ink">
-                <ShieldCheck className="mr-1 inline size-3.5 align-[-2px] text-gold" aria-hidden="true" />
-                {roleAccess[staffRole]}
-              </p>
             </fieldset>
 
             <div className="sm:col-span-2 xl:col-span-1">
@@ -250,38 +308,25 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({
             </div>
 
             <button type="submit"
-              className="btn-tactile min-h-11 w-full cursor-pointer border border-line bg-obsidian py-2.5 text-xs font-black uppercase tracking-widest text-gold sm:col-span-2 xl:col-span-1">
-              Create account
+              className="btn-tactile min-h-11 w-full cursor-pointer border border-line bg-obsidian py-2.5 text-xs font-black uppercase tracking-widest text-gold sm:col-span-2" disabled={creating}>
+              {creating ? 'Creating…' : 'Create account'}
             </button>
           </form>
-        </section>
+        </Modal>
+      )}
 
-        {/* Accounts: table from md up, cards below */}
-        <section aria-labelledby="staff-list-heading" className="min-w-0 border-2 border-line bg-panel shadow-lux">
-          <div className="flex items-center justify-between gap-3 border-b-2 border-line px-4 py-3 sm:px-5">
-            <h3 id="staff-list-heading" className="m-0 text-xs font-black uppercase tracking-wider text-ink sm:text-sm">
-              {roleFilter ? roles[roleFilter] + ' accounts' : 'All accounts'}
-            </h3>
-            <span className="bg-obsidian px-2 py-0.5 font-mono text-[10px] font-bold text-gold">{shown.length}</span>
-          </div>
-          <DataTable {...request} label="Staff accounts" rows={shown} columns={columns} getRowId={(account) => account.id}
-            tableClassName="min-w-[680px]" headerClassName="uppercase"
-            filtered={!!roleFilter} searching={!!query}
-            emptyMessage="No staff accounts yet. Create one with the form."
-            filteredEmptyMessage="No accounts with this role." searchEmptyMessage="No account matches your search."
-            rowClassName={(account) => account.disabled ? 'opacity-70' : ''}
-            renderCompactRow={(account) => (
-              <article className={`space-y-3 border border-line bg-canvas p-3 ${account.disabled ? 'opacity-70' : ''}`}>
-                <div className="flex items-start justify-between gap-2">
-                  {accountLabel(account)}
-                  <StatusBadge disabled={account.disabled} />
-                </div>
-                {roleSelect(account)}
-                {actions(account)}
-              </article>
-            )} />
-        </section>
-      </div>
+      <ConfirmModal
+        isOpen={!!pending}
+        title={newRole ? 'Change role' : 'Disable account'}
+        message={newRole
+          ? <>Change <strong>{pendingName}</strong> from <strong>{STAFF_ROLES[pending!.account.role].label}</strong> to <strong>{newRole.label}</strong>?
+            <span className="mt-2 block">Now: {STAFF_ROLES[pending!.account.role].summary}.</span>
+            <span className="block">After: {newRole.summary}.</span></>
+          : <>Disable <strong>{pendingName}</strong>? They can't sign in until you press Enable.</>}
+        confirmText={newRole ? 'Change role' : 'Disable'}
+        onConfirm={async () => { if (pending) await update(pending.account, pending.changes); }}
+        onClose={() => setPending(null)}
+      />
 
       {resetTarget && (
         <ResetPasswordModal

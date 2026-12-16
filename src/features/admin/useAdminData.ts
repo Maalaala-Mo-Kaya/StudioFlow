@@ -343,24 +343,24 @@ export function useAdminData() {
   };
 
   // Create Staff Account
-  const handleCreateStaff = async (e: React.FormEvent) => {
+  const handleCreateStaff = async (e: React.FormEvent): Promise<boolean> => {
     e.preventDefault();
     const cleanUsername = staffUsername.trim().toLowerCase().replace(/[^a-z0-9._]/g, '');
 
     if (!cleanUsername || cleanUsername.length < 3) {
       toast.error('Username must be at least 3 characters and contain only letters, numbers, dots, or underscores.');
-      return;
+      return false;
     }
 
     if (!staffPassword || staffPassword.length < 8) {
       toast.error('Password must be at least 8 characters long.');
-      return;
+      return false;
     }
 
     // Pre-check for duplicate username
     if (staffAccounts.some((a) => a.username.toLowerCase() === cleanUsername)) {
       toast.error(`Username "${cleanUsername}" is already in use by an active staff account.`);
-      return;
+      return false;
     }
 
     try {
@@ -378,6 +378,7 @@ export function useAdminData() {
       setStaffName('');
       toast.success(`Provisioned ${staffRole.toUpperCase()} account "${cleanUsername}"!`);
       loadAllData();
+      return true;
     } catch (err: unknown) {
       console.error('Failed to create staff account:', err);
       let errorMsg = 'Failed to create staff account.';
@@ -396,6 +397,7 @@ export function useAdminData() {
         }
       }
       toast.error(errorMsg);
+      return false;
     }
   };
 

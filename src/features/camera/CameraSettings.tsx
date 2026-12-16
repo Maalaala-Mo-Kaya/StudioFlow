@@ -12,7 +12,7 @@ import { formatJobOrderNo } from '../../utils/formatters';
 import { Block } from '../../components/common/Block';
 import { useAlignedBlocks } from '../../hooks/useAlignedBlocks';
 import { NewButton, ViewButton } from '../admin/components/CatalogToolbar';
-import { useSavedLayout } from './useSavedLayout';
+import { useSavedLayout } from '../../hooks/useSavedLayout';
 import { FolderPickerModal } from './FolderPickerModal';
 import { ParkedShots } from './ParkedShots';
 import { ShotTypesSettings } from './ShotTypesSettings';

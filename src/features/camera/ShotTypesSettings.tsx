@@ -7,7 +7,7 @@ import { workflowError } from '../../hooks/useWorkflowData';
 import { Block } from '../../components/common/Block';
 import { useAlignedBlocks } from '../../hooks/useAlignedBlocks';
 import { NewButton, ViewButton } from '../admin/components/CatalogToolbar';
-import { useSavedLayout } from './useSavedLayout';
+import { useSavedLayout } from '../../hooks/useSavedLayout';
 import { codeFromName, SHOT_CODE_PATTERN, useShotTypes, type ShotType } from './shotTypes';
 
 interface CatalogItem { id: string; name: string; category: string }
