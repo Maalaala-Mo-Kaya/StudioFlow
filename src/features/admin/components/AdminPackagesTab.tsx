@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Plus, Sparkles, Package as PackageIcon, Layers, Box, FileSpreadsheet, FileText, FileDown, Loader2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Plus, Sparkles, Package as PackageIcon, Layers, Box, FileSpreadsheet, FileText, FileDown, Loader2, Search, LayoutGrid, List, ArrowLeftRight } from 'lucide-react';
 import { RecordActionButton, recordActionGroup } from '../../../components/common/RecordActionButton';
 import type { Package, AddOn, RevenueCategory, CatalogItem, CatalogItemInput, ItemPackage, StaffUser } from '../../../types';
 import { formatCurrency } from '../../../utils/formatters';
@@ -8,13 +8,13 @@ import { Modal } from '../../../components/common/Modal';
 import { useToast } from '../../../context/ToastContext';
 import type { PackageBuilderData, PackageKind } from '../useAdminData';
 import { PACKAGE_KIND_LABELS, addOnKind } from '../packageLabels';
-import { DefaultAddOnInput, MuaRequirementBadge, MuaRequirementInput, PackageKindInput, PackageLevelsInput, RevenueBadge, RevenueInput, StudioShareInput, CounterPricedInput } from './PackageFormInputs';
+import { DefaultAddOnInput, MuaRequirementInput, PackageKindInput, PackageLevelsInput, RevenueBadge, RevenueInput, StudioShareInput, CounterPricedInput } from './PackageFormInputs';
 import { PackageBuilder } from './PackageBuilder';
 import { ItemPackagesPanel } from './ItemPackagesPanel';
 import { CatalogItemsPanel } from './CatalogItemsPanel';
 import { PackageCatalog } from './PackageCatalog';
 import { levelLabel, packageLevels, type LevelKind } from '../../../utils/levelKinds';
-import { ListPager, ListSearch } from '../../../components/common/ListPager';
+import { ListPager } from '../../../components/common/ListPager';
 import { usePagedList } from '../../../hooks/usePagedList';
 
 type View = 'packages' | 'sets' | 'items' | 'addons';
@@ -46,6 +46,17 @@ const TABS: { id: View; label: string; icon: React.ComponentType<{ className?: s
   { id: 'items', label: '① Single Items', icon: Box },
   { id: 'addons', label: 'Add-ons', icon: Sparkles },
 ];
+
+type AddOnLayout = 'list' | 'cards';
+/** How the add-ons are shown, remembered per device. */
+const ADDON_LAYOUT_KEY = 'studioflow-addon-layout';
+function savedAddOnLayout(): AddOnLayout {
+  try {
+    return localStorage.getItem(ADDON_LAYOUT_KEY) === 'cards' ? 'cards' : 'list';
+  } catch {
+    return 'list';
+  }
+}
 
 export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
   levelKinds = [],
@@ -92,20 +103,15 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
   /** The package open in the builder: a package, 'new', or none. */
   const [building, setBuilding] = useState<Package | 'new' | null>(null);
 
-  // Add-on Form State
-  const [newAddonName, setNewAddonName] = useState('');
-  const [newAddonCode, setNewAddonCode] = useState('');
-  const [newAddonAmount, setNewAddonAmount] = useState(250);
-  const [newAddonRequiresMua, setNewAddonRequiresMua] = useState(false);
-  const [newAddonRevenue, setNewAddonRevenue] = useState<RevenueCategory | ''>('studio');
-  const [newAddonDefault, setNewAddonDefault] = useState(false);
-  const [newAddonKind, setNewAddonKind] = useState<PackageKind>('both');
-  const [newAddonLevels, setNewAddonLevels] = useState<string[]>([]);
-  const [newAddonShare, setNewAddonShare] = useState(0);
-  const [newAddonCounter, setNewAddonCounter] = useState(false);
+  const [addOnLayout, setAddOnLayout] = useState<AddOnLayout>(savedAddOnLayout);
+  const chooseAddOnLayout = (next: AddOnLayout) => {
+    setAddOnLayout(next);
+    try { localStorage.setItem(ADDON_LAYOUT_KEY, next); } catch { /* optional */ }
+  };
 
-  // Editing Add-on State
+  // The add-on popup, for a new one ('new') and for an edit: one set of fields.
   const [editingAddonId, setEditingAddonId] = useState<string | null>(null);
+  const [savingAddon, setSavingAddon] = useState(false);
   const [editAddonName, setEditAddonName] = useState('');
   const [editAddonCode, setEditAddonCode] = useState('');
   const [editAddonAmount, setEditAddonAmount] = useState(0);
@@ -116,6 +122,16 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
   const [editAddonLevels, setEditAddonLevels] = useState<string[]>([]);
   const [editAddonShare, setEditAddonShare] = useState(0);
   const [editAddonCounter, setEditAddonCounter] = useState(false);
+
+  // The tabs stay under the staff header while the page scrolls (its height differs by screen width).
+  const [tabsTop, setTabsTop] = useState(0);
+  useEffect(() => {
+    const header = document.querySelector('header');
+    if (!header) return;
+    const observer = new ResizeObserver(() => setTabsTop(header.offsetHeight));
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, []);
 
   // Confirmation Modal State
   const [confirmModalState, setConfirmModalState] = useState<{
@@ -144,38 +160,37 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
     setEditAddonCounter(!!add.counter_priced);
   };
 
-  const handleSaveAddonEdit = async () => {
-    if (!editingAddonId) return;
-    try {
-      await onUpdateAddOn(editingAddonId, editAddonName, editAddonCode, editAddonAmount,
-        editAddonRequiresMua, editAddonKind, editAddonRevenue, editAddonDefault, editAddonKind === 'walkin' ? [] : editAddonLevels,
-        editAddonRevenue === 'mua' ? editAddonShare : 0, editAddonRevenue === 'studio' && editAddonCounter);
-      toast.success(`Add-on "${editAddonName}" updated successfully`);
-      setEditingAddonId(null);
-    } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : 'Failed to update add-on');
-    }
+  const startNewAddon = () => {
+    setEditingAddonId('new');
+    setEditAddonName('');
+    setEditAddonCode('');
+    setEditAddonAmount(250);
+    setEditAddonRequiresMua(false);
+    setEditAddonRevenue('studio');
+    setEditAddonDefault(false);
+    setEditAddonKind('both');
+    setEditAddonLevels([]);
+    setEditAddonShare(0);
+    setEditAddonCounter(false);
   };
 
-  const handleCreateAddon = async (e: React.FormEvent) => {
+  const handleSaveAddon = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newAddonName.trim()) return;
+    if (!editingAddonId || savingAddon || !editAddonName.trim()) return;
+    const isNew = editingAddonId === 'new';
+    const fields = [editAddonName, editAddonCode, editAddonAmount,
+      editAddonRequiresMua, editAddonKind, editAddonRevenue, editAddonDefault, editAddonKind === 'walkin' ? [] : editAddonLevels,
+      editAddonRevenue === 'mua' ? editAddonShare : 0, editAddonRevenue === 'studio' && editAddonCounter] as const;
+    setSavingAddon(true);
     try {
-      await onAddAddOn(newAddonName, newAddonCode, newAddonAmount,
-        newAddonRequiresMua, newAddonKind, newAddonRevenue, newAddonDefault, newAddonKind === 'walkin' ? [] : newAddonLevels,
-        newAddonRevenue === 'mua' ? newAddonShare : 0, newAddonRevenue === 'studio' && newAddonCounter);
-      toast.success(`Add-on "${newAddonName}" added to catalog`);
-      setNewAddonName('');
-      setNewAddonCode('');
-      setNewAddonAmount(250);
-      setNewAddonRequiresMua(false);
-      setNewAddonRevenue('studio');
-      setNewAddonDefault(false);
-      setNewAddonLevels([]);
-      setNewAddonShare(0);
-      setNewAddonCounter(false);
+      if (isNew) await onAddAddOn(...fields);
+      else await onUpdateAddOn(editingAddonId, ...fields);
+      toast.success(`Add-on "${editAddonName}" ${isNew ? 'added to catalog' : 'updated successfully'}`);
+      setEditingAddonId(null);
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : 'Failed to create add-on');
+      toast.error(err instanceof Error ? err.message : `Failed to ${isNew ? 'create' : 'update'} add-on`);
+    } finally {
+      setSavingAddon(false);
     }
   };
 
@@ -211,6 +226,37 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
     });
   };
 
+  // One add-on's parts, the same in the list and the cards.
+  const addOnBadges = (add: AddOn) => <>
+    {add.requires_mua && <span className="ml-2 inline-block border border-gold px-1.5 text-[9px] font-bold uppercase text-gold-soft">{add.revenue_category === 'mua' ? 'MUA service' : 'MUA queue'}</span>}
+    {add.default_when_no_mua && <span title="Added automatically when the client has no makeup or grooming" className="ml-2 inline-block border border-gold bg-gold-wash px-1.5 text-[9px] font-bold uppercase text-gold-soft">Automatic</span>}
+  </>;
+  const addOnGoesTo = (add: AddOn) => (add.revenue_category ? (
+    <span className="text-[10px] font-bold uppercase">
+      {add.revenue_category === 'mua' ? 'MUA' : 'Studio'}
+      {add.revenue_category === 'mua' && Number(add.studio_share) > 0 && (
+        <span className="ml-1 font-normal normal-case text-neutral-600">(studio {formatCurrency(Number(add.studio_share))})</span>
+      )}
+    </span>
+  ) : <RevenueBadge value={add.revenue_category} />);
+  const addOnOffered = (add: AddOn) => <>
+    {PACKAGE_KIND_LABELS[addOnKind(add)]}
+    {packageLevels(add).length > 0 && <span className="ml-1 font-bold text-gold-soft">· {levelLabel(packageLevels(add), levelKinds)} only</span>}
+  </>;
+  const addOnStatus = (add: AddOn) => (
+    <button type="button" onClick={() => onToggleAddOnActive(add.id, add.is_active !== false)}
+      title={add.is_active !== false ? 'Offered: click to switch it off' : 'Off: click to offer it again'}
+      className={`px-1.5 py-0.5 text-[9px] font-bold uppercase border cursor-pointer ${
+        add.is_active !== false ? 'bg-emerald-100 text-emerald-800 border-emerald-400' : 'bg-neutral-200 text-neutral-600'
+      }`}>
+      {add.is_active !== false ? 'Active' : 'Off'}
+    </button>
+  );
+  const addOnActions = (add: AddOn) => <>
+    <RecordActionButton variant="edit" recordName={add.name} onClick={() => startEditAddon(add)} />
+    <RecordActionButton variant="delete" recordName={add.name} onClick={() => promptDeleteAddOn(add)} />
+  </>;
+
   // Price list: single items, packages (and what is in them) and add-ons, as a file.
   const [exporting, setExporting] = useState<'xlsx' | 'csv' | 'docx' | null>(null);
   const exportPriceList = async (format: 'xlsx' | 'csv' | 'docx') => {
@@ -228,7 +274,8 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
 
   return (
     <div className="space-y-6 animate-enter font-mono text-xs">
-      <div role="tablist" aria-label="Packages and add-ons" className="grid grid-cols-2 md:grid-cols-4 gap-1.5 p-1.5 bg-panel border-2 border-line">
+      <div role="tablist" aria-label="Packages and add-ons" style={{ top: tabsTop }}
+        className="sticky z-30 grid grid-cols-2 md:grid-cols-4 gap-1.5 p-1.5 bg-panel border-2 border-line">
         {TABS.map((tab) => (
           <button key={tab.id} type="button" role="tab" aria-selected={view === tab.id} onClick={() => setView(tab.id)}
             className={`btn-tactile min-h-[42px] flex items-center justify-center gap-2 border text-[11px] font-black uppercase tracking-wider cursor-pointer ${
@@ -239,7 +286,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
         ))}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-panel border border-line">
+      {view !== 'addons' && <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-panel border border-line">
         <span className="flex items-center gap-2 text-[11px] font-black uppercase tracking-wider text-ink">
           <FileDown className="w-4 h-4 text-gold" /> Export price list
           <span className="font-sans normal-case font-normal text-neutral-500 tracking-normal">Single items, packages with their contents, and add-ons. Each file is also a backup: Import from File restores the catalog from it.</span>
@@ -252,7 +299,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
             </button>
           ))}
         </span>
-      </div>
+      </div>}
 
       {view === 'packages' && (
         <div className="space-y-4">
@@ -289,196 +336,140 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
       )}
 
       {view === 'addons' && (
-            <div className="bg-panel border-2 border-line shadow-lux p-6 space-y-4">
-        <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-ink pb-3 border-b-2 border-line flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-gold" />
-            <span>Add-Ons &amp; Upgrades</span>
-          </div>
-          <span className="font-mono text-[10px] bg-obsidian text-gold px-2 py-0.5 font-bold">
-            {addOns.filter((add) => !add.catalog_item).length} Items
-          </span>
-        </h3>
-
-        {/* Create Add-on Form */}
-        <form
-          onSubmit={handleCreateAddon}
-          className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-3 bg-canvas border border-line"
-        >
-          <div>
-            <label className="block text-[10px] font-black uppercase text-neutral-600 mb-1">
-              Add-On Name <span className="text-red-500">*</span>
+        <div className="bg-panel border-2 border-line shadow-lux p-3 sm:p-4 space-y-3">
+          {/* One row: find, filter, list or cards, export, add. */}
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="relative flex-1 min-w-[150px]">
+              <span className="sr-only">Search add-ons</span>
+              <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-neutral-500" aria-hidden="true" />
+              <input type="search" value={addOnPager.query} onChange={(event) => addOnPager.setQuery(event.target.value)}
+                placeholder="Search name or code…" className="w-full min-h-[38px] border border-line bg-canvas pl-7 pr-2 text-xs" />
             </label>
-            <input
-              type="text"
-              required
-              placeholder="Extra 8R Frame"
-              value={newAddonName}
-              onChange={(e) => setNewAddonName(e.target.value)}
-              className="w-full p-2 border border-neutral-400 bg-panel font-semibold"
-            />
-          </div>
-          <div>
-            <label className="block text-[10px] font-black uppercase text-neutral-600 mb-1">
-              Code (Optional)
-            </label>
-            <input
-              type="text"
-              placeholder="ADD-8R"
-              value={newAddonCode}
-              onChange={(e) => setNewAddonCode(e.target.value)}
-              className="w-full p-2 border border-neutral-400 bg-panel uppercase font-bold"
-            />
-          </div>
-          <div>
-            <label className="block text-[10px] font-black uppercase text-neutral-600 mb-1">
-              Amount (₱) <span className="text-red-500">*</span>
-            </label>
-            <input
-              type="number"
-              required
-              min="0"
-              value={newAddonCounter && newAddonRevenue === 'studio' ? 0 : newAddonAmount}
-              disabled={newAddonCounter && newAddonRevenue === 'studio'}
-              title={newAddonCounter && newAddonRevenue === 'studio' ? 'Priced by the cashier for each client' : undefined}
-              onChange={(e) => setNewAddonAmount(Number(e.target.value))}
-              className="w-full p-2 border border-neutral-400 bg-panel font-black"
-            />
-          </div>
-          <div className="flex items-end">
-            <button
-              type="submit"
-              className="btn-tactile w-full py-2.5 bg-obsidian text-gold font-black uppercase flex items-center justify-center gap-1 cursor-pointer min-h-[38px]"
-            >
-              <Plus className="w-4 h-4" /> Add to Catalog
-            </button>
-          </div>
-          <div className="sm:col-span-2">
-            <PackageKindInput value={newAddonKind} onChange={setNewAddonKind} />
-          </div>
-          {newAddonKind !== 'walkin' && (
-            <div className="sm:col-span-4">
-              <PackageLevelsInput addOn kinds={levelKinds} value={newAddonLevels} onChange={setNewAddonLevels} />
-            </div>
-          )}
-          <div className="sm:col-span-4">
-            <RevenueInput addOn value={newAddonRevenue} onChange={(value) => {
-              setNewAddonRevenue(value);
-              if (value !== 'mua') setNewAddonRequiresMua(false);
-            }} />
-            <MuaRequirementInput checked={newAddonRequiresMua} onChange={(checked) => {
-              setNewAddonRequiresMua(checked);
-              if (checked) setNewAddonDefault(false);
-            }}
-              revenue={newAddonRevenue} amount={newAddonAmount} />
-            <DefaultAddOnInput checked={newAddonDefault} onChange={(checked) => {
-              setNewAddonDefault(checked);
-              if (checked) setNewAddonRequiresMua(false);
-            }} disabled={!newAddonRevenue} />
-            <StudioShareInput value={newAddonShare} onChange={setNewAddonShare} revenue={newAddonRevenue} amount={newAddonAmount} />
-            <CounterPricedInput checked={newAddonCounter} onChange={setNewAddonCounter} revenue={newAddonRevenue} />
-          </div>
-        </form>
-
-        {/* Add-on List Grid: paged and searchable once long. */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          {([
-            ['School level', addOnLevel, setAddOnLevel, [['', 'All levels'], ['every', 'Every level (no level set)'],
-              ...addOnLevelChoices.map((kind) => [kind.key, `${kind.label} only`])]],
-            ['Revenue type', addOnRevenue, setAddOnRevenue, [['', 'Studio and MUA'], ['studio', 'Studio revenue'], ['mua', 'Other payment — MUA']]],
-            ['Client type', addOnClient, setAddOnClient, [['', 'School and walk-in'], ['school', 'For school clients'], ['walkin', 'For walk-in clients']]],
-          ] as const).map(([label, value, set, choices]) => (
-            <label key={label} className="block">
-              <span className="mb-1 block text-[11px] font-black uppercase">{label}</span>
-              <select value={value} onChange={(event) => (set as (next: string) => void)(event.target.value)}
-                className="min-h-10 w-full border border-neutral-400 bg-canvas px-2 text-sm text-ink">
+            {([
+              ['School level', addOnLevel, setAddOnLevel, [['', 'All levels'], ['every', 'Every level (no level set)'],
+                ...addOnLevelChoices.map((kind) => [kind.key, `${kind.label} only`])]],
+              ['Revenue type', addOnRevenue, setAddOnRevenue, [['', 'Studio and MUA'], ['studio', 'Studio revenue'], ['mua', 'Other payment — MUA']]],
+              ['Client type', addOnClient, setAddOnClient, [['', 'School and walk-in'], ['school', 'For school clients'], ['walkin', 'For walk-in clients']]],
+            ] as const).map(([label, value, set, choices]) => (
+              <select key={label} aria-label={label} value={value} onChange={(event) => (set as (next: string) => void)(event.target.value)}
+                className="min-h-[38px] max-w-[11rem] border border-line bg-canvas px-2 text-[11px] font-bold uppercase text-ink cursor-pointer">
                 {(choices as readonly (readonly [string, string])[]).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
               </select>
-            </label>
-          ))}
-        </div>
-        {addOnFiltered && (
-          <p className="m-0 flex flex-wrap items-center gap-2 text-[11px] text-neutral-600">
-            Showing {filteredAddOns.length} of {soldAlone.length} add-ons.
-            <button type="button" onClick={() => { setAddOnLevel(''); setAddOnRevenue(''); setAddOnClient(''); }}
-              className="underline cursor-pointer">Clear filters</button>
+            ))}
+            {/* One button: it names the view a press changes to. */}
+            <button type="button" onClick={() => chooseAddOnLayout(addOnLayout === 'list' ? 'cards' : 'list')}
+              title={addOnLayout === 'list' ? 'Change to cards' : 'Change to a list'}
+              className="btn-tactile min-h-[38px] px-3 flex items-center gap-1.5 whitespace-nowrap border border-line bg-panel text-[11px] font-black uppercase text-ink cursor-pointer hover:bg-gold-wash">
+              <ArrowLeftRight className="w-3.5 h-3.5 text-gold" aria-hidden="true" />
+              {addOnLayout === 'list' ? <LayoutGrid className="w-4 h-4" aria-hidden="true" /> : <List className="w-4 h-4" aria-hidden="true" />}
+              {addOnLayout === 'list' ? 'Card view' : 'List view'}
+            </button>
+            <select aria-label="Export price list" value="" disabled={!!exporting}
+              title="Single items, packages with their contents, and add-ons. Each file is also a backup: Import from File restores the catalog from it."
+              onChange={(event) => void exportPriceList(event.target.value as 'xlsx' | 'csv' | 'docx')}
+              className="min-h-[38px] border border-gold bg-canvas px-2 text-[11px] font-bold uppercase text-gold-soft cursor-pointer disabled:opacity-50">
+              <option value="" disabled>{exporting ? 'Exporting…' : 'Export'}</option>
+              <option value="xlsx">Excel</option>
+              <option value="csv">CSV</option>
+              <option value="docx">Word</option>
+            </select>
+            <button type="button" onClick={startNewAddon}
+              className="btn-tactile min-h-[42px] px-5 flex items-center gap-2 whitespace-nowrap bg-gold text-on-gold border-2 border-gold text-sm font-black uppercase tracking-wider shadow-lux-gold cursor-pointer hover:brightness-110">
+              <Plus className="w-5 h-5" strokeWidth={3} aria-hidden="true" /> New add-on
+            </button>
+          </div>
+          <p className="m-0 flex flex-wrap items-center gap-2 text-[11px] text-neutral-600" aria-live="polite">
+            {addOnFiltered || addOnPager.query ? `${addOnPager.matching} of ${soldAlone.length} add-ons` : `${soldAlone.length} add-ons`}
+            {(addOnFiltered || !!addOnPager.query) && (
+              <button type="button" onClick={() => { setAddOnLevel(''); setAddOnRevenue(''); setAddOnClient(''); addOnPager.setQuery(''); }}
+                className="underline cursor-pointer">Clear</button>
+            )}
           </p>
-        )}
-        {addOnFiltered && !filteredAddOns.length && (
-          <p className="m-0 border border-dashed border-line p-4 text-center text-sm text-neutral-600">No add-on matches these filters.</p>
-        )}
-        <ListSearch pager={addOnPager} label="Search add-ons by name or code" />
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {addOnPager.items.map((add) => (
-            <div
-              key={add.id}
-              className={`p-3 border-2 flex flex-wrap justify-between items-center gap-2 ${
-                add.is_active !== false
-                  ? 'bg-panel border-line'
-                  : 'bg-neutral-100 border-neutral-300 opacity-60'
-              }`}
-            >
-                <>
-                  <div>
-                    <span className="font-bold text-ink uppercase block">{add.name}</span>
-                    <span className="font-mono font-black text-gold-soft">
-                      {add.counter_priced ? 'Price set by the cashier' : `+${formatCurrency(add.amount)}`}
-                    </span>
-                    {add.code && (
-                      <span className="text-[10px] text-neutral-500 ml-2">({add.code})</span>
-                    )}
-                    <div className="mt-1 flex flex-wrap gap-1">
-                      <MuaRequirementBadge required={add.requires_mua} revenue={add.revenue_category} />
-                      {add.default_when_no_mua && <span className="border border-gold bg-gold-wash px-2 py-0.5 text-[10px] font-bold uppercase text-gold-soft">Default service — confirmation required</span>}
-                      <RevenueBadge value={add.revenue_category} />
-                      {add.revenue_category === 'mua' && Number(add.studio_share) > 0 && (
-                        <span className="px-2 py-0.5 text-[10px] font-bold uppercase border border-neutral-400">
-                          Studio share {formatCurrency(Number(add.studio_share), { exact: true })}
-                        </span>
-                      )}
-                      <span className="px-2 py-0.5 text-[10px] font-bold uppercase border border-neutral-400">{PACKAGE_KIND_LABELS[addOnKind(add)]}</span>
-                      {packageLevels(add).length > 0 && (
-                        <span className="px-2 py-0.5 text-[10px] font-bold uppercase border border-gold text-gold-soft">{levelLabel(packageLevels(add), levelKinds)} only</span>
-                      )}
+
+          {!addOnPager.items.length ? (
+            <p className="m-0 border border-dashed border-line p-4 text-center text-sm text-neutral-600">
+              {soldAlone.length ? 'No add-on matches. Change the search or filters.' : 'No add-ons yet. Press New add-on.'}
+            </p>
+          ) : addOnLayout === 'cards' ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {addOnPager.items.map((add) => (
+                <div key={add.id} className={`p-3 border-2 flex flex-col gap-2 ${add.is_active !== false ? 'bg-panel border-line' : 'bg-neutral-100 border-neutral-300 opacity-60'}`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="block font-bold text-ink uppercase break-words">{add.name}</span>
+                      {add.code && <span className="text-[10px] text-neutral-500">{add.code}</span>}
                     </div>
+                    <span className="shrink-0 text-sm font-black text-gold-soft">{add.counter_priced ? 'By cashier' : formatCurrency(add.amount)}</span>
                   </div>
-                  <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onToggleAddOnActive(add.id, add.is_active !== false)}
-                      className={`px-1.5 py-0.5 text-[9px] font-bold uppercase border cursor-pointer ${
-                        add.is_active !== false
-                          ? 'bg-emerald-100 text-emerald-800 border-emerald-400'
-                          : 'bg-neutral-200 text-neutral-600'
-                      }`}
-                    >
-                      {add.is_active !== false ? 'Active' : 'Off'}
-                    </button>
-                    <span className={recordActionGroup}>
-                      <RecordActionButton variant="edit" recordName={add.name} onClick={() => startEditAddon(add)} />
-                      <RecordActionButton variant="delete" recordName={add.name} onClick={() => promptDeleteAddOn(add)} />
-                    </span>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    {addOnGoesTo(add)}
+                    <span className="text-[10px] uppercase">{addOnOffered(add)}</span>
+                    {addOnBadges(add)}
                   </div>
-                </>
-              {editingAddonId === add.id && (
-                <Modal title="Edit add-on" subtitle={add.name} icon={Sparkles} size="xl" onClose={() => setEditingAddonId(null)}
-                  footer={<>
-                    <button
-                      type="button"
-                      onClick={() => setEditingAddonId(null)}
-                      className="btn-tactile min-h-[42px] px-5 bg-panel border border-line font-bold uppercase cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleSaveAddonEdit}
-                      className="btn-tactile min-h-[42px] px-6 bg-obsidian text-gold font-black uppercase border border-line cursor-pointer"
-                    >
-                      ✓ Save
-                    </button>
-                  </>}>
-                {/* Two columns (the item · its money), so the whole form shows without scrolling. */}
+                  <div className="mt-auto flex items-center justify-between gap-2">
+                    {addOnStatus(add)}
+                    <span className={recordActionGroup}>{addOnActions(add)}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="overflow-x-auto border border-line">
+              <table className="w-full min-w-[720px] border-collapse text-xs">
+                <thead>
+                  <tr className="bg-obsidian text-gold text-left text-[10px] uppercase tracking-wider">
+                    <th className="p-2">Add-on</th>
+                    <th className="p-2 text-right">Price</th>
+                    <th className="p-2">Goes to</th>
+                    <th className="p-2">Offered to</th>
+                    <th className="p-2">Status</th>
+                    <th className="p-2 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {addOnPager.items.map((add) => (
+                    <tr key={add.id} className={`border-t border-line hover:bg-gold-wash ${add.is_active !== false ? '' : 'opacity-60'}`}>
+                      <td className="px-2 py-0.5">
+                        <span className="font-bold text-ink uppercase">{add.name}</span>
+                        {add.code && <span className="ml-2 text-[10px] text-neutral-500">{add.code}</span>}
+                        {addOnBadges(add)}
+                      </td>
+                      <td className="px-2 py-0.5 text-right font-black text-gold-soft whitespace-nowrap">
+                        {add.counter_priced ? 'By cashier' : formatCurrency(add.amount)}
+                      </td>
+                      <td className="px-2 py-0.5 whitespace-nowrap">{addOnGoesTo(add)}</td>
+                      <td className="px-2 py-0.5 text-[10px] uppercase">{addOnOffered(add)}</td>
+                      <td className="px-2 py-0.5">
+                        {addOnStatus(add)}
+                      </td>
+                      <td className="px-2 py-0.5">
+                        <span className={`${recordActionGroup} justify-end`}>{addOnActions(add)}</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <ListPager pager={addOnPager} noun="add-ons" />
+        </div>
+      )}
+
+      {editingAddonId && (
+        <Modal title={editingAddonId === 'new' ? 'New add-on' : 'Edit add-on'} subtitle={addOns.find((add) => add.id === editingAddonId)?.name}
+          icon={Sparkles} size="xl" busy={savingAddon} onClose={() => setEditingAddonId(null)}
+          footer={<>
+            <button type="button" disabled={savingAddon} onClick={() => setEditingAddonId(null)}
+              className="btn-tactile min-h-[42px] px-5 bg-panel border border-line font-bold uppercase cursor-pointer disabled:opacity-50">
+              Cancel
+            </button>
+            <button type="submit" form="addon-form" disabled={savingAddon}
+              className="btn-tactile min-h-[42px] px-6 bg-obsidian text-gold font-black uppercase border border-line cursor-pointer disabled:opacity-50">
+              {editingAddonId === 'new' ? 'Add to catalog' : '✓ Save'}
+            </button>
+          </>}>
+          <form id="addon-form" onSubmit={handleSaveAddon}>
+            {/* Two columns (the item · its money), so the whole form shows without scrolling. */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-3 items-start w-full">
                   <div className="space-y-3 min-w-0">
                   <div>
@@ -488,6 +479,9 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
                     <input
                       type="text"
                       value={editAddonName}
+                      required
+                      autoFocus={editingAddonId === 'new'}
+                      placeholder="Extra 8R Frame"
                       onChange={(e) => setEditAddonName(e.target.value)}
                       className="w-full p-1.5 border border-line bg-panel font-semibold"
                     />
@@ -510,6 +504,8 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
                       </label>
                       <input
                         type="number"
+                        required
+                        min="0"
                         value={editAddonCounter && editAddonRevenue === 'studio' ? 0 : editAddonAmount}
                         disabled={editAddonCounter && editAddonRevenue === 'studio'}
                         onChange={(e) => setEditAddonAmount(Number(e.target.value))}
@@ -538,16 +534,10 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
                   <CounterPricedInput checked={editAddonCounter} onChange={setEditAddonCounter} revenue={editAddonRevenue} />
                   </div>
                 </div>
-                </Modal>
-              )}
-            </div>
-          ))}
-        </div>
-        <ListPager pager={addOnPager} noun="add-ons" />
-      </div>
+          </form>
+        </Modal>
       )}
 
-      {/* Reusable Confirm Modal */}
       <ConfirmModal
         isOpen={confirmModalState.isOpen}
         title={confirmModalState.title}
