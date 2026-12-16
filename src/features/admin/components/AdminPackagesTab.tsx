@@ -461,8 +461,26 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
                   </div>
                 </>
               {editingAddonId === add.id && (
-                <Modal title="Edit add-on" subtitle={add.name} icon={Sparkles} size="md" onClose={() => setEditingAddonId(null)}>
-                <div className="space-y-3 w-full">
+                <Modal title="Edit add-on" subtitle={add.name} icon={Sparkles} size="xl" onClose={() => setEditingAddonId(null)}
+                  footer={<>
+                    <button
+                      type="button"
+                      onClick={() => setEditingAddonId(null)}
+                      className="btn-tactile min-h-[42px] px-5 bg-panel border border-line font-bold uppercase cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSaveAddonEdit}
+                      className="btn-tactile min-h-[42px] px-6 bg-obsidian text-gold font-black uppercase border border-line cursor-pointer"
+                    >
+                      ✓ Save
+                    </button>
+                  </>}>
+                {/* Two columns (the item · its money), so the whole form shows without scrolling. */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-3 items-start w-full">
+                  <div className="space-y-3 min-w-0">
                   <div>
                     <label className="block text-[9px] font-black uppercase text-neutral-600 mb-0.5">
                       Add-On Item Name
@@ -501,6 +519,8 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
                   </div>
                   <PackageKindInput value={editAddonKind} onChange={setEditAddonKind} />
                   {editAddonKind !== 'walkin' && <PackageLevelsInput addOn kinds={levelKinds} value={editAddonLevels} onChange={setEditAddonLevels} />}
+                  </div>
+                  <div className="space-y-3 min-w-0">
                   <RevenueInput addOn value={editAddonRevenue} onChange={(value) => {
                     setEditAddonRevenue(value);
                     if (value !== 'mua') setEditAddonRequiresMua(false);
@@ -516,21 +536,6 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
                   }} disabled={!editAddonRevenue} />
                   <StudioShareInput value={editAddonShare} onChange={setEditAddonShare} revenue={editAddonRevenue} amount={editAddonAmount} />
                   <CounterPricedInput checked={editAddonCounter} onChange={setEditAddonCounter} revenue={editAddonRevenue} />
-                  <div className="flex gap-2 justify-end pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setEditingAddonId(null)}
-                      className="btn-tactile px-2.5 py-1 bg-panel border border-line font-bold uppercase cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleSaveAddonEdit}
-                      className="btn-tactile px-3 py-1 bg-obsidian text-gold font-black uppercase border border-line cursor-pointer"
-                    >
-                      ✓ Save
-                    </button>
                   </div>
                 </div>
                 </Modal>
