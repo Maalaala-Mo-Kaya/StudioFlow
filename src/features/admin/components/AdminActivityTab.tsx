@@ -6,6 +6,7 @@ import { clampDay, useStudioCalendar } from '../../../hooks/useStudioCalendar';
 import { studioDate } from '../../../utils/studioDay';
 import { formatCurrency, formatJobOrderNo } from '../../../utils/formatters';
 import { usePagedList } from '../../../hooks/usePagedList';
+import { useAlignedBlocks } from '../../../hooks/useAlignedBlocks';
 import { ListPager } from '../../../components/common/ListPager';
 
 type Kind = 'money' | 'order' | 'expense' | 'system';
@@ -47,6 +48,7 @@ export const AdminActivityTab: React.FC = () => {
   const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const events = (shown?.events ?? []).filter((event) => !words.length
     || words.every((word) => [event.title, event.detail, event.by, event.client, event.jobOrder].join(' ').toLowerCase().includes(word)));
+  const tableRef = useAlignedBlocks();
   const pager = usePagedList(events, { pageSize: 25 });
   const moneyIn = events.filter((event) => event.kind === 'money' && (event.amount ?? 0) > 0).reduce((sum, event) => sum + (event.amount ?? 0), 0);
   const moneyOut = events.filter((event) => (event.kind === 'money' || event.kind === 'expense') && (event.amount ?? 0) < 0)
@@ -106,25 +108,25 @@ export const AdminActivityTab: React.FC = () => {
             {shown.truncated && <span className="text-amber-700"> · showing the newest {shown.events.length} of {shown.total}: pick fewer days</span>}
           </p>
           <div className="overflow-x-auto border-2 border-line bg-panel">
-            <table className="w-full min-w-[860px] text-xs">
+            <table ref={tableRef} className="w-full min-w-[860px] text-xs">
               <thead>
-                <tr className="border-b-2 border-line text-left uppercase tracking-wide">
+                <tr className="border-b-2 border-line text-center uppercase tracking-wide">
                   <th className="p-2">When</th><th className="p-2">What</th><th className="p-2">Client</th>
-                  <th className="p-2">Details</th><th className="p-2">By</th><th className="p-2 text-right">Amount</th>
+                  <th className="p-2">Details</th><th className="p-2">By</th><th className="p-2">Amount</th>
                 </tr>
               </thead>
               <tbody>
                 {events.length === 0 && <tr><td colSpan={6} className="p-4 text-center text-neutral-600">Nothing happened in these days{words.length ? ' that matches the search' : ''}.</td></tr>}
                 {pager.items.map((event, index) => (
                   <tr key={`${event.at}-${index}`} className="border-b border-line align-top">
-                    <td className="whitespace-nowrap p-2 font-mono">{timeOf(event.at)}</td>
-                    <td className="p-2"><span className={`inline-block whitespace-nowrap border px-1.5 py-0.5 text-[10px] font-black uppercase ${kindStyle[event.kind]}`}>{event.title}</span></td>
-                    <td className="p-2">{event.client
+                    <td className="whitespace-nowrap p-2 font-mono"><div data-block="when" className="mx-auto w-fit max-w-full">{timeOf(event.at)}</div></td>
+                    <td className="p-2"><div data-block="what" className="mx-auto w-fit max-w-full"><span className={`inline-block whitespace-nowrap border px-1.5 py-0.5 text-[10px] font-black uppercase ${kindStyle[event.kind]}`}>{event.title}</span></div></td>
+                    <td className="p-2"><div data-block="client" className="mx-auto w-fit max-w-full">{event.client
                       ? <><span className="font-bold">{event.client}</span>{event.jobOrder && <span className="block font-mono text-neutral-500">JO {formatJobOrderNo(event.jobOrder)}</span>}</>
-                      : <span className="text-neutral-400">—</span>}</td>
-                    <td className="p-2 text-neutral-700">{event.detail || '—'}</td>
-                    <td className="whitespace-nowrap p-2">{event.by || '—'}</td>
-                    <td className={`whitespace-nowrap p-2 text-right font-mono font-black ${(event.amount ?? 0) < 0 ? 'text-red-700' : (event.amount ?? 0) > 0 ? 'text-emerald-700' : 'text-neutral-400'}`}>
+                      : <span className="text-neutral-400">—</span>}</div></td>
+                    <td className="p-2 text-neutral-700"><div data-block="detail" className="mx-auto w-fit max-w-full">{event.detail || '—'}</div></td>
+                    <td className="whitespace-nowrap p-2"><div data-block="by" className="mx-auto w-fit max-w-full">{event.by || '—'}</div></td>
+                    <td className={`whitespace-nowrap p-2 text-center font-mono font-black ${(event.amount ?? 0) < 0 ? 'text-red-700' : (event.amount ?? 0) > 0 ? 'text-emerald-700' : 'text-neutral-400'}`}>
                       {event.amount ? `${event.amount > 0 ? '+' : '−'}${formatCurrency(Math.abs(event.amount), { exact: true })}` : '—'}
                     </td>
                   </tr>
