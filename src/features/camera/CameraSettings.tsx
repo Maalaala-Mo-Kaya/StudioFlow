@@ -1,6 +1,6 @@
 import { DataFeedback } from '../../components/common/DataFeedback';
 import React, { useState } from 'react';
-import { Aperture, FolderSearch, Pencil, Plus, Save } from 'lucide-react';
+import { Aperture, FolderSearch, HelpCircle, Inbox, Pencil, Plus, Save, Tags } from 'lucide-react';
 import { Modal } from '../../components/common/Modal';
 import { RecordActionButton, recordActionGroup } from '../../components/common/RecordActionButton';
 import { pb } from '../../db/pocketbase';
@@ -9,6 +9,9 @@ import { useToast } from '../../context/ToastContext';
 import { useWorkflowData, workflowError } from '../../hooks/useWorkflowData';
 import { ConfirmModal } from '../../components/common/ConfirmModal';
 import { formatJobOrderNo } from '../../utils/formatters';
+import { Block } from '../../components/common/Block';
+import { useAlignedBlocks } from '../../hooks/useAlignedBlocks';
+import { NewButton } from '../admin/components/CatalogToolbar';
 import { FolderPickerModal } from './FolderPickerModal';
 import { ParkedShots } from './ParkedShots';
 import { ShotTypesSettings } from './ShotTypesSettings';
@@ -18,13 +21,16 @@ const blank: CameraConfig ={ name: '', watch_folder: '', enabled: true, include_
 const label = 'block text-[11px] font-black text-ink uppercase tracking-wider mb-1.5';
 const input = 'w-full min-h-[44px] text-xs sm:text-sm px-3.5 py-2 border border-neutral-400 bg-canvas focus:bg-panel';
 
-/** Camera hot-folder configuration. Used in Admin and on the Photo Floor. */
+type Tab = 'cameras' | 'types' | 'late';
+const TAB_KEY = 'studioflow-camera-tab';
+
+/** Admin → Camera Import: cameras, shot types and late shots, one tab at a time. */
 export const CameraSettings: React.FC = () => {
   const { user } = useAuth();
   const { toast } = useToast();
   const { data: stations, loading, refreshing, error, refresh } = useWorkflowData<CameraStatus[]>('/camera', undefined, false, undefined, undefined, true);
   const [form, setForm] = useState<CameraConfig>(blank);
-  // Editing has its own copy (in a popup), so the "Add Camera" form stays ready.
+  // Adding and editing each have their own copy, both in a popup.
   const [editForm, setEditForm] = useState<CameraConfig>(blank);
   const [editingId, setEditingId] = useState('');
   const [saving, setSaving] = useState(false);
@@ -32,6 +38,25 @@ export const CameraSettings: React.FC = () => {
   const [picking, setPicking] = useState<'add' | 'edit' | null>(null);
   const [deleting, setDeleting] = useState<CameraStatus | null>(null);
   const isAdmin = user?.role === 'admin';
+  const [adding, setAdding] = useState(false);
+  const [tab, setTabState] = useState<Tab>(() => {
+    const saved = localStorage.getItem(TAB_KEY);
+    return saved === 'types' || saved === 'late' ? saved : 'cameras';
+  });
+  const setTab = (next: Tab) => { localStorage.setItem(TAB_KEY, next); setTabState(next); };
+  const [typeCount, setTypeCount] = useState<number>();
+  const [lateCount, setLateCount] = useState<number>();
+  // "How it works" opens by itself until the first camera is added.
+  const [help, setHelp] = useState<boolean>();
+  const showHelp = help ?? stations?.length === 0;
+  const tableRef = useAlignedBlocks();
+  const tabs: { id: Tab; label: string; count?: number; icon: typeof Aperture; hint: string }[] = [
+    { id: 'cameras', label: 'Cameras', count: stations?.length, icon: Aperture, hint: 'The folders StudioFlow watches for new photos.' },
+    ...(isAdmin ? [
+      { id: 'types' as const, label: 'Shot types', count: typeCount, icon: Tags, hint: 'The labels photographers put on photos (Toga with cap, Family…).' },
+      { id: 'late' as const, label: 'Late shots', count: lateCount, icon: Inbox, hint: 'Photos that arrived after their client was closed, or after choosing or production started. They were given to no one.' },
+    ] : []),
+  ];
 
   const set = <K extends keyof CameraConfig>(key: K, value: CameraConfig[K]) => setForm((current) => ({ ...current, [key]: value }));
   const setEdit = <K extends keyof CameraConfig>(key: K, value: CameraConfig[K]) => setEditForm((current) => ({ ...current, [key]: value }));
@@ -53,7 +78,7 @@ export const CameraSettings: React.FC = () => {
       if (id) await cameras.update(id, editForm);
       else await cameras.create(form);
       toast.success(id ? 'Camera settings saved.' : `Camera "${form.name.trim()}" added.`);
-      if (id) closeEdit(); else setForm(blank);
+      if (id) closeEdit(); else { setForm(blank); setAdding(false); }
       refresh();
     } catch (err) {
       toast.error(workflowError(err));
@@ -113,100 +138,129 @@ export const CameraSettings: React.FC = () => {
   const editing = editingId ? stations?.find((station) => station.id === editingId) : undefined;
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 animate-enter">
-      <div className="space-y-6">
-        <form onSubmit={save} className="bg-panel border-2 border-line shadow-lux p-6 space-y-4">
-          <div className="flex items-center gap-3 pb-3 border-b-2 border-line">
-            <div className="w-8 h-8 bg-obsidian text-gold flex items-center justify-center shrink-0">
-              <Plus className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-ink m-0">
-                Add Camera
-              </h3>
-              <p className="text-[11px] text-neutral-500">The folder the system watches for new photos.</p>
-            </div>
-          </div>
-
-          {fields(form, set, 'camera')}
-
-          <div className="flex gap-2 pt-2">
-            <button type="submit" disabled={saving}
-              className="btn-tactile flex-1 min-h-[46px] inline-flex items-center justify-center gap-2 bg-gold text-on-gold text-xs font-black uppercase tracking-wider cursor-pointer disabled:opacity-50">
-              <Plus className="w-4 h-4" /> {saving && !editingId ? 'Saving…' : 'Add Camera'}
-            </button>
-          </div>
-        </form>
-
-        <div className="bg-panel border-2 border-line shadow-lux p-6 text-xs text-neutral-700 space-y-2">
-          <h3 className="text-xs font-black uppercase tracking-wider text-ink m-0 mb-2">How it works</h3>
-          <ol className="list-decimal pl-4 space-y-1.5">
-            <li>Point the camera software (EOS Utility, Lightroom, Capture One, Nikon tether, Wi-Fi/FTP transfer…) at the folder above.</li>
-            <li>On the Photo Floor, the photographer picks this camera under <strong>Camera Auto-Import</strong>.</li>
-            <li>Pressing <strong>Select</strong> links the camera to that client. Every finished shot moves into the client's folder within a few seconds.</li>
-            <li>When you are done with a client, select the next one: the camera moves to them and the last shots still go to the client they were taken of. The Photo Chooser marks a client done after they choose.</li>
-          </ol>
-          <p className="text-neutral-500 pt-1">
-            If the camera is tethered to a laptop (EOS Utility can't save to the server), open the Photo Floor in Chrome or Edge on
-            that laptop and turn on <strong>Auto-send from folder</strong> with the EOS folder: the page sends each checked shot to
-            StudioFlow, with nothing to install. The camera folder must be separate from the client photo folders.
-          </p>
-        </div>
+    <div className="space-y-4 animate-enter">
+      <div role="tablist" aria-label="Camera import" className={`grid gap-1.5 p-1.5 bg-panel border-2 border-line ${isAdmin ? 'grid-cols-3' : 'grid-cols-1'}`}>
+        {tabs.map((item) => (
+          <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => setTab(item.id)}
+            className={`btn-tactile min-h-[46px] flex flex-wrap items-center justify-center gap-2 border text-xs font-black uppercase tracking-wider cursor-pointer ${
+              tab === item.id ? 'bg-obsidian text-gold border-gold' : 'bg-canvas text-neutral-600 border-neutral-300 hover:border-line'
+            }`}>
+            <item.icon className="w-4 h-4" aria-hidden="true" /> {item.label}
+            {item.count !== undefined && (
+              <span className={`min-w-6 px-1.5 py-0.5 font-mono text-[11px] ${
+                item.id === 'late' && item.count > 0 ? 'bg-gold text-on-gold' : 'border border-line'
+              }`}>{item.count}</span>
+            )}
+          </button>
+        ))}
       </div>
+      <p className="m-0 text-xs text-neutral-600">{tabs.find((item) => item.id === tab)?.hint}</p>
 
-      <div className="bg-panel border-2 border-line shadow-lux p-6">
-        <div className="flex items-center gap-3 pb-3 border-b-2 border-line mb-4">
-          <div className="w-8 h-8 bg-obsidian text-gold flex items-center justify-center shrink-0">
-            <Aperture className="w-4 h-4" />
-          </div>
-          <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-ink m-0">Cameras{stations ? ` (${stations.length})` : ''}</h3>
+      <div role="tabpanel" hidden={tab !== 'cameras'} className="space-y-3">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <button type="button" aria-expanded={showHelp} onClick={() => setHelp(!showHelp)}
+            className="btn-tactile min-h-[42px] px-3 inline-flex items-center gap-2 border border-line bg-panel text-[11px] font-black uppercase text-ink cursor-pointer hover:bg-gold-wash">
+            <HelpCircle className="w-4 h-4 text-gold" aria-hidden="true" /> {showHelp ? 'Hide help' : 'How it works'}
+          </button>
+          <NewButton label="New camera" onClick={() => setAdding(true)} />
         </div>
+
+        {showHelp && (
+          <div className="bg-panel border-2 border-line p-5 text-xs text-neutral-700 space-y-2">
+            <ol className="m-0 list-decimal pl-4 space-y-1.5">
+              <li>Press <strong>New camera</strong> and choose the folder the camera software saves into (EOS Utility, Lightroom, Capture One, Nikon tether, Wi-Fi/FTP transfer…).</li>
+              <li>On the Photo Floor, the photographer picks this camera under <strong>Camera Auto-Import</strong>.</li>
+              <li>Pressing <strong>Select</strong> links the camera to that client. Every finished shot moves into the client's folder within a few seconds.</li>
+              <li>For the next client, just select them: the camera moves over, and the last shots still go to the client they were taken of.</li>
+            </ol>
+            <p className="m-0 text-neutral-500">
+              Camera plugged into a laptop (EOS Utility can't save to the server)? Open the Photo Floor in Chrome or Edge on that laptop and
+              turn on <strong>Auto-send from folder</strong> with the EOS folder. Nothing to install. The camera folder must be separate
+              from the client photo folders.
+            </p>
+          </div>
+        )}
+
         <DataFeedback loading={loading} refreshing={refreshing} error={error} onRetry={refresh}
           loadingMessage="Loading cameras…" className="min-h-16 p-4 text-center"
-          emptyMessage={stations?.length === 0 ? 'No cameras configured yet.' : undefined} />
+          emptyMessage={stations?.length === 0 ? 'No camera yet. Press New camera to add one.' : undefined} />
         {!!stations?.length && (
-          <ul className="space-y-3">
-            {stations.map((station) => (
-              <li key={station.id} className={`border p-4 ${editingId === station.id ? 'border-gold bg-gold-wash' : 'border-neutral-300 bg-canvas'}`}>
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-black uppercase text-sm text-ink">{station.name}</span>
+          <div className="overflow-x-auto border-2 border-line bg-panel">
+            <table ref={tableRef} className="w-full min-w-[720px] border-collapse text-xs [&_th]:text-center [&_td]:text-center">
+              <thead>
+                <tr className="bg-obsidian text-gold text-[10px] uppercase tracking-wider">
+                  <th className="p-2.5">Camera</th><th className="p-2.5">Status</th><th className="p-2.5">Client now</th>
+                  <th className="p-2.5">Waiting in folder</th><th className="p-2.5">Last checked</th><th className="p-2.5">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stations.map((station) => (
+                  <tr key={station.id} className={`border-t border-line hover:bg-gold-wash [&>td]:p-2.5 ${editingId === station.id ? 'bg-gold-wash' : ''}`}>
+                    <td className="text-left!">
+                      <Block column="camera">
+                        <span className="block font-black uppercase text-sm text-ink">{station.name}</span>
+                        <span className="block max-w-72 truncate font-mono text-[11px] text-neutral-500" title={station.watchFolder}>{station.watchFolder}</span>
+                        {(station.includeSubfolders || station.importRaw) && (
+                          <span className="mt-1 flex gap-1">
+                            {station.includeSubfolders && <Badge tone="grey">Subfolders</Badge>}
+                            {station.importRaw && <Badge tone="grey">RAW</Badge>}
+                          </span>
+                        )}
+                        {station.lastError && <span className="mt-1 block max-w-72 text-[11px] text-red-700">{station.lastError}</span>}
+                      </Block>
+                    </td>
+                    <td>
                       <Badge tone={!station.enabled ? 'grey' : station.folderOk ? 'green' : 'red'}>
                         {!station.enabled ? 'Off' : station.folderOk ? 'Watching' : 'Folder missing'}
                       </Badge>
-                      {station.includeSubfolders && <Badge tone="grey">Subfolders</Badge>}
-                      {station.importRaw && <Badge tone="grey">RAW</Badge>}
-                    </div>
-                    <div className="font-mono text-[11px] text-neutral-500 truncate mt-1" title={station.watchFolder}>{station.watchFolder}</div>
-                  </div>
-                  <div className={recordActionGroup}>
-                    <RecordActionButton variant="edit" recordName={station.name} onClick={() => edit(station)} />
-                    {isAdmin && (
-                      <RecordActionButton variant="delete" recordName={station.name} onClick={() => setDeleting(station)} />
-                    )}
-                  </div>
-                </div>
-                <div className="mt-3 pt-3 border-t border-neutral-300 grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-neutral-600">
-                  <span>
-                    Linked client:{' '}
-                    <strong className="text-ink">
-                      {station.client ? `${station.client.name} ${formatJobOrderNo(station.client.jobOrder)}` : 'none'}
-                    </strong>
-                  </span>
-                  <span>Imported this session: <strong className="text-ink">{station.sessionImported}</strong></span>
-                  <span>Unassigned in folder: <strong className={station.waiting ? 'text-amber-700' : 'text-ink'}>{station.waiting}</strong></span>
-                  <span>Last checked: <strong className="text-ink">{sinceLabel(station.lastScan)}</strong></span>
-                </div>
-                {station.lastError && <p className="mt-2 text-[11px] text-red-700">{station.lastError}</p>}
-              </li>
-            ))}
-          </ul>
+                    </td>
+                    <td className="text-left!">
+                      <Block column="client">
+                        {station.client ? (
+                          <>
+                            <span className="block font-bold text-ink">{station.client.name} {formatJobOrderNo(station.client.jobOrder)}</span>
+                            <span className="block text-[11px] text-neutral-500">{station.sessionImported} shots this session</span>
+                          </>
+                        ) : <span className="text-neutral-500">No client</span>}
+                      </Block>
+                    </td>
+                    <td className={station.waiting ? 'font-black text-amber-700' : 'text-neutral-500'}>{station.waiting}</td>
+                    <td className="whitespace-nowrap">{sinceLabel(station.lastScan)}</td>
+                    <td>
+                      <span className={recordActionGroup}>
+                        <RecordActionButton variant="edit" recordName={station.name} onClick={() => edit(station)} />
+                        {isAdmin && <RecordActionButton variant="delete" recordName={station.name} onClick={() => setDeleting(station)} />}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
-      {isAdmin && <div className="xl:col-span-2"><ShotTypesSettings /></div>}
-      {isAdmin && <div className="xl:col-span-2"><ParkedShots /></div>}
+      {/* Both stay loaded while hidden, so their tab shows its count. */}
+      {isAdmin && <div role="tabpanel" hidden={tab !== 'types'}><ShotTypesSettings onCount={setTypeCount} /></div>}
+      {isAdmin && <div role="tabpanel" hidden={tab !== 'late'}><ParkedShots onCount={setLateCount} /></div>}
+
+      {adding && (
+        <Modal title="New camera" icon={Plus} size="md" busy={saving} onClose={() => setAdding(false)}>
+          <form onSubmit={(event) => void save(event)} className="space-y-4">
+            {fields(form, set, 'camera')}
+            <div className="flex justify-end gap-2 pt-3 border-t border-line">
+              <button type="button" disabled={saving} onClick={() => setAdding(false)}
+                className="btn-tactile min-h-[46px] px-4 border border-neutral-400 text-ink text-xs font-black uppercase tracking-wider cursor-pointer disabled:opacity-50">
+                Cancel
+              </button>
+              <button type="submit" disabled={saving}
+                className="btn-tactile min-h-[46px] px-5 inline-flex items-center justify-center gap-2 bg-gold text-on-gold text-xs font-black uppercase tracking-wider cursor-pointer disabled:opacity-50">
+                <Plus className="w-4 h-4" /> {saving ? 'Saving…' : 'Add camera'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
 
       {editingId && (
         <Modal title="Edit camera" subtitle={editing?.name ?? editForm.name} icon={Pencil} size="md" busy={saving} onClose={closeEdit}>

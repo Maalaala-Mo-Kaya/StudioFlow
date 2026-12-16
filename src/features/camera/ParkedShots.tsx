@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
-import { Archive, ImagePlus, Inbox } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Archive, ImagePlus } from 'lucide-react';
+import { ListPager } from '../../components/common/ListPager';
+import { usePagedList } from '../../hooks/usePagedList';
 import { DataFeedback } from '../../components/common/DataFeedback';
 import { ConfirmModal } from '../../components/common/ConfirmModal';
 import { pb } from '../../db/pocketbase';
@@ -29,12 +31,15 @@ const sizeLabel = (bytes: number) => bytes >= 1_048_576 ? `${(bytes / 1_048_576)
  * (order closed, Chooser or production started). They were kept on the server instead of being filed
  * to anyone; the admin adds each to its client after all, or sets it aside (kept, never deleted).
  */
-export const ParkedShots: React.FC = () => {
+export const ParkedShots: React.FC<{ onCount?: (count: number) => void }> = ({ onCount }) => {
   const { toast } = useToast();
   const { data, loading, refreshing, error, refresh } = useWorkflowData<ParkedShot[]>('/camera-parked', 30_000, true, undefined, undefined, true);
   const [override, setOverride] = useState<{ base?: ParkedShot[]; shots: ParkedShot[] }>();
   const [asking, setAsking] = useState<{ shot: ParkedShot; action: Action } | null>(null);
   const shots = override && override.base === data ? override.shots : data;
+  const pager = usePagedList(shots ?? []);
+  const count = shots?.length;
+  useEffect(() => { if (count !== undefined) onCount?.(count); }, [count, onCount]);
 
   const run = async () => {
     if (!asking) return;
@@ -58,27 +63,13 @@ export const ParkedShots: React.FC = () => {
   };
 
   return (
-    <div className="bg-panel border-2 border-line shadow-lux p-6">
-      <div className="flex items-center gap-3 pb-3 border-b-2 border-line mb-4">
-        <div className="w-8 h-8 bg-obsidian text-gold flex items-center justify-center shrink-0">
-          <Inbox className="w-4 h-4" aria-hidden="true" />
-        </div>
-        <div className="min-w-0">
-          <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-ink m-0">
-            Late shots kept on the server{shots?.length ? ` (${shots.length})` : ''}
-          </h3>
-          <p className="m-0 mt-0.5 text-[11px] text-neutral-500">
-            Shots that arrived after their client's order was closed or their photo choosing or production had started.
-            They were not given to anyone else.
-          </p>
-        </div>
-      </div>
+    <div className="space-y-3">
       <DataFeedback loading={loading} refreshing={refreshing} error={error} onRetry={refresh}
         loadingMessage="Loading kept shots…" className="min-h-16 p-4 text-center"
-        emptyMessage={shots?.length === 0 ? 'No late shots are waiting.' : undefined} />
+        emptyMessage={shots?.length === 0 ? 'No late shots are waiting. Nothing to do here.' : undefined} />
       {!!shots?.length && (
         <ul className="space-y-2">
-          {shots.map((shot) => (
+          {pager.items.map((shot) => (
             <li key={`${shot.station}/${shot.registration}/${shot.name}`} className="border border-neutral-300 bg-canvas p-3 flex flex-col sm:flex-row sm:items-center gap-3">
               <div className="min-w-0 flex-1">
                 <p className="m-0 font-mono text-xs font-black text-ink break-all">{shot.name}</p>
@@ -105,6 +96,7 @@ export const ParkedShots: React.FC = () => {
           ))}
         </ul>
       )}
+      <ListPager pager={pager} noun="late shots" />
       <ConfirmModal
         isOpen={!!asking}
         title={asking?.action === 'add' ? 'Add to client' : 'Set aside'}

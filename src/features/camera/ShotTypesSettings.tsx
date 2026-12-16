@@ -4,6 +4,9 @@ import { Modal } from '../../components/common/Modal';
 import { pb } from '../../db/pocketbase';
 import { useToast } from '../../context/ToastContext';
 import { workflowError } from '../../hooks/useWorkflowData';
+import { Block } from '../../components/common/Block';
+import { useAlignedBlocks } from '../../hooks/useAlignedBlocks';
+import { NewButton } from '../admin/components/CatalogToolbar';
 import { codeFromName, SHOT_CODE_PATTERN, useShotTypes, type ShotType } from './shotTypes';
 
 interface CatalogItem { id: string; name: string; category: string }
@@ -17,7 +20,7 @@ const label = 'block text-[11px] font-black text-ink uppercase tracking-wider mb
  * Admin: the shot types photographers tag their shots with (Toga with cap, Family…). Linking a type
  * to catalog items (an attire, a freebie) tells the Chooser which types each package includes.
  */
-export const ShotTypesSettings: React.FC = () => {
+export const ShotTypesSettings: React.FC<{ onCount?: (count: number) => void }> = ({ onCount }) => {
   const { toast } = useToast();
   const { data, refresh } = useShotTypes();
   const types = data?.types;
@@ -26,6 +29,10 @@ export const ShotTypesSettings: React.FC = () => {
   const [codeTouched, setCodeTouched] = useState(false);
   const [editing, setEditing] = useState<ShotType | null>(null);
   const [saving, setSaving] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const tableRef = useAlignedBlocks();
+  const count = types?.length;
+  useEffect(() => { if (count !== undefined) onCount?.(count); }, [count, onCount]);
 
   useEffect(() => {
     let live = true;
@@ -45,6 +52,7 @@ export const ShotTypesSettings: React.FC = () => {
       toast.success(`Shot type "${form.name.trim()}" added.`);
       setForm(blank);
       setCodeTouched(false);
+      setAdding(false);
       refresh();
     } catch (error) {
       toast.error(workflowError(error));
@@ -79,73 +87,91 @@ export const ShotTypesSettings: React.FC = () => {
   };
 
   return (
-    <section aria-label="Shot types" className="bg-panel border-2 border-line shadow-lux p-6 space-y-4">
-      <div className="flex items-center gap-3 pb-3 border-b-2 border-line">
-        <div className="w-8 h-8 bg-obsidian text-gold flex items-center justify-center shrink-0"><Tags className="w-4 h-4" /></div>
-        <div>
-          <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-ink m-0">Shot types</h3>
-          <p className="text-[11px] text-neutral-500">
-            What kind of picture each photo is. Photographers pick the type on the Photo Floor; the Chooser shows the photos by
-            type and asks for one of each type in the client's package.
-          </p>
-        </div>
-      </div>
+    <section aria-label="Shot types" className="space-y-3">
+      <div className="flex justify-end"><NewButton label="New shot type" onClick={() => setAdding(true)} /></div>
 
-      <ul className="m-0 list-none space-y-2 p-0">
-        {(types ?? []).map((type, index) => (
-          <li key={type.id} className={`flex flex-wrap items-center gap-2 border border-line p-2.5 ${type.active ? '' : 'opacity-60'}`}>
-            <div className="min-w-0 flex-1">
-              <p className="m-0 text-sm font-bold text-ink">
-                {type.name} <span className="ml-1 font-mono text-[10px] text-neutral-500">[{type.code}]</span>
-                {!type.active && <span className="ml-2 text-[10px] font-black uppercase text-neutral-500">Off</span>}
-              </p>
-              <p className="m-0 text-[11px] text-neutral-600">
-                {type.items.length
-                  ? `In packages with: ${type.items.map((id) => itemName.get(id) ?? 'removed item').join(', ')}`
-                  : 'Not linked to a package item: never required by the Chooser.'}
-              </p>
-            </div>
-            <div className="flex shrink-0 gap-1">
-              <button type="button" aria-label={`Move ${type.name} up`} disabled={index === 0} onClick={() => void move(index, -1)}
-                className="p-2 border border-line text-ink cursor-pointer disabled:opacity-30"><ArrowUp size={14} /></button>
-              <button type="button" aria-label={`Move ${type.name} down`} disabled={index === (types?.length ?? 0) - 1} onClick={() => void move(index, 1)}
-                className="p-2 border border-line text-ink cursor-pointer disabled:opacity-30"><ArrowDown size={14} /></button>
-              <button type="button" onClick={() => void toggle(type)}
-                className="px-2 border border-line text-[10px] font-black uppercase text-ink cursor-pointer">{type.active ? 'Turn off' : 'Turn on'}</button>
-              <button type="button" aria-label={`Edit ${type.name}`} onClick={() => setEditing(type)}
-                className="p-2 border border-gold text-gold cursor-pointer"><Pencil size={14} /></button>
-            </div>
-          </li>
-        ))}
-        {types?.length === 0 && <li className="text-xs text-neutral-600">No shot types yet.</li>}
-      </ul>
-
-      <form onSubmit={add} className="space-y-3 border-t border-line pt-4">
-        <p className="m-0 text-[11px] font-black uppercase tracking-wider text-ink">Add a shot type</p>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="block">
-            <span className={label}>Name</span>
-            <input className={input} value={form.name} maxLength={60} required placeholder="e.g. Filipiniana"
-              onChange={(event) => {
-                const name = event.target.value;
-                setForm((current) => ({ ...current, name, code: codeTouched ? current.code : codeFromName(name) }));
-              }} />
-          </label>
-          <label className="block">
-            <span className={label}>File label (fixed once added)</span>
-            <input className={`${input} font-mono uppercase`} value={form.code} maxLength={24} required placeholder="FILIPINIANA"
-              onChange={(event) => { setCodeTouched(true); setForm((current) => ({ ...current, code: event.target.value.toUpperCase() })); }} />
-            {form.code && !SHOT_CODE_PATTERN.test(form.code.trim()) && (
-              <span className="mt-1 block text-[11px] text-red-700">Letters, numbers, spaces and dashes only.</span>
-            )}
-          </label>
+      {types?.length === 0 && <p className="m-0 border border-line bg-panel p-4 text-center text-xs text-neutral-600">No shot type yet. Press New shot type to add one.</p>}
+      {!!types?.length && (
+        <div className="overflow-x-auto border-2 border-line bg-panel">
+          <table ref={tableRef} className="w-full min-w-[720px] border-collapse text-xs [&_th]:text-center [&_td]:text-center">
+            <thead>
+              <tr className="bg-obsidian text-gold text-[10px] uppercase tracking-wider">
+                <th className="p-2.5">Order</th><th className="p-2.5">Shot type</th><th className="p-2.5">Required when the package has</th>
+                <th className="p-2.5">On / Off</th><th className="p-2.5">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {types.map((type, index) => (
+                <tr key={type.id} className={`border-t border-line hover:bg-gold-wash [&>td]:px-2 [&>td]:py-0.5 ${type.active ? '' : 'opacity-60'}`}>
+                  <td>
+                    <span className="inline-flex gap-1">
+                      <button type="button" aria-label={`Move ${type.name} up`} title="Move up" disabled={index === 0} onClick={() => void move(index, -1)}
+                        className="p-1.5 border border-line text-ink cursor-pointer disabled:opacity-30"><ArrowUp size={14} /></button>
+                      <button type="button" aria-label={`Move ${type.name} down`} title="Move down" disabled={index === types.length - 1} onClick={() => void move(index, 1)}
+                        className="p-1.5 border border-line text-ink cursor-pointer disabled:opacity-30"><ArrowDown size={14} /></button>
+                    </span>
+                  </td>
+                  <td className="text-left!">
+                    <Block column="name">
+                      <span className="text-sm font-bold text-ink">{type.name}</span>
+                      <span className="ml-2 font-mono text-[10px] text-neutral-500">[{type.code}]</span>
+                    </Block>
+                  </td>
+                  <td className="text-left!">
+                    <Block column="items">
+                      {type.items.length
+                        ? <span className="text-neutral-700">{type.items.map((id) => itemName.get(id) ?? 'removed item').join(', ')}</span>
+                        : <span className="text-neutral-500">Never required</span>}
+                    </Block>
+                  </td>
+                  <td>
+                    <button type="button" aria-pressed={type.active} title={type.active ? 'Press to turn off' : 'Press to turn on'} onClick={() => void toggle(type)}
+                      className={`min-h-7 min-w-14 px-2 border text-[10px] font-black uppercase cursor-pointer ${
+                        type.active ? 'border-gold bg-gold text-on-gold' : 'border-neutral-400 text-neutral-600'
+                      }`}>{type.active ? 'On' : 'Off'}</button>
+                  </td>
+                  <td>
+                    <button type="button" aria-label={`Edit ${type.name}`} onClick={() => setEditing(type)}
+                      className="min-h-7 px-2.5 inline-flex items-center gap-1.5 border border-gold text-[10px] font-black uppercase text-gold cursor-pointer">
+                      <Pencil size={14} /> Edit
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-        <ItemPicker items={items} chosen={form.items} onChange={(chosen) => setForm((current) => ({ ...current, items: chosen }))} />
-        <button type="submit" disabled={saving || !form.name.trim() || !SHOT_CODE_PATTERN.test(form.code.trim())}
-          className="btn-tactile min-h-[46px] w-full inline-flex items-center justify-center gap-2 bg-gold text-on-gold text-xs font-black uppercase tracking-wider cursor-pointer disabled:opacity-50">
-          <Plus className="w-4 h-4" /> {saving ? 'Saving…' : 'Add shot type'}
-        </button>
-      </form>
+      )}
+
+      {adding && (
+        <Modal title="New shot type" icon={Tags} size="lg" busy={saving} onClose={() => setAdding(false)}>
+          <form onSubmit={add} className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block">
+                <span className={label}>Name</span>
+                <input className={input} value={form.name} maxLength={60} required placeholder="e.g. Filipiniana"
+                  onChange={(event) => {
+                    const name = event.target.value;
+                    setForm((current) => ({ ...current, name, code: codeTouched ? current.code : codeFromName(name) }));
+                  }} />
+              </label>
+              <label className="block">
+                <span className={label}>File label (fixed once added)</span>
+                <input className={`${input} font-mono uppercase`} value={form.code} maxLength={24} required placeholder="FILIPINIANA"
+                  onChange={(event) => { setCodeTouched(true); setForm((current) => ({ ...current, code: event.target.value.toUpperCase() })); }} />
+                {form.code && !SHOT_CODE_PATTERN.test(form.code.trim()) && (
+                  <span className="mt-1 block text-[11px] text-red-700">Letters, numbers, spaces and dashes only.</span>
+                )}
+              </label>
+            </div>
+            <ItemPicker items={items} chosen={form.items} onChange={(chosen) => setForm((current) => ({ ...current, items: chosen }))} />
+            <button type="submit" disabled={saving || !form.name.trim() || !SHOT_CODE_PATTERN.test(form.code.trim())}
+              className="btn-tactile min-h-[46px] w-full inline-flex items-center justify-center gap-2 bg-gold text-on-gold text-xs font-black uppercase tracking-wider cursor-pointer disabled:opacity-50">
+              <Plus className="w-4 h-4" /> {saving ? 'Saving…' : 'Add shot type'}
+            </button>
+          </form>
+        </Modal>
+      )}
 
       {editing && (
         <EditShotType type={editing} items={items} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); refresh(); }} />
