@@ -287,7 +287,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
         ))}
       </div>
 
-      {view !== 'addons' && view !== 'items' && <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-panel border border-line">
+      {view === 'packages' && <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-panel border border-line">
         <span className="flex items-center gap-2 text-[11px] font-black uppercase tracking-wider text-ink">
           <FileDown className="w-4 h-4 text-gold" /> Export price list
           <span className="font-sans normal-case font-normal text-neutral-500 tracking-normal">Single items, packages with their contents, and add-ons. Each file is also a backup: Import from File restores the catalog from it.</span>
@@ -329,7 +329,8 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
       )}
 
       {view === 'sets' && (
-        <ItemPackagesPanel items={catalogItems} sets={itemPackages} onSave={onSaveItemPackage} onDelete={onDeleteItemPackage} onSaveItem={onSaveCatalogItem} />
+        <ItemPackagesPanel items={catalogItems} sets={itemPackages} onSave={onSaveItemPackage} onDelete={onDeleteItemPackage} onSaveItem={onSaveCatalogItem}
+          exportControl={<ExportSelect exporting={!!exporting} onExport={(format) => void exportPriceList(format)} />} />
       )}
 
       {view === 'items' && (

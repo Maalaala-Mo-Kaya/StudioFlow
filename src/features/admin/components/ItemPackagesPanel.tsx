@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, Trash2, Check, X, Layers } from 'lucide-react';
+import { Plus, Trash2, Check, X, Layers, Search, LayoutGrid, List } from 'lucide-react';
 import type { CatalogItem, CatalogItemCategory, ItemPackage } from '../../../types';
 import { useToast } from '../../../context/ToastContext';
 import { makeCatalog, setPrints, setSummary } from '../../../utils/catalogRender';
@@ -7,8 +7,9 @@ import { ITEM_CATEGORY_LABELS } from '../packageLabels';
 import { CategoryPicker } from './CatalogItemsPanel';
 import { RecordActionButton, recordActionGroup } from '../../../components/common/RecordActionButton';
 import { Modal } from '../../../components/common/Modal';
-import { ListPager, ListSearch } from '../../../components/common/ListPager';
+import { ListPager } from '../../../components/common/ListPager';
 import { usePagedList } from '../../../hooks/usePagedList';
+import { NewButton, ViewButton } from './CatalogToolbar';
 
 interface ItemPackagesPanelProps {
   items: CatalogItem[];
@@ -16,9 +17,22 @@ interface ItemPackagesPanelProps {
   onSave: (id: string | null, data: { name: string; items: ItemPackage['items'] }) => Promise<ItemPackage>;
   onDelete: (id: string) => Promise<void>;
   onSaveItem: (id: string | null, data: { name: string; category: CatalogItemCategory }) => Promise<CatalogItem>;
+  /** The price list export, shown in the toolbar. */
+  exportControl: React.ReactNode;
 }
 
 type Row = { item: string; qty: number };
+
+/** How the saved poses are shown, remembered per device. */
+type PoseLayout = 'list' | 'cards';
+const POSE_LAYOUT_KEY = 'studioflow-saved-poses-layout';
+function savedPoseLayout(): PoseLayout {
+  try {
+    return localStorage.getItem(POSE_LAYOUT_KEY) === 'cards' ? 'cards' : 'list';
+  } catch {
+    return 'list';
+  }
+}
 
 /** A dropdown of single items, grouped Print / Frame / Other. */
 export function ItemSelect({ items, value, onChange, placeholder = 'Choose an item…', only }: {
@@ -45,57 +59,109 @@ export function ItemSelect({ items, value, onChange, placeholder = 'Choose an it
  * ② Saved poses (item_packages): a title and single items with quantities ("Colored toga w/out cap" =
  * 11R × 1, Wallet × 2). Templates only: a package copies a saved pose in, then owns its copy.
  */
-export const ItemPackagesPanel: React.FC<ItemPackagesPanelProps> = ({ items, sets, onSave, onDelete, onSaveItem }) => {
+export const ItemPackagesPanel: React.FC<ItemPackagesPanelProps> = ({ items, sets, onSave, onDelete, onSaveItem, exportControl }) => {
   const { toast } = useToast();
-  // The pose being edited, in a popup. The "Save a pose" form stays on the page for new ones.
+  // The pose being edited, or a new one, each in a popup.
   const [editingId, setEditingId] = useState<string | null>(null);
-  // Bumped after a new pose is saved, so the form starts empty again.
-  const [formKey, setFormKey] = useState(0);
+  const [creating, setCreating] = useState(false);
+  const [layout, setLayout] = useState<PoseLayout>(savedPoseLayout);
+  const chooseLayout = (next: PoseLayout) => {
+    setLayout(next);
+    try { localStorage.setItem(POSE_LAYOUT_KEY, next); } catch { /* optional */ }
+  };
   const catalog = makeCatalog(items, sets);
   const editing = editingId ? sets.find((set) => set.id === editingId) : undefined;
   const posePager = usePagedList(sets, { search: (set, query) => set.name.toLowerCase().includes(query) });
 
+  const actions = (set: ItemPackage) => (
+    <span className={recordActionGroup}>
+      <RecordActionButton variant="edit" recordName={set.name} onClick={() => setEditingId(set.id)} />
+      <RecordActionButton variant="delete" recordName={set.name}
+        onClick={async () => {
+          try { await onDelete(set.id); toast.success(`"${set.name}" deleted.`); } catch (err) { toast.error(err instanceof Error ? err.message : 'Could not be deleted.'); }
+        }} />
+    </span>
+  );
+  const prints = (set: ItemPackage) => setPrints(set, catalog);
+
   return (
     <div className="space-y-6 font-mono text-xs">
-      <div className="bg-panel border-2 border-line shadow-lux p-5 space-y-3">
-        <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-ink pb-2 border-b-2 border-line">② Save a pose</h3>
-        <p className="font-sans text-xs text-neutral-600">
-          A saved pose is a ready-made starting point, e.g. <b>Colored toga w/out cap</b> = 11R × 1, Wallet size × 2. In the package
-          builder, “From saved pose” copies it into the package, where you can change its sizes and quantities without affecting other
-          packages. Editing or deleting a saved pose never changes a package. You can also save a pose from inside the builder.
-        </p>
-        <PoseForm key={formKey} items={items} sets={sets} onSave={onSave} onSaveItem={onSaveItem} onDone={() => setFormKey((k) => k + 1)} />
-      </div>
-
-      <div className="bg-panel border-2 border-line shadow-lux p-5 space-y-2">
-        <h4 className="flex items-center justify-between font-black uppercase text-ink">
-          <span className="flex items-center gap-2"><Layers className="w-4 h-4 text-gold" /> Saved poses</span>
-          <span className="text-[10px] bg-obsidian text-gold px-2 py-0.5">{sets.length}</span>
-        </h4>
-        {!sets.length && <p className="text-neutral-500 font-sans italic">None yet.</p>}
-        <ListSearch pager={posePager} label="Search saved poses" />
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
-          {posePager.items.map((set) => (
-            <div key={set.id} className={`p-2.5 border bg-canvas ${editingId === set.id ? 'border-gold' : 'border-neutral-300'}`}>
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="font-black uppercase text-ink">{set.name}</div>
-                  <div className="text-[10px] text-neutral-600 font-sans">{setSummary(set, catalog)}</div>
-                  {setPrints(set, catalog) > 0 && <div className="text-[10px] font-bold text-gold-soft">{setPrints(set, catalog)} prints</div>}
-                </div>
-                <span className={recordActionGroup}>
-                  <RecordActionButton variant="edit" recordName={set.name} onClick={() => setEditingId(set.id)} />
-                  <RecordActionButton variant="delete" recordName={set.name}
-                    onClick={async () => {
-                      try { await onDelete(set.id); toast.success(`"${set.name}" deleted.`); } catch (err) { toast.error(err instanceof Error ? err.message : 'Could not be deleted.'); }
-                    }} />
-                </span>
-              </div>
-            </div>
-          ))}
+      <div className="bg-panel border-2 border-line shadow-lux p-3 sm:p-4 space-y-3">
+        {/* One row: find, list or cards, export, add. */}
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="relative flex-1 min-w-[150px]">
+            <span className="sr-only">Search saved poses</span>
+            <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-neutral-500" aria-hidden="true" />
+            <input type="search" value={posePager.query} onChange={(e) => posePager.setQuery(e.target.value)} placeholder="Search saved poses…"
+              className="w-full min-h-[38px] border border-line bg-canvas pl-7 pr-2 text-xs" />
+          </label>
+          <ViewButton label={layout === 'list' ? 'Card view' : 'List view'} icon={layout === 'list' ? LayoutGrid : List}
+            onClick={() => chooseLayout(layout === 'list' ? 'cards' : 'list')} />
+          {exportControl}
+          <NewButton label="New pose" onClick={() => setCreating(true)} />
         </div>
+        <p className="m-0 text-[11px] text-neutral-600" aria-live="polite">
+          {posePager.query ? `${posePager.matching} of ${sets.length} saved poses` : `${sets.length} saved poses`}
+          <span className="ml-2 font-sans">· Starting points that a package copies: changing one never changes a package.</span>
+        </p>
+
+        {!posePager.items.length ? (
+          <p className="m-0 border border-dashed border-line p-4 text-center text-sm text-neutral-600">
+            {sets.length ? 'No saved pose matches.' : 'No saved poses yet. Press New pose.'}
+          </p>
+        ) : layout === 'cards' ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
+            {posePager.items.map((set) => (
+              <div key={set.id} className={`p-3 border-2 flex flex-col gap-2 bg-panel ${editingId === set.id ? 'border-gold' : 'border-line'}`}>
+                <div className="font-black uppercase text-ink break-words">{set.name}</div>
+                <div className="text-[11px] text-neutral-600 font-sans">{setSummary(set, catalog)}</div>
+                <div className="mt-auto flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold text-gold-soft">{prints(set) > 0 ? `${prints(set)} prints` : 'No prints'}</span>
+                  {actions(set)}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="overflow-x-auto border border-line">
+            <table className="w-full min-w-[640px] border-collapse text-xs">
+              <thead>
+                <tr className="bg-obsidian text-gold text-left text-[10px] uppercase tracking-wider">
+                  <th className="p-2">Pose</th>
+                  <th className="p-2">What is in it</th>
+                  <th className="p-2 text-right">Prints</th>
+                  <th className="p-2 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {posePager.items.map((set) => (
+                  <tr key={set.id} className={`border-t border-line hover:bg-gold-wash [&>td]:px-2 [&>td]:py-0.5 ${editingId === set.id ? 'bg-gold-wash' : ''}`}>
+                    <td className="font-bold uppercase text-ink">{set.name}</td>
+                    <td className="font-sans text-[11px] text-neutral-600">{setSummary(set, catalog)}</td>
+                    <td className="text-right font-bold text-gold-soft">{prints(set) || '—'}</td>
+                    <td><span className="flex justify-end">{actions(set)}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
         <ListPager pager={posePager} noun="saved poses" />
       </div>
+
+      {creating && (
+        // Only the ✕ and Cancel close it: a stray click must not lose a half-built pose.
+        <Modal title="New saved pose" icon={Layers} size="md" dismissable={false} onClose={() => setCreating(false)}>
+          <div className="font-mono text-xs space-y-3">
+            <p className="font-sans text-xs text-neutral-600">
+              A title and items with quantities, e.g. <b>Colored toga w/out cap</b> = 11R × 1, Wallet size × 2. In the package
+              builder, “From saved pose” copies it into the package.
+            </p>
+            <PoseForm items={items} sets={sets} onSave={onSave} onSaveItem={onSaveItem}
+              onDone={() => setCreating(false)} onCancel={() => setCreating(false)} />
+          </div>
+        </Modal>
+      )}
 
       {editing && (
         <Modal title="Edit saved pose" subtitle={editing.name} icon={Layers} size="md" onClose={() => setEditingId(null)}>
@@ -121,7 +187,7 @@ interface PoseFormProps {
   onCancel?: () => void;
 }
 
-/** A saved pose's title and items, for a new pose (on the page) or an edit (in the popup). */
+/** A saved pose's title and items, for a new pose or an edit (both in a popup). */
 const PoseForm: React.FC<PoseFormProps> = ({ items, sets, pose, onSave, onSaveItem, onDone, onCancel }) => {
   const { toast } = useToast();
   const editingId = pose?.id ?? null;
