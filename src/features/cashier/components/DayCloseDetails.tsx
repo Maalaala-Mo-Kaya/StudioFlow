@@ -1,4 +1,6 @@
 import { ClipboardCheck } from 'lucide-react';
+import { Block } from '../../../components/common/Block';
+import { useAlignedBlocks } from '../../../hooks/useAlignedBlocks';
 import { Modal } from '../../../components/common/Modal';
 import { DAY_CLOSE_METHODS, METHOD_LABELS, STATUS_LABEL, changedAfterCount, differenceLabel, peso, statusClass, totalOf, type DayCloseRow } from '../dayClose';
 
@@ -12,16 +14,17 @@ const timeOf = (value: string) => {
 };
 
 export function DayCloseDetails({ row, onClose }: { row: DayCloseRow; onClose: () => void }) {
+  const tableRef = useAlignedBlocks();
   const close = row.close;
   return (
     <Modal title={`${row.cashierName || 'Not recorded'} · ${row.day}`} icon={ClipboardCheck} size="lg" onClose={onClose}
       subtitle={<span className={`inline-block border px-1.5 py-0.5 text-[10px] font-black uppercase ${statusClass(row.status)}`}>{STATUS_LABEL[row.status]}</span>}>
       <div className="space-y-4">
-        <table className="w-full border-collapse text-xs">
+        <table ref={tableRef} className="[&_th]:text-center w-full border-collapse text-xs">
           <thead>
-            <tr className="border-b-2 border-line text-left text-[10px] uppercase tracking-wider text-neutral-600">
-              <th className="py-1.5">Method</th><th className="py-1.5 text-right">Collected</th><th className="py-1.5 text-right">Refunded</th>
-              <th className="py-1.5 text-right">System</th><th className="py-1.5 text-right">Counted</th><th className="py-1.5 text-right">Difference</th>
+            <tr className="border-b-2 border-line text-center text-[10px] uppercase tracking-wider text-neutral-600">
+              <th className="py-1.5">Method</th><th className="py-1.5">Collected</th><th className="py-1.5">Refunded</th>
+              <th className="py-1.5">System</th><th className="py-1.5">Counted</th><th className="py-1.5">Difference</th>
             </tr>
           </thead>
           <tbody>
@@ -29,14 +32,14 @@ export function DayCloseDetails({ row, onClose }: { row: DayCloseRow; onClose: (
               const system = row.expected[method] + (method === 'cash' ? close?.float ?? 0 : 0);
               return (
                 <tr key={method} className="border-b border-line">
-                  <td className="py-1.5 font-black uppercase">{METHOD_LABELS[method]}{method === 'cash' && close?.float ? <span className="block text-[10px] font-normal normal-case text-neutral-500">+ {peso(close.float)} change fund</span> : null}
+                  <td className="py-1.5 font-black uppercase"><Block column="c0">{METHOD_LABELS[method]}{method === 'cash' && close?.float ? <span className="block text-[10px] font-normal normal-case text-neutral-500">+ {peso(close.float)} change fund</span> : null}
                     {method === 'cash' && row.spent ? <span className="block text-[10px] font-normal normal-case text-neutral-500">− {peso(row.spent)} expenses</span> : null}
-                    {method === 'cash' && row.taken ? <span className="block text-[10px] font-normal normal-case text-neutral-500">− {peso(row.taken)} cash taken</span> : null}</td>
-                  <td className="py-1.5 text-right">{peso(row.collected[method])}</td>
-                  <td className="py-1.5 text-right">{row.refunded[method] ? `−${peso(row.refunded[method])}` : '—'}</td>
-                  <td className="py-1.5 text-right">{peso(system)}</td>
-                  <td className="py-1.5 text-right">{close ? peso(close.counted[method]) : '—'}</td>
-                  <td className={`py-1.5 text-right font-bold ${row.difference && row.difference[method] !== 0 ? 'text-red-700' : 'text-emerald-700'}`}>{row.difference ? differenceLabel(row.difference[method]) : '—'}</td>
+                    {method === 'cash' && row.taken ? <span className="block text-[10px] font-normal normal-case text-neutral-500">− {peso(row.taken)} cash taken</span> : null}</Block></td>
+                  <td className="py-1.5 text-right"><Block column="c1">{peso(row.collected[method])}</Block></td>
+                  <td className="py-1.5 text-right"><Block column="c2">{row.refunded[method] ? `−${peso(row.refunded[method])}` : '—'}</Block></td>
+                  <td className="py-1.5 text-right"><Block column="c3">{peso(system)}</Block></td>
+                  <td className="py-1.5 text-right"><Block column="c4">{close ? peso(close.counted[method]) : '—'}</Block></td>
+                  <td className={`py-1.5 text-right font-bold ${row.difference && row.difference[method] !== 0 ? 'text-red-700' : 'text-emerald-700'}`}><Block column="c5">{row.difference ? differenceLabel(row.difference[method]) : '—'}</Block></td>
                 </tr>
               );
             })}

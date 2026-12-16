@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { Block } from '../components/common/Block';
+import { useAlignedBlocks } from '../hooks/useAlignedBlocks';
 import { STATUS_LABEL, differenceLabel, peso, statusClass, totalOf, type DayCloseReport, type DayCloseRow } from '../features/cashier/dayClose';
 import { DayCloseDetails } from '../features/cashier/components/DayCloseDetails';
 
@@ -15,6 +17,7 @@ const FILTERS: { id: Filter; label: string }[] = [
 export const OwnerDayClose: React.FC<{ report: DayCloseReport }> = ({ report }) => {
   const [filter, setFilter] = useState<Filter>('all');
   const [open, setOpen] = useState<DayCloseRow | null>(null);
+  const tableRef = useAlignedBlocks();
   const count = (status: DayCloseRow['status']) => report.rows.filter((row) => row.status === status).length;
   const rows = filter === 'all' ? report.rows : report.rows.filter((row) => row.status === filter);
   const short = report.rows.reduce((total, row) => total + Math.min(0, row.difference ? totalOf(row.difference) : 0), 0);
@@ -46,25 +49,25 @@ export const OwnerDayClose: React.FC<{ report: DayCloseReport }> = ({ report }) 
       </div>
 
       <div className="overflow-x-auto border-2 border-line bg-panel">
-        <table className="w-full min-w-[720px] border-collapse font-mono text-xs">
+        <table ref={tableRef} className="[&_th]:text-center w-full min-w-[720px] border-collapse font-mono text-xs">
           <thead>
-            <tr className="border-b-2 border-line text-left text-[10px] uppercase tracking-wider text-neutral-600">
-              <th className="p-2">Day</th><th className="p-2">Cashier</th><th className="p-2">Status</th><th className="p-2 text-right">System</th>
-              <th className="p-2 text-right">Counted</th><th className="p-2 text-right">Difference</th><th className="p-2">Note</th>
+            <tr className="border-b-2 border-line text-center text-[10px] uppercase tracking-wider text-neutral-600">
+              <th className="p-2">Day</th><th className="p-2">Cashier</th><th className="p-2">Status</th><th className="p-2">System</th>
+              <th className="p-2">Counted</th><th className="p-2">Difference</th><th className="p-2">Note</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((row) => (
               <tr key={`${row.day}|${row.cashierId}`} onClick={() => setOpen(row)} className="cursor-pointer border-b border-line hover:bg-gold-wash">
-                <td className="p-2">{row.day}</td>
-                <td className="p-2 font-black uppercase">{row.cashierName || 'Not recorded'}</td>
-                <td className="p-2"><span className={`inline-block border px-1.5 py-0.5 text-[10px] font-black uppercase ${statusClass(row.status)}`}>{STATUS_LABEL[row.status]}</span></td>
-                <td className="p-2 text-right">{peso(row.expectedTotal + (row.close?.float ?? 0))}</td>
-                <td className="p-2 text-right">{row.close ? peso(totalOf(row.close.counted)) : '—'}</td>
-                <td className={`p-2 text-right font-bold ${row.difference && totalOf(row.difference) !== 0 ? 'text-red-700' : 'text-emerald-700'}`}>
+                <td className="p-2"><Block column="c0">{row.day}</Block></td>
+                <td className="p-2 font-black uppercase"><Block column="c1">{row.cashierName || 'Not recorded'}</Block></td>
+                <td className="p-2"><Block column="c2"><span className={`inline-block border px-1.5 py-0.5 text-[10px] font-black uppercase ${statusClass(row.status)}`}>{STATUS_LABEL[row.status]}</span></Block></td>
+                <td className="p-2 text-right"><Block column="c3">{peso(row.expectedTotal + (row.close?.float ?? 0))}</Block></td>
+                <td className="p-2 text-right"><Block column="c4">{row.close ? peso(totalOf(row.close.counted)) : '—'}</Block></td>
+                <td className={`p-2 text-right font-bold ${row.difference && totalOf(row.difference) !== 0 ? 'text-red-700' : 'text-emerald-700'}`}><Block column="c5">
                   {row.difference ? differenceLabel(totalOf(row.difference)) : '—'}
-                </td>
-                <td className="p-2 font-sans text-[11px] text-neutral-600">{row.close?.note || ''}</td>
+                </Block></td>
+                <td className="p-2 font-sans text-[11px] text-neutral-600"><Block column="c6">{row.close?.note || ''}</Block></td>
               </tr>
             ))}
             {!rows.length && <tr><td colSpan={7} className="p-6 text-center font-sans text-neutral-600">Nothing to show for this filter.</td></tr>}

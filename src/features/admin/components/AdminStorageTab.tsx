@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { Block } from '../../../components/common/Block';
+import { useAlignedBlocks } from '../../../hooks/useAlignedBlocks';
 import { Archive, HardDrive } from 'lucide-react';
 import { pb } from '../../../db/pocketbase';
 import { useToast } from '../../../context/ToastContext';
@@ -45,6 +47,7 @@ export const AdminStorageTab: React.FC = () => {
   const [busy, setBusy] = useState(false);
   // Bumped after a Clean up, so the cleanup folder panel measures again.
   const [moved, setMoved] = useState(0);
+  const tableRef = useAlignedBlocks();
   const shown = data?.day === day ? data : undefined;
   const freed = shown ? [...kinds].reduce((sum, kind) => sum + shown.totals[kind].bytes, 0) : 0;
 
@@ -110,11 +113,11 @@ export const AdminStorageTab: React.FC = () => {
           </div>
 
           <div className="overflow-x-auto border-2 border-line bg-panel">
-            <table className="w-full min-w-[640px] text-xs">
+            <table ref={tableRef} className="[&_th]:text-center w-full min-w-[640px] text-xs">
               <thead>
-                <tr className="border-b-2 border-line text-left uppercase tracking-wide">
+                <tr className="border-b-2 border-line text-center uppercase tracking-wide">
                   <th className="p-2">Job Order №</th><th className="p-2">Client</th>
-                  {kindInfo.map(({ kind, label }) => <th key={kind} className="p-2 text-right">{label}</th>)}
+                  {kindInfo.map(({ kind, label }) => <th key={kind} className="p-2">{label}</th>)}
                 </tr>
               </thead>
               <tbody>
@@ -123,16 +126,16 @@ export const AdminStorageTab: React.FC = () => {
                 )}
                 {shown.clients.map((client) => (
                   <tr key={client.id} className="border-b border-line align-top">
-                    <td className="p-2 font-mono font-bold">{formatJobOrderNo(client.jobOrder)}</td>
-                    <td className="p-2"><span className="font-bold">{client.name}</span>{client.school && <span className="block text-neutral-500">{client.school}</span>}</td>
+                    <td className="p-2 font-mono font-bold"><Block column="c0">{formatJobOrderNo(client.jobOrder)}</Block></td>
+                    <td className="p-2"><Block column="c1"><span className="font-bold">{client.name}</span>{client.school && <span className="block text-neutral-500">{client.school}</span>}</Block></td>
                     {client.skip
                       ? <td colSpan={3} className="p-2 text-right text-amber-700">{client.skip}</td>
                       : kindInfo.map(({ kind }) => (
-                        <td key={kind} className="p-2 text-right font-mono">
+                        <td key={kind} className="p-2 text-right font-mono"><Block column={kind}>
                           {client.kept[kind]
                             ? <span className="font-sans text-amber-700">Kept: {client.kept[kind]}</span>
                             : `${formatBytes(client.kinds[kind]?.bytes ?? 0)} · ${client.kinds[kind]?.files ?? 0}`}
-                        </td>
+                        </Block></td>
                       ))}
                   </tr>
                 ))}

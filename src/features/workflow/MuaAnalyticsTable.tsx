@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { Block } from '../../components/common/Block';
 import { BarChart3 } from 'lucide-react';
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable';
 import { Modal } from '../../components/common/Modal';
@@ -43,9 +44,9 @@ export function MuaAnalyticsTable({ report, earnings, renderDetails, compact = f
       ) : undefined}
       footer={() => (
         <tr className="border-t border-line bg-gold-wash font-black">
-          <th scope="row" className="px-3 py-2 text-left">TOTAL</th>
+          <th scope="row" className="px-3 py-2 text-left"><Block column="name">TOTAL</Block></th>
           {matrix.total.slice(2).map((value, index) => (
-            <td key={valueIds[index]} className="px-3 py-2 text-right font-mono">{valueText(value)}</td>
+            <td key={valueIds[index]} className="px-3 py-2 text-right font-mono"><Block column={valueIds[index]}>{valueText(value)}</Block></td>
           ))}
         </tr>
       )}

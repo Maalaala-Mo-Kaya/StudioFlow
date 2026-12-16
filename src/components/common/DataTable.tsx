@@ -1,4 +1,6 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Block } from './Block';
+import { useAlignedBlocks } from '../../hooks/useAlignedBlocks';
 import type { Key, MouseEvent, ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight } from 'lucide-react';
 import { defaultTableExpansion, keepVisibleTableRows, nextTableSort, sortTableRows, tablePageRange, toggleTableMultiExpand, toggleTableRow } from './dataTableModel';
@@ -93,6 +95,8 @@ export function DataTable<Row, Id extends string = string>({
 }: DataTableProps<Row, Id>) {
   const id = useId();
   const viewport = useRef<HTMLDivElement>(null);
+  // Headers are centred; each column's content sits under its header as one block.
+  const tableRef = useAlignedBlocks();
   const [localSort, setLocalSort] = useState(defaultSort);
   const options = pagination || undefined;
   const pageSizes = options?.pageSizes?.length ? options.pageSizes : defaultSizes;
@@ -177,8 +181,8 @@ export function DataTable<Row, Id extends string = string>({
         </div>
       ) : toolbar}
       <div ref={viewport} role="region" aria-label={label} tabIndex={0}
-        className={`@container min-w-0 flex-auto overflow-auto [scrollbar-gutter:stable] ${pagination !== false || loading ? 'min-h-44' : ''} focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gold ${renderCompactRow ? (compactBelow === 'xl' ? 'hidden xl:block' : 'hidden md:block') : ''} ${viewportClassName}`}>
-        <table aria-label={label} style={{ width: `max(100%, ${minimumWidth}px)` }}
+        className={`@container min-w-0 flex-auto overflow-auto ${pagination !== false || loading ? 'min-h-44' : ''} focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gold ${renderCompactRow ? (compactBelow === 'xl' ? 'hidden xl:block' : 'hidden md:block') : ''} ${viewportClassName}`}>
+        <table ref={tableRef} aria-label={label} style={{ width: `max(100%, ${minimumWidth}px)` }}
           className={`studio-data-table table-fixed border-separate border-spacing-0 text-left text-xs ${tableClassName}`}>
           <colgroup>{visible.map((column, index) => {
             const { base, grows } = columnSizes[index];
@@ -194,10 +198,10 @@ export function DataTable<Row, Id extends string = string>({
                 const Icon = direction === 'ascending' ? ArrowUp : direction === 'descending' ? ArrowDown : ArrowUpDown;
                 return (
                   <th key={column.id} scope="col" aria-sort={direction}
-                    className={`px-3 py-2.5 align-top ${alignment[column.align ?? 'left']} ${column.headerClassName ?? ''}`}>
+                    className={`px-3 py-2.5 align-top text-center! ${column.headerClassName ?? ''}`}>
                     {column.sortable ? (
                       <button type="button" onClick={() => changeSort(column.id)}
-                        className={`inline-flex w-full cursor-pointer items-center gap-1 font-bold focus-visible:outline-2 ${alignment[column.align ?? 'left']}`}>
+                        className={`inline-flex w-full cursor-pointer items-center gap-1 font-bold focus-visible:outline-2 ${alignment.center}`}>
                         <span>{column.header}</span><Icon className="size-3 shrink-0" aria-hidden="true" />
                       </button>
                     ) : column.header}
@@ -232,22 +236,24 @@ export function DataTable<Row, Id extends string = string>({
                     onClick={interactive ? (event) => { if (!clickedControl(event)) activateRow(row, key); } : undefined}>
                     {visible.map((column) => (
                       <td key={column.id} className={`border-b border-neutral-200 px-3 py-4 md:py-2 [overflow-wrap:anywhere] ${alignment[column.align ?? 'left']} ${column.cellClassName ?? ''}`}>
-                        {column === detailsColumn && interactive && (
-                          <button type="button" aria-label={detailsColumnId ? (isOpen ? 'Hide details' : 'View details')
-                            : renderExpanded ? (isOpen ? 'Collapse row' : 'Expand row') : 'Open row'}
-                            aria-expanded={renderExpanded ? isOpen : undefined}
-                            aria-controls={isOpen ? detailId : undefined}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              activateRow(row, key);
-                            }} className={detailsColumnId
-                              ? 'inline-flex min-h-9 items-center gap-1 whitespace-nowrap font-bold text-gold-soft focus-visible:outline-2'
-                              : 'mr-1 inline-flex align-middle focus-visible:outline-2'}>
-                            <Chevron className="size-3" aria-hidden="true" />
-                            {detailsColumnId && (isOpen ? 'Hide details' : 'View details')}
-                          </button>
-                        )}
-                        {column.cell ? column.cell(row) : displayValue(column.accessor?.(row))}
+                        <Block column={column.id}>
+                          {column === detailsColumn && interactive && (
+                            <button type="button" aria-label={detailsColumnId ? (isOpen ? 'Hide details' : 'View details')
+                              : renderExpanded ? (isOpen ? 'Collapse row' : 'Expand row') : 'Open row'}
+                              aria-expanded={renderExpanded ? isOpen : undefined}
+                              aria-controls={isOpen ? detailId : undefined}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                activateRow(row, key);
+                              }} className={detailsColumnId
+                                ? 'inline-flex min-h-9 items-center gap-1 whitespace-nowrap font-bold text-gold-soft focus-visible:outline-2'
+                                : 'mr-1 inline-flex align-middle focus-visible:outline-2'}>
+                              <Chevron className="size-3" aria-hidden="true" />
+                              {detailsColumnId && (isOpen ? 'Hide details' : 'View details')}
+                            </button>
+                          )}
+                          {column.cell ? column.cell(row) : displayValue(column.accessor?.(row))}
+                        </Block>
                       </td>
                     ))}
                   </tr>

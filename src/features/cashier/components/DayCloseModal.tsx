@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Block } from '../../../components/common/Block';
+import { useAlignedBlocks } from '../../../hooks/useAlignedBlocks';
 import { AlertTriangle, CheckCircle2, ClipboardCheck, History } from 'lucide-react';
 import { Modal } from '../../../components/common/Modal';
 import { workflowError } from '../../../hooks/useWorkflowData';
@@ -33,6 +35,7 @@ export const DayCloseModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [saved, setSaved] = useState<DayCloseRecord>();
+  const tableRef = useAlignedBlocks();
 
   const load = useCallback(async (wanted: string) => {
     setError('');
@@ -142,37 +145,37 @@ export const DayCloseModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
           )}
 
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[460px] border-collapse text-xs">
+            <table ref={tableRef} className="[&_th]:text-center w-full min-w-[460px] border-collapse text-xs">
               <thead>
-                <tr className="border-b-2 border-line text-left text-[10px] uppercase tracking-wider text-neutral-600">
+                <tr className="border-b-2 border-line text-center text-[10px] uppercase tracking-wider text-neutral-600">
                   <th className="py-2 pr-2">Method</th>
-                  {!blind && <th className="py-2 pr-2 text-right">System says</th>}
-                  <th className="py-2 pr-2 text-right">You counted</th>
-                  {!blind && <th className="py-2 text-right">Difference</th>}
+                  {!blind && <th className="py-2 pr-2">System says</th>}
+                  <th className="py-2 pr-2">You counted</th>
+                  {!blind && <th className="py-2">Difference</th>}
                 </tr>
               </thead>
               <tbody>
                 {DAY_CLOSE_METHODS.map((method) => (
                   <tr key={method} className="border-b border-line align-middle">
-                    <td className="py-2 pr-2 font-black uppercase">
+                    <td className="py-2 pr-2 font-black uppercase"><Block column="c0">
                       {method === 'cash' ? 'Cash in drawer' : METHOD_LABELS[method]}
                       {method === 'cash' && toNumber(float) > 0 && <span className="block text-[10px] font-normal normal-case text-neutral-500">with the {peso(toNumber(float))} change fund</span>}
                       {method === 'cash' && (figures?.spent ?? 0) > 0 && <span className="block text-[10px] font-normal normal-case text-neutral-500">less {peso(figures?.spent ?? 0)} expenses paid from the drawer</span>}
                       {method === 'cash' && (figures?.taken ?? 0) > 0 && <span className="block text-[10px] font-normal normal-case text-neutral-500">less {peso(figures?.taken ?? 0)} cash taken from the drawer</span>}
                       {method === 'cash' && blind && <span className="block text-[10px] font-normal normal-case text-neutral-500">the whole drawer, change fund included</span>}
-                    </td>
-                    {!blind && <td className="py-2 pr-2 text-right font-mono">{peso(expected[method])}</td>}
+                    </Block></td>
+                    {!blind && <td className="py-2 pr-2 text-right font-mono"><Block column="c1">{peso(expected[method])}</Block></td>}
                     <td className="w-36 py-2 pr-2">{input(counted[method], (value) => setCounted((current) => ({ ...current, [method]: value })), `${METHOD_LABELS[method]} counted`)}</td>
-                    {!blind && <td className={`py-2 text-right font-mono font-bold ${!entered ? 'text-neutral-400' : difference[method] === 0 ? 'text-emerald-700' : 'text-red-700'}`}>
+                    {!blind && <td className={`py-2 text-right font-mono font-bold ${!entered ? 'text-neutral-400' : difference[method] === 0 ? 'text-emerald-700' : 'text-red-700'}`}><Block column="c3">
                       {entered ? differenceLabel(difference[method]) : '—'}
-                    </td>}
+                    </Block></td>}
                   </tr>
                 ))}
                 <tr className="font-black">
-                  <td className="py-2 pr-2 uppercase">Total</td>
-                  {!blind && <td className="py-2 pr-2 text-right font-mono">{peso(totalOf(expected))}</td>}
-                  <td className="py-2 pr-2 text-right font-mono">{entered ? peso(DAY_CLOSE_METHODS.reduce((sum, method) => sum + toNumber(counted[method]), 0)) : '—'}</td>
-                  {!blind && <td className={`py-2 text-right font-mono ${!entered ? 'text-neutral-400' : off ? 'text-red-700' : 'text-emerald-700'}`}>{entered ? differenceLabel(totalOf(difference)) : '—'}</td>}
+                  <td className="py-2 pr-2 uppercase"><Block column="c0">Total</Block></td>
+                  {!blind && <td className="py-2 pr-2 text-right font-mono"><Block column="c1">{peso(totalOf(expected))}</Block></td>}
+                  <td className="py-2 pr-2 text-right font-mono"><Block column="c2">{entered ? peso(DAY_CLOSE_METHODS.reduce((sum, method) => sum + toNumber(counted[method]), 0)) : '—'}</Block></td>
+                  {!blind && <td className={`py-2 text-right font-mono ${!entered ? 'text-neutral-400' : off ? 'text-red-700' : 'text-emerald-700'}`}><Block column="c3">{entered ? differenceLabel(totalOf(difference)) : '—'}</Block></td>}
                 </tr>
               </tbody>
             </table>

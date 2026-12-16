@@ -1,4 +1,5 @@
-import { ClientResponseError } from 'pocketbase';
+import { ClientResponseError } from 'pocketbase';
+import { Block } from '../../../components/common/Block';
 import type { DataRequestState } from '../../../components/common/DataFeedback';
 import { useEffect, useMemo, useState } from 'react';
 import { pb } from '../../../db/pocketbase';
@@ -287,20 +288,24 @@ export function StudentOverall({ request, title, level, registrations, organizat
             <tr>
               {visibleColumns.map(({ id }, index) => (
                 <td key={id} className="bg-gold-wash font-bold border-t-2 border-line px-2.5 py-2 whitespace-nowrap">
-                  {index === 0 && <span className="mr-2">TOTAL AMOUNT</span>}
-                  {isMonetary(id) && (
-                    <span className="block text-right">
-                      {money(totals.amounts[id as keyof typeof totals.amounts] ?? (id === 'poses' ? null : 0))}
-                    </span>
-                  )}
+                  <Block column={id}>
+                    {index === 0 && <span className="mr-2">TOTAL AMOUNT</span>}
+                    {isMonetary(id) && (
+                      <span className="block text-right">
+                        {money(totals.amounts[id as keyof typeof totals.amounts] ?? (id === 'poses' ? null : 0))}
+                      </span>
+                    )}
+                  </Block>
                 </td>
               ))}
             </tr>
             <tr>
               {visibleColumns.map(({ id }, index) => (
                 <td key={id} className="bg-gold-wash font-bold border-t border-gold px-2.5 py-2 whitespace-nowrap">
-                  {index === 0 && <span className="mr-2">NO. STUDENTS · {totals.count}</span>}
-                  {packageColumnIds.has(id) && <span className="block text-right">{totals.packageCounts[id as keyof typeof totals.packageCounts] ?? 0}</span>}
+                  <Block column={id}>
+                    {index === 0 && <span className="mr-2">NO. STUDENTS · {totals.count}</span>}
+                    {packageColumnIds.has(id) && <span className="block text-right">{totals.packageCounts[id as keyof typeof totals.packageCounts] ?? 0}</span>}
+                  </Block>
                 </td>
               ))}
             </tr>

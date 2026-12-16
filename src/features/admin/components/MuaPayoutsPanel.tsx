@@ -1,4 +1,6 @@
 import { DataFeedback } from '../../../components/common/DataFeedback';
+import { Block } from '../../../components/common/Block';
+import { useAlignedBlocks } from '../../../hooks/useAlignedBlocks';
 import { DataTable, type DataTableColumn } from '../../../components/common/DataTable';
 import React, { useState } from 'react';
 import { Ban, HandCoins, Users, Wallet } from 'lucide-react';
@@ -37,6 +39,7 @@ export const MuaPayoutsPanel: React.FC = () => {
   const { data: report, loading, refreshing, error, refresh } = useWorkflowData<MuaPayoutReport>(
     valid ? `/mua-payouts?from=${range.from}&to=${range.to}` : null);
   const [openArtist, setOpenArtist] = useState<string | null>(null);
+  const tableRef = useAlignedBlocks();
   const [paying, setPaying] = useState<MuaArtistTotals | null>(null);
   const [voiding, setVoiding] = useState<MuaPayout | null>(null);
 
@@ -161,20 +164,20 @@ export const MuaPayoutsPanel: React.FC = () => {
         <Modal title={open.artistName} icon={Users} size="xl" onClose={() => setOpenArtist(null)}
           subtitle={<>{period} · earned {peso(open.earned)} · paid {peso(open.paid)} · unpaid {peso(open.unpaid)}</>}>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-xs font-mono">
+            <table ref={tableRef} className="[&_th]:text-center w-full min-w-[640px] text-xs font-mono">
               <thead className="text-[10px] uppercase text-gold-soft border-b-2 border-line">
-                <tr>{['Date', 'Job order', 'Client', 'Service', 'Earned', 'Client paid', 'Payout'].map((label) => <th key={label} className="p-2 text-left">{label}</th>)}</tr>
+                <tr>{['Date', 'Job order', 'Client', 'Service', 'Earned', 'Client paid', 'Payout'].map((label) => <th key={label} className="p-2">{label}</th>)}</tr>
               </thead>
               <tbody className="divide-y divide-neutral-200">
                 {open.lines.map((line) => (
                   <tr key={line.completionId}>
-                    <td className="p-2">{line.date}</td>
-                    <td className="p-2 font-black">{line.jobOrder}</td>
-                    <td className="p-2">{line.client}<span className="block text-[10px] text-neutral-500">{line.group}</span></td>
-                    <td className="p-2">{line.service}{line.review && <span className="block text-[10px] text-amber-700">{line.review}</span>}</td>
-                    <td className="p-2 text-right font-black">{peso(line.earned)}</td>
-                    <td className="p-2">{line.status === 'cancelled' ? 'Cancelled' : line.paidInFull ? 'Yes' : `No · ${peso(line.balance)} due`}</td>
-                    <td className={`p-2 font-black ${line.payoutNo ? 'text-emerald-700' : 'text-red-700'}`}>{line.payoutNo || 'Unpaid'}</td>
+                    <td className="p-2"><Block column="c0">{line.date}</Block></td>
+                    <td className="p-2 font-black"><Block column="c1">{line.jobOrder}</Block></td>
+                    <td className="p-2"><Block column="c2">{line.client}<span className="block text-[10px] text-neutral-500">{line.group}</span></Block></td>
+                    <td className="p-2"><Block column="c3">{line.service}{line.review && <span className="block text-[10px] text-amber-700">{line.review}</span>}</Block></td>
+                    <td className="p-2 text-right font-black"><Block column="c4">{peso(line.earned)}</Block></td>
+                    <td className="p-2"><Block column="c5">{line.status === 'cancelled' ? 'Cancelled' : line.paidInFull ? 'Yes' : `No · ${peso(line.balance)} due`}</Block></td>
+                    <td className={`p-2 font-black ${line.payoutNo ? 'text-emerald-700' : 'text-red-700'}`}><Block column="c6">{line.payoutNo || 'Unpaid'}</Block></td>
                   </tr>
                 ))}
               </tbody>

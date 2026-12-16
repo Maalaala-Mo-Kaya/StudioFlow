@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { Block } from '../components/common/Block';
+import { useAlignedBlocks } from '../hooks/useAlignedBlocks';
 import { CheckCircle2, TriangleAlert } from 'lucide-react';
 import { peso } from '../features/cashier/dayClose';
 import type { OwnerGroup, OwnerPeriodId, OwnerSummary } from './ownerTypes';
@@ -111,30 +113,31 @@ function Card({ label, value, note, dark = false, tone }: { label: string; value
 }
 
 function Groups({ title, groups }: { title: string; groups: OwnerGroup[] }) {
+  const tableRef = useAlignedBlocks();
   if (!groups.length) return null;
   return (
     <section className="border-2 border-line bg-panel p-4">
       <h2 className="m-0 mb-2 text-xs font-black uppercase tracking-wider">{title}</h2>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[640px] border-collapse font-mono text-xs">
+        <table ref={tableRef} className="[&_th]:text-center w-full min-w-[640px] border-collapse font-mono text-xs">
           <thead>
-            <tr className="border-b-2 border-line text-left text-[10px] uppercase tracking-wider text-neutral-600">
-              <th className="py-1.5 pr-2">Name</th><th className="py-1.5 pr-2 text-right">Orders</th><th className="py-1.5 pr-2 text-right">Billed</th>
-              <th className="py-1.5 pr-2 text-right">Discount</th><th className="py-1.5 pr-2 text-right">Collected</th><th className="py-1.5 pr-2 text-right">Held</th>
-              <th className="py-1.5 pr-2 text-right">Balance</th><th className="py-1.5 text-right">MUA collected</th>
+            <tr className="border-b-2 border-line text-center text-[10px] uppercase tracking-wider text-neutral-600">
+              <th className="py-1.5 pr-2">Name</th><th className="py-1.5 pr-2">Orders</th><th className="py-1.5 pr-2">Billed</th>
+              <th className="py-1.5 pr-2">Discount</th><th className="py-1.5 pr-2">Collected</th><th className="py-1.5 pr-2">Held</th>
+              <th className="py-1.5 pr-2">Balance</th><th className="py-1.5">MUA collected</th>
             </tr>
           </thead>
           <tbody>
             {groups.map((group) => (
               <tr key={group.code + group.name} className="border-b border-line">
-                <td className="py-1.5 pr-2 font-sans"><b>{group.code}</b> <span className="text-neutral-600">{group.name !== group.code ? group.name : ''}</span></td>
-                <td className="py-1.5 pr-2 text-right">{group.count}</td>
-                <td className="py-1.5 pr-2 text-right">{peso(group.billed)}</td>
-                <td className="py-1.5 pr-2 text-right">{group.discount ? `−${peso(group.discount)}` : '—'}</td>
-                <td className="py-1.5 pr-2 text-right">{peso(group.collected)}</td>
-                <td className="py-1.5 pr-2 text-right">{group.held ? peso(group.held) : '—'}</td>
-                <td className={`py-1.5 pr-2 text-right ${group.balance > 0 ? 'text-red-700' : ''}`}>{peso(group.balance)}</td>
-                <td className="py-1.5 text-right">{group.muaCollected ? peso(group.muaCollected) : '—'}</td>
+                <td className="py-1.5 pr-2 font-sans"><Block column="c0"><b>{group.code}</b> <span className="text-neutral-600">{group.name !== group.code ? group.name : ''}</span></Block></td>
+                <td className="py-1.5 pr-2 text-right"><Block column="c1">{group.count}</Block></td>
+                <td className="py-1.5 pr-2 text-right"><Block column="c2">{peso(group.billed)}</Block></td>
+                <td className="py-1.5 pr-2 text-right"><Block column="c3">{group.discount ? `−${peso(group.discount)}` : '—'}</Block></td>
+                <td className="py-1.5 pr-2 text-right"><Block column="c4">{peso(group.collected)}</Block></td>
+                <td className="py-1.5 pr-2 text-right"><Block column="c5">{group.held ? peso(group.held) : '—'}</Block></td>
+                <td className={`py-1.5 pr-2 text-right ${group.balance > 0 ? 'text-red-700' : ''}`}><Block column="c6">{peso(group.balance)}</Block></td>
+                <td className="py-1.5 text-right"><Block column="c7">{group.muaCollected ? peso(group.muaCollected) : '—'}</Block></td>
               </tr>
             ))}
           </tbody>

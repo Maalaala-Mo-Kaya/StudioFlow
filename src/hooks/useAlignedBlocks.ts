@@ -12,14 +12,14 @@ export function useAlignedBlocks() {
     const table = ref.current;
     if (!table) return;
     const fit = () => {
-      const blocks = Array.from(table.querySelectorAll<HTMLElement>('[data-block]'));
+      const blocks = Array.from(table.querySelectorAll<HTMLElement>(':scope > :is(tbody, tfoot) > tr > :is(th, td) > [data-block]'));
       blocks.forEach((block) => { block.style.width = ''; });
       const widest: Record<string, number> = {};
       blocks.forEach((block) => {
         const column = block.dataset.block!;
         widest[column] = Math.max(widest[column] ?? 0, Math.ceil(block.getBoundingClientRect().width));
       });
-      blocks.forEach((block) => { block.style.width = `${widest[block.dataset.block!]}px`; });
+      blocks.forEach((block) => { if (widest[block.dataset.block!]) block.style.width = `${widest[block.dataset.block!]}px`; });
     };
     fit();
     const observer = new ResizeObserver(fit);
