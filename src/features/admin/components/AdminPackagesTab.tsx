@@ -404,8 +404,8 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
                       <td className="px-2 py-0.5">
                         {addOnStatus(add)}
                       </td>
-                      <td className="px-2 py-0.5">
-                        <span className={`${recordActionGroup} justify-end`}>{addOnActions(add)}</span>
+                      <td className="px-2 py-0.5 text-right">
+                        <span className={recordActionGroup}>{addOnActions(add)}</span>
                       </td>
                     </tr>
                   ))}

@@ -304,8 +304,8 @@ const PackageRows: React.FC<{
               <td className="p-2" onClick={(event) => event.stopPropagation()}>
                 <ActiveToggle pkg={pkg} onToggle={() => onToggleActive(pkg)} />
               </td>
-              <td className="p-2" onClick={(event) => event.stopPropagation()}>
-                <span className={`${recordActionGroup} justify-end`}>
+              <td className="p-2 text-right" onClick={(event) => event.stopPropagation()}>
+                <span className={recordActionGroup}>
                   <RecordActionButton variant="edit" recordName={pkg.name} onClick={() => onEdit(pkg)} />
                   <RecordActionButton variant="delete" recordName={pkg.name} onClick={() => onDelete(pkg)} />
                 </span>
