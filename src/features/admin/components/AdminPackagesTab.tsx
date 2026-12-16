@@ -4,6 +4,7 @@ import { RecordActionButton, recordActionGroup } from '../../../components/commo
 import type { Package, AddOn, RevenueCategory, CatalogItem, CatalogItemInput, ItemPackage, StaffUser } from '../../../types';
 import { formatCurrency } from '../../../utils/formatters';
 import { ConfirmModal } from '../../../components/common/ConfirmModal';
+import { useAlignedBlocks } from '../../../hooks/useAlignedBlocks';
 import { Modal } from '../../../components/common/Modal';
 import { useToast } from '../../../context/ToastContext';
 import type { PackageBuilderData, PackageKind } from '../useAdminData';
@@ -98,6 +99,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
     return true;
   });
   const addOnFiltered = !!(addOnLevel || addOnRevenue || addOnClient);
+  const tableRef = useAlignedBlocks();
   const addOnPager = usePagedList(filteredAddOns, {
     search: (add, query) => `${add.name} ${add.code ?? ''}`.toLowerCase().includes(query),
   });
@@ -377,7 +379,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
             </div>
           ) : (
             <div className="overflow-x-auto border border-line">
-              <table className="w-full min-w-[720px] border-collapse text-xs [&_th]:text-center [&_td]:text-center">
+              <table ref={tableRef} className="w-full min-w-[720px] border-collapse text-xs [&_th]:text-center [&_td]:text-center">
                 <thead>
                   <tr className="bg-obsidian text-gold text-left text-[10px] uppercase tracking-wider">
                     <th className="p-2">Add-on</th>
@@ -391,10 +393,12 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
                 <tbody>
                   {addOnPager.items.map((add) => (
                     <tr key={add.id} className={`border-t border-line hover:bg-gold-wash ${add.is_active !== false ? '' : 'opacity-60'}`}>
-                      <td className="px-4 py-0.5 text-left!">
-                        <span className="font-bold text-ink uppercase">{add.name}</span>
-                        {add.code && <span className="ml-2 text-[10px] text-neutral-500">{add.code}</span>}
-                        {addOnBadges(add)}
+                      <td className="px-2 py-0.5 text-left!">
+                        <div data-block="name" className="mx-auto w-fit max-w-full">
+                          <span className="font-bold text-ink uppercase">{add.name}</span>
+                          {add.code && <span className="ml-2 text-[10px] text-neutral-500">{add.code}</span>}
+                          {addOnBadges(add)}
+                        </div>
                       </td>
                       <td className="px-2 py-0.5 text-right font-black text-gold-soft whitespace-nowrap">
                         {add.counter_priced ? 'By cashier' : formatCurrency(add.amount)}

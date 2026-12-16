@@ -13,6 +13,7 @@ import { PACKAGE_KIND_LABELS } from '../packageLabels';
 import { packageLevels } from '../../../utils/levelKinds';
 import { MuaRequirementBadge, RevenueBadge } from './PackageFormInputs';
 import { NewButton, ViewButton } from './CatalogToolbar';
+import { useAlignedBlocks } from '../../../hooks/useAlignedBlocks';
 
 type Layout = 'cards' | 'list';
 type StatusFilter = 'all' | 'active' | 'archived';
@@ -265,9 +266,11 @@ const PackageRows: React.FC<{
   onEdit: (pkg: Package) => void;
   onDelete: (pkg: Package) => void;
   onToggleActive: (pkg: Package) => void;
-}> = ({ packages, editingId, onOpen, onEdit, onDelete, onToggleActive }) => (
+}> = ({ packages, editingId, onOpen, onEdit, onDelete, onToggleActive }) => {
+  const tableRef = useAlignedBlocks();
+  return (
   <div className="overflow-x-auto border border-line">
-    <table className="w-full min-w-[720px] border-collapse text-xs [&_th]:text-center [&_td]:text-center">
+    <table ref={tableRef} className="w-full min-w-[720px] border-collapse text-xs [&_th]:text-center [&_td]:text-center">
       <thead>
         <tr className="bg-obsidian text-gold text-left text-[10px] uppercase tracking-wider">
           <th className="p-2 w-14"><span className="sr-only">Photo</span></th>
@@ -289,13 +292,15 @@ const PackageRows: React.FC<{
                 editingId === pkg.id ? 'outline-2 outline-gold -outline-offset-2' : ''}`}>
               <td className="p-1.5"><span className="flex justify-center"><Cover src={cover} className="w-12 h-9" /></span></td>
               <td className="p-2 font-black text-gold-soft uppercase whitespace-nowrap">{pkg.code}</td>
-              <td className="p-2 pl-4 text-left!">
-                {/* The name is the keyboard way in: a button that opens the details. */}
-                <button type="button" onClick={(event) => { event.stopPropagation(); onOpen(pkg); }}
-                  className="text-left font-bold uppercase text-ink hover:underline cursor-pointer">
-                  {pkg.name}
-                </button>
-                {!pkg.structure && <span className="ml-2 text-[9px] font-bold uppercase text-amber-700">Not built yet</span>}
+              <td className="p-2 text-left!">
+                <div data-block="name" className="mx-auto w-fit max-w-full">
+                  {/* The name is the keyboard way in: a button that opens the details. */}  
+                  <button type="button" onClick={(event) => { event.stopPropagation(); onOpen(pkg); }}  
+                    className="text-left font-bold uppercase text-ink hover:underline cursor-pointer">  
+                    {pkg.name}  
+                  </button>  
+                  {!pkg.structure && <span className="ml-2 text-[9px] font-bold uppercase text-amber-700">Not built yet</span>}
+                </div>
               </td>
               <td className="p-2 text-right font-black text-gold-soft whitespace-nowrap">{formatCurrency(pkg.amount)}</td>
               <td className="p-2 text-[10px] uppercase whitespace-nowrap">{PACKAGE_KIND_LABELS[kindOf(pkg)]}{packageLevels(pkg).length > 0 && kindOf(pkg) !== 'walkin' ? ` · ${packageLevels(pkg).join(' / ')} only` : ''}</td>
@@ -316,7 +321,8 @@ const PackageRows: React.FC<{
       </tbody>
     </table>
   </div>
-);
+  );
+};
 
 const ActiveToggle: React.FC<{ pkg: Package; onToggle: () => void }> = ({ pkg, onToggle }) => (
   <button type="button" onClick={onToggle} title={isActive(pkg) ? 'Offered at the kiosk: click to archive' : 'Archived: click to offer it again'}

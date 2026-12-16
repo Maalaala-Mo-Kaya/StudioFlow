@@ -14,6 +14,7 @@ import { usePagedList } from '../../../hooks/usePagedList';
 import { Modal } from '../../../components/common/Modal';
 import { NewButton, ViewButton } from './CatalogToolbar';
 import { ConfirmModal } from '../../../components/common/ConfirmModal';
+import { useAlignedBlocks } from '../../../hooks/useAlignedBlocks';
 
 const CATEGORY_HELP: Record<CatalogItemCategory, string> = {
   print: 'A print size, such as 11R or wallet size. Counted in "N pcs hard printout copy".',
@@ -275,6 +276,7 @@ export const CatalogItemsPanel: React.FC<CatalogItemsPanelProps> = ({ items, sta
     .filter((i) => (show === 'all' || (i.category || 'other') === show) && words.every((word) => i.name.toLowerCase().includes(word)))
     .sort((a, b) => CATEGORY_ORDER.indexOf(a.category || 'other') - CATEGORY_ORDER.indexOf(b.category || 'other') || a.name.localeCompare(b.name));
   // The list layout pages through the items (the card layout pages each kind's group).
+  const tableRef = useAlignedBlocks();
   const itemPager = usePagedList(shownItems);
 
   const run = async (action: () => Promise<unknown>, done: string) => {
@@ -376,7 +378,7 @@ export const CatalogItemsPanel: React.FC<CatalogItemsPanelProps> = ({ items, sta
         <div className="bg-panel border-2 border-line shadow-lux p-3">
           {!shownItems.length ? <p className="p-4 text-center text-neutral-500 font-sans italic">No item matches.</p> : (
             <div className="overflow-x-auto border border-line">
-              <table className="w-full min-w-[640px] border-collapse text-xs [&_th]:text-center [&_td]:text-center [&_td>div]:justify-center">
+              <table ref={tableRef} className="w-full min-w-[640px] border-collapse text-xs [&_th]:text-center [&_td]:text-center [&_td>div]:justify-center">
                 <thead>
                   <tr className="bg-obsidian text-gold text-left text-[10px] uppercase tracking-wider">
                     <th className="p-2">Item</th>
@@ -392,7 +394,7 @@ export const CatalogItemsPanel: React.FC<CatalogItemsPanelProps> = ({ items, sta
                     const Icon = ICONS[group];
                     return (
                       <tr key={item.id} className="border-t border-line hover:bg-gold-wash [&>td]:py-0.5">
-                        <td className="p-2 font-semibold text-ink break-words text-left! pl-4">{item.name}</td>
+                        <td className="p-2 font-semibold text-ink break-words text-left!"><div data-block="name" className="mx-auto w-fit max-w-full">{item.name}</div></td>
                         <td className="p-2 whitespace-nowrap">
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase"><Icon className="w-3.5 h-3.5 text-gold" aria-hidden="true" />{ITEM_CATEGORY_LABELS[group]}</span>
                         </td>

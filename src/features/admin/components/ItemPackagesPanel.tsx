@@ -11,6 +11,7 @@ import { ListPager } from '../../../components/common/ListPager';
 import { usePagedList } from '../../../hooks/usePagedList';
 import { NewButton, ViewButton } from './CatalogToolbar';
 import { ConfirmModal } from '../../../components/common/ConfirmModal';
+import { useAlignedBlocks } from '../../../hooks/useAlignedBlocks';
 
 interface ItemPackagesPanelProps {
   items: CatalogItem[];
@@ -73,6 +74,7 @@ export const ItemPackagesPanel: React.FC<ItemPackagesPanelProps> = ({ items, set
   };
   const catalog = makeCatalog(items, sets);
   const editing = editingId ? sets.find((set) => set.id === editingId) : undefined;
+  const tableRef = useAlignedBlocks();
   const posePager = usePagedList(sets, { search: (set, query) => set.name.toLowerCase().includes(query) });
 
   const actions = (set: ItemPackage) => (
@@ -123,7 +125,7 @@ export const ItemPackagesPanel: React.FC<ItemPackagesPanelProps> = ({ items, set
           </div>
         ) : (
           <div className="overflow-x-auto border border-line">
-            <table className="w-full min-w-[640px] border-collapse text-xs [&_th]:text-center [&_td]:text-center">
+            <table ref={tableRef} className="w-full min-w-[640px] border-collapse text-xs [&_th]:text-center [&_td]:text-center">
               <thead>
                 <tr className="bg-obsidian text-gold text-left text-[10px] uppercase tracking-wider">
                   <th className="p-2">Pose</th>
@@ -135,8 +137,8 @@ export const ItemPackagesPanel: React.FC<ItemPackagesPanelProps> = ({ items, set
               <tbody>
                 {posePager.items.map((set) => (
                   <tr key={set.id} className={`border-t border-line hover:bg-gold-wash [&>td]:px-2 [&>td]:py-0.5 ${editingId === set.id ? 'bg-gold-wash' : ''}`}>
-                    <td className="font-bold uppercase text-ink text-left! pl-4!">{set.name}</td>
-                    <td className="font-sans text-[11px] text-neutral-600 text-left! pl-4!">{setSummary(set, catalog)}</td>
+                    <td className="font-bold uppercase text-ink text-left!"><div data-block="name" className="mx-auto w-fit max-w-full">{set.name}</div></td>
+                    <td className="font-sans text-[11px] text-neutral-600 text-left!"><div data-block="contents" className="mx-auto w-fit max-w-full">{setSummary(set, catalog)}</div></td>
                     <td className="text-right font-bold text-gold-soft">{prints(set) || '—'}</td>
                     <td><span className="flex justify-center">{actions(set)}</span></td>
                   </tr>
