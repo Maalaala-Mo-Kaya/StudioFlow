@@ -392,7 +392,7 @@ export const CatalogItemsPanel: React.FC<CatalogItemsPanelProps> = ({ items, sta
                     const Icon = ICONS[group];
                     return (
                       <tr key={item.id} className="border-t border-line hover:bg-gold-wash [&>td]:py-0.5">
-                        <td className="p-2 font-semibold text-ink break-words">{item.name}</td>
+                        <td className="p-2 font-semibold text-ink break-words text-left! pl-4">{item.name}</td>
                         <td className="p-2 whitespace-nowrap">
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase"><Icon className="w-3.5 h-3.5 text-gold" aria-hidden="true" />{ITEM_CATEGORY_LABELS[group]}</span>
                         </td>

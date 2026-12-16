@@ -135,8 +135,8 @@ export const ItemPackagesPanel: React.FC<ItemPackagesPanelProps> = ({ items, set
               <tbody>
                 {posePager.items.map((set) => (
                   <tr key={set.id} className={`border-t border-line hover:bg-gold-wash [&>td]:px-2 [&>td]:py-0.5 ${editingId === set.id ? 'bg-gold-wash' : ''}`}>
-                    <td className="font-bold uppercase text-ink">{set.name}</td>
-                    <td className="font-sans text-[11px] text-neutral-600">{setSummary(set, catalog)}</td>
+                    <td className="font-bold uppercase text-ink text-left! pl-4!">{set.name}</td>
+                    <td className="font-sans text-[11px] text-neutral-600 text-left! pl-4!">{setSummary(set, catalog)}</td>
                     <td className="text-right font-bold text-gold-soft">{prints(set) || '—'}</td>
                     <td><span className="flex justify-center">{actions(set)}</span></td>
                   </tr>

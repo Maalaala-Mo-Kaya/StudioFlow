@@ -391,7 +391,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
                 <tbody>
                   {addOnPager.items.map((add) => (
                     <tr key={add.id} className={`border-t border-line hover:bg-gold-wash ${add.is_active !== false ? '' : 'opacity-60'}`}>
-                      <td className="px-2 py-0.5">
+                      <td className="px-4 py-0.5 text-left!">
                         <span className="font-bold text-ink uppercase">{add.name}</span>
                         {add.code && <span className="ml-2 text-[10px] text-neutral-500">{add.code}</span>}
                         {addOnBadges(add)}

@@ -289,7 +289,7 @@ const PackageRows: React.FC<{
                 editingId === pkg.id ? 'outline-2 outline-gold -outline-offset-2' : ''}`}>
               <td className="p-1.5"><span className="flex justify-center"><Cover src={cover} className="w-12 h-9" /></span></td>
               <td className="p-2 font-black text-gold-soft uppercase whitespace-nowrap">{pkg.code}</td>
-              <td className="p-2">
+              <td className="p-2 pl-4 text-left!">
                 {/* The name is the keyboard way in: a button that opens the details. */}
                 <button type="button" onClick={(event) => { event.stopPropagation(); onOpen(pkg); }}
                   className="text-left font-bold uppercase text-ink hover:underline cursor-pointer">
