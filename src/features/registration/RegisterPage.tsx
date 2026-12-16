@@ -79,7 +79,7 @@ export const RegisterPage: React.FC = () => {
     start: ['client_kind'] as Field[],
     package: (hasStart ? ['package'] : ['client_kind', 'package']) as Field[],
     options: ['gender', 'package_options'] as Field[],
-    about: ['family_name', 'given_name', 'email', 'mobile_number', ...(hasOptions ? [] : ['gender', 'package_options'])] as Field[],
+    about: ['family_name', 'given_name', 'middle_name', 'email','mobile_number', ...(hasOptions ? [] : ['gender', 'package_options'])] as Field[],
     school: ['organization', 'level', 'course', 'section', 'session_type', 'event_date', 'event_venue'] as Field[],
     extras: ['makeup_look', 'makeup_look_note', 'downpayment'] as Field[],
     sign: ['terms_accepted', 'signature'] as Field[],
