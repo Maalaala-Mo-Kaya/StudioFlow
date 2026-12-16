@@ -20,6 +20,9 @@ import { tableActions, DataTable, tableFilterControl, type DataTableColumn } fro
 
 const inputClass = 'w-full min-h-11 text-sm px-3.5 py-2 border border-line bg-canvas focus:bg-panel focus-visible:outline-2 focus-visible:outline-gold';
 const labelClass = 'block text-[11px] font-black text-ink uppercase tracking-wider mb-1.5';
+const stepClass = 'm-0 mb-2.5 flex items-center gap-2 text-sm font-black text-ink';
+const stepNumber = 'flex size-6 shrink-0 items-center justify-center rounded-full bg-gold text-xs text-on-gold';
+const hintClass = 'm-0 mt-1 text-[11px] text-neutral-600';
 const actionButton = 'flex min-h-9 items-center justify-center gap-1 border border-line px-2.5 text-xs font-bold hover:bg-gold-wash disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed';
 
 function StatusBadge({ disabled }: { disabled?: boolean }) {
@@ -212,64 +215,76 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({
       )}
 
       {adding && (
-        <Modal title="New staff account" subtitle="A login for one person or station." icon={UserPlus} size="lg" busy={creating} onClose={() => setAdding(false)}>
-          <form onSubmit={(event) => void create(event)} className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor="new-staff-username" className={labelClass}>
-                Username <span className="text-red-600">*</span>
-              </label>
-              <input id="new-staff-username" type="text" required minLength={3} autoComplete="off" spellCheck={false}
-                autoCapitalize="off" placeholder="cashier2" value={staffUsername}
-                onChange={(e) => onStaffUsernameChange(e.target.value)}
-                className={`${inputClass} font-mono font-bold lowercase`} />
-            </div>
-
-            <div>
-              <label htmlFor="new-staff-name" className={labelClass}>Full name / station label</label>
-              <input id="new-staff-name" type="text" placeholder="Maria Santos (Cashier 2)" value={staffName}
-                onChange={(e) => onStaffNameChange(e.target.value)} className={`${inputClass} font-semibold`} />
-            </div>
-
-            <fieldset className="sm:col-span-2">
-              <legend className={labelClass}>Role <span className="text-red-600">*</span></legend>
-              <div className="grid gap-2 sm:grid-cols-2">
+        <Modal title="New staff account" subtitle="Makes a sign-in for one person or one station." icon={UserPlus} size="xl" busy={creating} onClose={() => setAdding(false)}>
+          <form onSubmit={(event) => void create(event)} className="grid gap-5 md:grid-cols-2">
+            <fieldset>
+              <legend className={stepClass}><span aria-hidden="true" className={stepNumber}>1</span> What is their job?</legend>
+              <div className="grid gap-2">
                 {STAFF_ROLE_ORDER.map((value) => (
-                  <label key={value} className={`cursor-pointer border p-2.5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-gold ${
-                    staffRole === value ? 'border-gold bg-gold text-on-gold' : 'border-line bg-canvas text-ink hover:bg-gold-wash'}`}>
+                  <label key={value} className={`flex cursor-pointer items-center gap-3 border p-2.5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-gold ${
+                    staffRole === value ? 'border-gold bg-gold-wash' : 'border-line bg-canvas hover:bg-gold-wash'}`}>
                     <input type="radio" name="new-staff-role" value={value} checked={staffRole === value}
-                      onChange={() => onStaffRoleChange(value)} className="sr-only" />
-                    <span className="block text-xs font-black uppercase tracking-wider">{STAFF_ROLES[value].label}</span>
-                    <span className="block text-[11px]">{STAFF_ROLES[value].summary}</span>
+                      onChange={() => onStaffRoleChange(value)} className="size-4 shrink-0 accent-gold" />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-black text-ink">{STAFF_ROLES[value].label}</span>
+                      <span className="block text-xs text-neutral-600">{STAFF_ROLES[value].does}</span>
+                    </span>
                   </label>
                 ))}
               </div>
             </fieldset>
 
-            <div className="sm:col-span-2 xl:col-span-1">
-              <label htmlFor="new-staff-password" className={labelClass}>
-                Password (min 8 characters) <span className="text-red-600">*</span>
-              </label>
-              <div className="relative">
-                <input id="new-staff-password" type={showPassword ? 'text' : 'password'} required minLength={8} maxLength={71}
-                  autoComplete="new-password" spellCheck={false} autoCapitalize="off" placeholder="••••••••••••"
-                  value={staffPassword} onChange={(e) => onStaffPasswordChange(e.target.value)}
-                  className={`${inputClass} pr-12 font-mono`} />
-                <button type="button" onClick={() => setShowPassword((v) => !v)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword}
-                  title={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute inset-y-0 right-0 flex w-11 cursor-pointer items-center justify-center text-neutral-500 hover:text-gold">
-                  {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                </button>
+            <div className="flex flex-col gap-5">
+              <div>
+                <h3 className={stepClass}><span aria-hidden="true" className={stepNumber}>2</span> Who is it for?</h3>
+                <label htmlFor="new-staff-name" className={labelClass}>Name (optional)</label>
+                <input id="new-staff-name" type="text" autoComplete="off" value={staffName} aria-describedby="new-staff-name-hint"
+                  onChange={(e) => onStaffNameChange(e.target.value)} className={`${inputClass} font-semibold`} />
+                <p id="new-staff-name-hint" className={hintClass}>Shown on screens and receipts. Example: Maria Santos</p>
               </div>
-              {staffPassword.length > 0 && staffPassword.length < 8 && (
-                <p className="mt-1 text-[11px] text-red-600">{8 - staffPassword.length} more character(s) needed.</p>
-              )}
-            </div>
 
-            <button type="submit"
-              className="btn-tactile min-h-11 w-full cursor-pointer border border-line bg-obsidian py-2.5 text-xs font-black uppercase tracking-widest text-gold sm:col-span-2" disabled={creating}>
-              {creating ? 'Creating…' : 'Create account'}
-            </button>
+              <div className="space-y-3">
+                <h3 className={stepClass}><span aria-hidden="true" className={stepNumber}>3</span> How will they sign in?</h3>
+                <div>
+                  <label htmlFor="new-staff-username" className={labelClass}>
+                    Username <span className="text-red-600">*</span>
+                  </label>
+                  <input id="new-staff-username" type="text" required minLength={3} autoComplete="off" spellCheck={false}
+                    autoCapitalize="off" value={staffUsername} aria-describedby="new-staff-username-hint"
+                    onChange={(e) => onStaffUsernameChange(e.target.value.toLowerCase().replace(/[^a-z0-9._]/g, ''))}
+                    className={`${inputClass} font-mono font-bold`} />
+                  <p id="new-staff-username-hint" className={hintClass}>At least 3 letters or numbers, no spaces. Example: cashier2</p>
+                </div>
+
+                <div>
+                  <label htmlFor="new-staff-password" className={labelClass}>
+                    Password <span className="text-red-600">*</span>
+                  </label>
+                  <div className="relative">
+                    <input id="new-staff-password" type={showPassword ? 'text' : 'password'} required minLength={8} maxLength={71}
+                      autoComplete="new-password" spellCheck={false} autoCapitalize="off" aria-describedby="new-staff-password-hint"
+                      value={staffPassword} onChange={(e) => onStaffPasswordChange(e.target.value)}
+                      className={`${inputClass} pr-12 font-mono`} />
+                    <button type="button" onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword}
+                      title={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute inset-y-0 right-0 flex w-11 cursor-pointer items-center justify-center text-neutral-500 hover:text-gold">
+                      {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                    </button>
+                  </div>
+                  <p id="new-staff-password-hint" className={hintClass}>
+                    {staffPassword.length > 0 && staffPassword.length < 8
+                      ? <span className="text-red-600">{8 - staffPassword.length} more character(s) needed.</span>
+                      : 'At least 8 characters. Give it to them with the username.'}
+                  </p>
+                </div>
+              </div>
+
+              <button type="submit" disabled={creating}
+                className="btn-tactile mt-auto min-h-12 w-full cursor-pointer border border-gold bg-gold py-2.5 text-xs font-black uppercase tracking-widest text-on-gold disabled:opacity-45">
+                {creating ? 'Creating…' : `Create ${STAFF_ROLES[staffRole].label} account`}
+              </button>
+            </div>
           </form>
         </Modal>
       )}
