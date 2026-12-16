@@ -6,6 +6,8 @@ import type { QrImage } from '../../../utils/qrImage';
 import { stationButton, stationCard } from '../../workflow/StationLayout';
 import { managedQrUrl, type QrKind } from './qrCodes';
 
+const quiet = `${stationButton} bg-canvas! text-ink! hover:text-gold!`;
+
 export interface QrPreviewData {
   kind: QrKind;
   title: string;
@@ -71,7 +73,7 @@ async function exportImage({ title, image }: QrPreviewData, format: 'png' | 'svg
 }
 
 export function QrPreview({
-  preview, children, heading = 'QR Preview', empty = 'Generate a QR code to preview it here.', scanLine,
+  preview, children, heading = 'QR Preview', empty = 'Generate a QR code to preview it here.', scanLine, side = false,
 }: {
   preview: QrPreviewData | null;
   children?: ReactNode;
@@ -79,6 +81,8 @@ export function QrPreview({
   empty?: string;
   /** The line printed under the code, instead of the one for its kind. */
   scanLine?: string;
+  /** A short card: the code on the left, its link and buttons beside it. */
+  side?: boolean;
 }) {
   const headingId = useId();
   const [printing, setPrinting] = useState<QrPreviewData | null>(null);
@@ -99,10 +103,34 @@ export function QrPreview({
     }
   }
 
+  const actions = (data: QrPreviewData) => (
+    <div className={side ? 'grid grid-cols-2 gap-2' : 'flex flex-wrap gap-2'}>
+      <button type="button" className={side ? `${stationButton} col-span-2` : stationButton} onClick={() => print(data)}><Printer size={15} /> {side ? 'Print' : 'Print QR Code'}</button>
+      <button type="button" className={side ? quiet : stationButton} aria-label="Download PNG" onClick={() => void download(data, 'png')}><Download size={15} /> {side ? 'PNG' : 'Download PNG'}</button>
+      <button type="button" className={side ? quiet : stationButton} aria-label="Download SVG" onClick={() => void download(data, 'svg')}><Download size={15} /> {side ? 'SVG' : 'Download SVG'}</button>
+    </div>
+  );
+
   return (
-    <section className={`${stationCard} min-w-0 space-y-4`} aria-labelledby={headingId}>
+    <section className={`${stationCard} min-w-0 ${side ? 'space-y-2 p-3! sm:p-3!' : 'space-y-4'}`} aria-labelledby={headingId}>
       <h2 id={headingId} className="font-black uppercase tracking-wide text-ink">{heading}</h2>
-      {preview ? (
+      {side ? (
+        <div className="flex items-center gap-3">
+          {preview ? <QrGraphic image={preview.image} className="block size-32 shrink-0 2xl:size-40" /> : (
+            <div className="grid size-32 shrink-0 2xl:size-40 place-content-center justify-items-center gap-2 border border-dashed border-line bg-canvas p-2 text-center text-xs text-neutral-700">
+              <QrCode className="size-8 text-gold" aria-hidden="true" />
+              <p>{empty}</p>
+            </div>
+          )}
+          {preview && (
+            <div className="min-w-0 flex-1 space-y-2">
+              <p className="break-all text-sm font-bold text-ink">{preview.detail}</p>
+              {actions(preview)}
+              {downloadError && <p role="alert" className="text-sm text-red-600">{downloadError}</p>}
+            </div>
+          )}
+        </div>
+      ) : preview ? (
         <>
           <div className="bg-obsidian border border-line p-4 text-center">
             <h3 className="text-lg font-black text-gold break-words">{preview.title}</h3>
@@ -110,11 +138,7 @@ export function QrPreview({
             {preview.security && <p className="text-xs text-gold-soft">{preview.security}</p>}
             <QrGraphic image={preview.image} className="mx-auto mt-4 block w-full max-w-64" />
           </div>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className={stationButton} onClick={() => void download(preview, 'png')}><Download size={15} /> Download PNG</button>
-            <button type="button" className={stationButton} onClick={() => void download(preview, 'svg')}><Download size={15} /> Download SVG</button>
-            <button type="button" className={stationButton} onClick={() => print(preview)}><Printer size={15} /> Print QR Code</button>
-          </div>
+          {actions(preview)}
           {downloadError && <p role="alert" className="text-sm text-red-600">{downloadError}</p>}
         </>
       ) : (
@@ -123,6 +147,7 @@ export function QrPreview({
           <p>{empty}</p>
         </div>
       )}
+      {side && preview?.security && <p className="text-xs text-gold-soft">{preview.security}</p>}
       {children}
       {printing && createPortal(
         <div className="sf-print-root theme-paper">

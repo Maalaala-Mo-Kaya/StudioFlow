@@ -178,6 +178,6 @@ export const portUrl = (ip: string, port: string) => `http://${ip}:${port}/`;
 /** A saved Wi-Fi network as a QR payload, or why it can't be one. */
 export function serverWifiPayload(profile: ServerWifiProfile) {
   if (profile.enterprise) throw new Error(`${profile.ssid} signs in with a user name (Enterprise); phones can't join it from a QR code.`);
-  if (!profile.passwordFound) throw new Error(`Windows has no password saved for ${profile.ssid}. Type it in the Wi-Fi Connection form below.`);
+  if (!profile.passwordFound) throw new Error(`Windows has no password saved for ${profile.ssid}. Type it under Custom QR code, Wi-Fi Connection.`);
   return wifiPayload({ kind: 'wifi', name: '', ssid: profile.ssid, security: profile.security, hiddenNetwork: profile.hidden }, profile.password);
 }

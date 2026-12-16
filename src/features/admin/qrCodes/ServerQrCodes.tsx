@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw, Save, Server } from 'lucide-react';
+import { RefreshCw, Save } from 'lucide-react';
 import { CLIENT_PORT, STAFF_PORT } from '../../../db/pocketbase';
 import { makeQrImage } from '../../../utils/qrImage';
 import { stationButton, stationCard } from '../../workflow/StationLayout';
@@ -117,24 +117,13 @@ export function ServerQrCodes() {
   }
 
   return (
-    <section className="space-y-4" aria-labelledby="server-qr-heading">
-      <div className={`${stationCard} space-y-3`}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="server-qr-heading" className="flex items-center gap-2 font-black uppercase tracking-wide text-ink">
-            <Server size={18} className="text-gold" aria-hidden="true" /> This server: automatic QR codes
-          </h2>
-          <button type="button" className={secondary} disabled={loading} onClick={reload}>
-            <RefreshCw size={15} aria-hidden="true" className={loading ? 'animate-spin' : ''} /> {loading ? 'Detecting…' : 'Detect again'}
-          </button>
-        </div>
-        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-        {network && !addresses.length && (
-          <p role="alert" className="text-sm text-red-600">This computer has no network address. Connect it to the studio router (cable or Wi-Fi), then press Detect again.</p>
-        )}
-        {addresses.length > 0 && (
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="min-w-60 flex-1 space-y-1.5">
-              <span className="block text-sm font-bold text-ink">Server address</span>
+    <section className="space-y-3" aria-labelledby="server-qr-heading">
+      <h2 id="server-qr-heading" className="sr-only">This server: automatic QR codes</h2>
+      <div className={`${stationCard} space-y-2 p-3! sm:p-3!`}>
+        <div className="flex flex-wrap items-end gap-3">
+          {addresses.length > 0 && (
+            <label className="min-w-56 flex-1 space-y-1">
+              <span className="block text-xs font-bold text-ink">Server address</span>
               <select className={fieldClass} value={ip} onChange={(event) => setChosenIp(event.target.value)}>
                 {addresses.map((address) => (
                   <option key={address.ip} value={address.ip}>
@@ -143,48 +132,50 @@ export function ServerQrCodes() {
                 ))}
               </select>
             </label>
-            <p className="flex-2 text-xs leading-relaxed text-neutral-700">
-              Detected from this computer's network adapters. If the router gives it a new address, printed codes stop
-              working: reserve the address for this PC in the router (DHCP reservation).
-              {network?.lastIp && network.lastIp !== ip && ` The server window last showed ${network.lastIp}.`}
-            </p>
-          </div>
-        )}
-      </div>
-      <div className="grid items-start gap-4 lg:grid-cols-3">
-        <QrPreview heading="Clients · Registration" preview={shown?.client ?? null} scanLine="SCAN TO REGISTER"
-          empty={loading ? 'Detecting this server…' : 'No server address found.'}>
-          <p className="text-xs leading-relaxed text-neutral-700">
-            Port {CLIENT_PORT}, the kiosk only. Post it where clients register; their phones must be on the studio Wi-Fi.
-          </p>
-        </QrPreview>
-        <QrPreview heading="Staff · Stations" preview={shown?.staff ?? null} scanLine="STAFF ONLY · SCAN TO OPEN STUDIOFLOW"
-          empty={loading ? 'Detecting this server…' : 'No server address found.'}>
-          <p className="text-xs leading-relaxed text-neutral-700">
-            Port {STAFF_PORT}, every station and the admin. For staff devices only: don't post it where clients can see.
-          </p>
-        </QrPreview>
-        <QrPreview heading="Wi-Fi · Join network" preview={wifiShown?.preview ?? null}
-          empty={loading ? 'Detecting this server…' : wifiShown?.error ? 'No code for this network.' : 'Choose a network.'}>
-          <div className="space-y-2">
+          )}
+          <div className="min-w-56 flex-1 space-y-1">
+            <span className="block text-xs font-bold text-ink">Wi-Fi network</span>
             <ServerWifiPicker network={network} value={wifiProfile} disabled={loading} onPick={(profile) => {
               setChosenWifi(profile);
               setNotice('');
             }} />
-            {wifiShown?.error && <p role="alert" className="text-sm text-red-600">{wifiShown.error}</p>}
+          </div>
+          <button type="button" className={`${secondary} min-h-11`} disabled={loading} onClick={reload}>
+            <RefreshCw size={15} aria-hidden="true" className={loading ? 'animate-spin' : ''} /> {loading ? 'Detecting…' : 'Detect again'}
+          </button>
+        </div>
+        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+        {network && !addresses.length && (
+          <p role="alert" className="text-sm text-red-600">This computer has no network address. Connect it to the studio router (cable or Wi-Fi), then press Detect again.</p>
+        )}
+        {network?.lastIp && network.lastIp !== ip && (
+          <p className="text-xs font-bold text-gold">The server window last showed {network.lastIp}.</p>
+        )}
+      </div>
+      <div className="grid gap-3 lg:grid-cols-3">
+        <QrPreview side heading="Clients · Registration" preview={shown?.client ?? null} scanLine="SCAN TO REGISTER"
+          empty={loading ? 'Detecting…' : 'No server address.'}>
+          <p className="text-xs text-neutral-700">Post it for clients (studio Wi-Fi).</p>
+        </QrPreview>
+        <QrPreview side heading="Staff · Stations" preview={shown?.staff ?? null} scanLine="STAFF ONLY · SCAN TO OPEN STUDIOFLOW"
+          empty={loading ? 'Detecting…' : 'No server address.'}>
+          <p className="text-xs font-bold text-ink">Staff only: don't post it where clients can see.</p>
+        </QrPreview>
+        <QrPreview side heading="Wi-Fi · Join network" preview={wifiShown?.preview ?? null}
+          empty={loading ? 'Detecting…' : wifiShown?.error ? 'No code.' : 'Choose a network.'}>
+          {wifiShown?.error && <p role="alert" className="text-sm text-red-600">{wifiShown.error}</p>}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-neutral-700">Guest Wi-Fi for clients? Choose it above.</p>
             {wifiShown?.preview && (
               <button type="button" className={secondary} disabled={saving} onClick={() => void saveWifi()}>
                 <Save size={15} aria-hidden="true" /> {saving ? 'Saving…' : 'Save to Saved QR Codes'}
               </button>
             )}
-            {notice && <p role="status" className="text-sm text-gold">{notice}</p>}
-            <p className="text-xs leading-relaxed text-neutral-700">
-              Read from the networks saved on this computer, the one it is connected to first. If clients use a separate
-              guest Wi-Fi, choose that one (connect this PC to it once so Windows remembers its password).
-            </p>
           </div>
+          {notice && <p role="status" className="text-sm text-gold">{notice}</p>}
         </QrPreview>
       </div>
+      <p className="text-xs text-neutral-700">Reserve this PC's address in the router, or printed codes stop working when it changes.</p>
     </section>
   );
 }
