@@ -35,6 +35,7 @@ npm run build:owner    # typecheck + vite build --mode owner -> owner/dist/ (the
 npm run owner-sync     # the owner sync loop (run.bat starts it when scripts/owner-sync/owner-sync.config.json exists)
 npm run deploy         # same as build
 
+StudioFlow.exe         # windowless launcher (launcher/StudioFlow.cs; npm run build:launcher -> scripts\build-launcher.bat, uses the csc.exe in Windows, no SDK; gitignored build output, copy it with the other exes). Starts PocketBase 8091, the gateway 8090 and the owner sync hidden (logs\*.log), one status window + tray icon, children in a Job Object (KILL_ON_JOB_CLOSE: nothing is orphaned if it is killed); closing X asks Stop / keep in tray; Ctrl+C is sent to each child first so PocketBase closes cleanly; "Start when Windows starts" = HKCU Run with --minimized; one instance. Keep the .cs C# 5. Same LAN-IP detection and "address changed" warning as run.bat. run.bat stays as the console fallback and the --build / --dev entry.
 run.bat                # production launcher: detects LAN IP; gateway on 0.0.0.0:8090 (own window: studioflow-gateway.exe, else node), PocketBase on 0.0.0.0:8091. The server PC needs no Node.js
 run.bat --build        # scripts/build.bat + scripts/deploy.bat, then serve
 scripts\reset-for-handover.bat  # wipe test data before handover (server must be stopped; backs up first)
