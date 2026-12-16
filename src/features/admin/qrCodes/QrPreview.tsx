@@ -73,7 +73,7 @@ async function exportImage({ title, image }: QrPreviewData, format: 'png' | 'svg
 }
 
 export function QrPreview({
-  preview, children, heading = 'QR Preview', empty = 'Generate a QR code to preview it here.', scanLine, side = false,
+  preview, children, heading = 'QR Preview', empty = 'Generate a QR code to preview it here.', scanLine, side = false, bare = false,
 }: {
   preview: QrPreviewData | null;
   children?: ReactNode;
@@ -83,6 +83,8 @@ export function QrPreview({
   scanLine?: string;
   /** A short card: the code on the left, its link and buttons beside it. */
   side?: boolean;
+  /** Inside a popup, which has its own frame and title: no card, heading or title of its own. */
+  bare?: boolean;
 }) {
   const headingId = useId();
   const [printing, setPrinting] = useState<QrPreviewData | null>(null);
@@ -112,8 +114,8 @@ export function QrPreview({
   );
 
   return (
-    <section className={`${stationCard} min-w-0 ${side ? 'space-y-2 p-3! sm:p-3!' : 'space-y-4'}`} aria-labelledby={headingId}>
-      <h2 id={headingId} className="font-black uppercase tracking-wide text-ink">{heading}</h2>
+    <section className={`${bare ? '' : stationCard} min-w-0 ${side ? 'space-y-2 p-3! sm:p-3!' : 'space-y-4'}`} aria-labelledby={bare ? undefined : headingId}>
+      {!bare && <h2 id={headingId} className="font-black uppercase tracking-wide text-ink">{heading}</h2>}
       {side ? (
         <div className="flex items-center gap-3">
           {preview ? <QrGraphic image={preview.image} className="block size-32 shrink-0 2xl:size-40" /> : (
@@ -133,7 +135,7 @@ export function QrPreview({
       ) : preview ? (
         <>
           <div className="bg-obsidian border border-line p-4 text-center">
-            <h3 className="text-lg font-black text-gold break-words">{preview.title}</h3>
+            {!bare && <h3 className="text-lg font-black text-gold break-words">{preview.title}</h3>}
             <p className="mt-1 text-sm text-ink break-words">{preview.detail}</p>
             {preview.security && <p className="text-xs text-gold-soft">{preview.security}</p>}
             <QrGraphic image={preview.image} className="mx-auto mt-4 block w-full max-w-64" />
