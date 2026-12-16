@@ -13,7 +13,7 @@ import {
 import { RECEIPT_HEIGHT_IN } from './PaymentReceiptSheet';
 
 // Vector PDFs that match the printed JobOrderSheet / PaymentReceiptSheet. Units are inches.
-// The built-in PDF fonts have no peso sign, so amounts print as "PHP 1,500.00".
+// The built-in PDF fonts have no peso sign, so it is drawn: a "P" with two strokes through it (drawText).
 
 type RGB = [number, number, number];
 const INK: RGB = [10, 10, 10];
@@ -22,21 +22,46 @@ const GREEN: RGB = [15, 107, 58];
 const GREY: RGB = [102, 102, 102];
 const PT = 1 / 72;
 
-interface TextOptions { size: number; bold?: boolean; italic?: boolean; mono?: boolean; color?: RGB; align?: 'left' | 'right' | 'center'; width?: number }
+interface TextOptions { size: number; bold?: boolean; italic?: boolean; mono?: boolean; color?: RGB; align?: 'left' | 'right' | 'center'; width?: number; fit?: boolean }
 
-const php = (amount: number | undefined | null) => 'PHP ' + peso(amount, false);
+// Stands for the peso sign until it is drawn: the PDF fonts know this character and give it a P's width.
+const PESO = '¤';
+const withPesos = (text: string) => text.replace(/PHP (?=\d)|₱ ?/g, PESO);
+const asP = (text: string) => text.replaceAll(PESO, 'P');
+const php = (amount: number | undefined | null) => PESO + peso(amount, false);
+
+/** doc.text in the current font, with a peso sign wherever the text has one. */
+function drawText(doc: jsPDF, value: string, x: number, y: number, align: 'left' | 'right' | 'center' = 'left') {
+  const text = withPesos(value);
+  if (!text.includes(PESO)) { doc.text(text, x, y, { align }); return; }
+  const shown = asP(text);
+  const width = doc.getTextWidth(shown);
+  const start = x - (align === 'right' ? width : align === 'center' ? width / 2 : 0);
+  doc.text(shown, start, y);
+  const em = doc.getFontSize() * PT;
+  const p = doc.getTextWidth('P');
+  doc.setLineWidth(em * 0.055);
+  doc.setDrawColor(doc.getTextColor());
+  for (let at = text.indexOf(PESO); at >= 0; at = text.indexOf(PESO, at + 1)) {
+    const left = start + doc.getTextWidth(shown.slice(0, at));
+    for (const rise of [0.52, 0.39]) doc.line(left - p * 0.08, y - em * rise, left + p * 0.96, y - em * rise);
+  }
+}
 
 function put(doc: jsPDF, value: string, x: number, y: number, o: TextOptions) {
   const style = o.bold && o.italic ? 'bolditalic' : o.bold ? 'bold' : o.italic ? 'italic' : 'normal';
   doc.setFont(o.mono ? 'courier' : 'helvetica', style);
   doc.setFontSize(o.size);
   doc.setTextColor(...(o.color ?? INK));
-  let text = value;
-  if (o.width && doc.getTextWidth(text) > o.width) {
-    while (text.length > 1 && doc.getTextWidth(text + '…') > o.width) text = text.slice(0, -1);
+  let text = withPesos(value);
+  const tooWide = (part: string) => !!o.width && doc.getTextWidth(asP(part)) > o.width;
+  // fit: the font gets smaller before any of the text is cut off (amounts must show every digit).
+  for (let size = o.size; o.fit && size > 4 && tooWide(text);) doc.setFontSize(size -= 0.25);
+  if (tooWide(text)) {
+    while (text.length > 1 && tooWide(text + '…')) text = text.slice(0, -1);
     text += '…';
   }
-  doc.text(text, x, y, { align: o.align ?? 'left' });
+  drawText(doc, text, x, y, o.align);
 }
 
 /** Outline only: no solid fills, to save ink. */
@@ -197,7 +222,7 @@ function drawJobOrderHalf(doc: jsPDF, data: ReceiptData, copy: 'customer' | 'stu
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(size);
     const lines = data.terms.flatMap((clause, index) =>
-      (doc.splitTextToSize(`${index + 1}. ${clause}`, termsColW) as string[]).map((text, i) => (i ? '   ' + text : text)));
+      (doc.splitTextToSize(withPesos(`${index + 1}. ${clause}`), termsColW) as string[]).map((text, i) => (i ? '   ' + text : text)));
     return { lines, perColumn: Math.ceil(lines.length / 2), lineH: size * 1.22 * PT };
   };
 
@@ -208,7 +233,7 @@ function drawJobOrderHalf(doc: jsPDF, data: ReceiptData, copy: 'customer' | 'stu
   const layouts = [
     { cols: 2, lineH: 0.13, size: 8, signGap: 0.34, partsOnTitle: false, gap: 0.2, bare: false },
     { cols: 2, lineH: 0.115, size: 7.5, signGap: 0.32, partsOnTitle: true, gap: 0.2, bare: false },
-    // Three columns: prices without "PHP" (the titles say it), so the names keep their room.
+    // Three columns: prices without the peso sign (the titles say it), so the names keep their room.
     { cols: 3, lineH: 0.115, size: 7, signGap: 0.3, partsOnTitle: true, gap: 0.15, bare: true },
   ];
   type Layout = typeof layouts[number];
@@ -233,7 +258,7 @@ function drawJobOrderHalf(doc: jsPDF, data: ReceiptData, copy: 'customer' | 'stu
   const addOnsH = boxHeight(layout);
   box(doc, x, cy, w, addOnsH);
   const columnW = (w - 0.12 - layout.gap * (layout.cols - 1)) / layout.cols;
-  const amountsIn = layout.bare ? ' · AMOUNTS IN PHP' : '';
+  const amountsIn = layout.bare ? ' · AMOUNTS IN PESOS' : '';
   const drawItems = (items: [string, number][], itemsTop: number) => items.forEach(([label, amount], index) => {
     const colX = x + 0.06 + (index % layout.cols) * (columnW + layout.gap);
     const lineY = itemsTop + Math.floor(index / layout.cols) * layout.lineH;
@@ -268,8 +293,8 @@ function drawJobOrderHalf(doc: jsPDF, data: ReceiptData, copy: 'customer' | 'stu
   const totalsW = 2.05;
   const tableW = w - totalsW - 0.08;
   const columns: Array<[string, number, 'left' | 'right']> = isCustomer
-    ? [['DATE', 0.85, 'left'], ['RECEIPT NO.', 0.95, 'left'], ['PAYMENT', 1.3, 'left'], ['METHOD', 0.75, 'left'], ['AMOUNT', 0.95, 'right'], ['BALANCE', 0, 'right']]
-    : [['DATE', 0.8, 'left'], ['RECEIPT NO.', 0.85, 'left'], ['PAYMENT', 1.2, 'left'], ['METHOD', 0.55, 'left'], ['CASHIER / REF', 0.85, 'left'], ['AMOUNT', 0.75, 'right'], ['BALANCE', 0, 'right']];
+    ? [['DATE', 0.8, 'left'], ['RECEIPT NO.', 0.85, 'left'], ['PAYMENT', 1.3, 'left'], ['METHOD', 0.65, 'left'], ['AMOUNT', 1.05, 'right'], ['BALANCE', 0, 'right']]
+    : [['DATE', 0.75, 'left'], ['RECEIPT NO.', 0.8, 'left'], ['PAYMENT', 1.15, 'left'], ['METHOD', 0.5, 'left'], ['CASHIER / REF', 0.73, 'left'], ['AMOUNT', 0.9, 'right'], ['BALANCE', 0, 'right']];
   const fixed = columns.reduce((sum, [, cw]) => sum + cw, 0);
   columns[columns.length - 1][1] = tableW - fixed;
   rule(doc, x, y + 0.15, x + tableW, y + 0.15, 1.5);
@@ -297,7 +322,7 @@ function drawJobOrderHalf(doc: jsPDF, data: ReceiptData, copy: 'customer' | 'stu
       box(doc, tx, ty, cw, payRowH);
       put(doc, values[index], align === 'right' ? tx + cw - 0.05 : tx + 0.05, ty + payRowH * 0.68, {
         size: tight ? 6.5 : big ? 9 : 7.5, bold: index === 1 || align === 'right', mono: index === 1 || align === 'right',
-        color: status ? GREY : INK, align, width: cw - 0.1,
+        color: status ? GREY : INK, align, width: cw - 0.1, fit: true,
       });
       tx += cw;
     });
@@ -396,7 +421,7 @@ function drawJobOrderHalf(doc: jsPDF, data: ReceiptData, copy: 'customer' | 'stu
     doc.setTextColor(34, 34, 34);
     terms.lines.forEach((text, index) => {
       const column = index < terms.perColumn ? 0 : 1;
-      doc.text(text, x + column * (termsColW + 0.2), firstY + (index % terms.perColumn) * terms.lineH);
+      drawText(doc, text, x + column * (termsColW + 0.2), firstY + (index % terms.perColumn) * terms.lineH);
     });
     rule(doc, x, footerY - 0.1, right, footerY - 0.1, 0.4);
     put(doc, 'DO NOT LOSE THIS CLAIM STUB — present it to claim your pictures.', x, footerY, { size: 6, bold: true, mono: true });
@@ -474,7 +499,7 @@ function drawReceiptSlip(doc: jsPDF, data: ReceiptData, payment: PaymentRecord, 
   if (additions.length) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(6);
-    const lines: string[] = doc.splitTextToSize(`${changesLabel(additions)} · ${additions.join(', ')}`, w);
+    const lines: string[] = doc.splitTextToSize(withPesos(`${changesLabel(additions)} · ${additions.join(', ')}`), w);
     if (lines.length > 2) lines.splice(2, lines.length, lines[1].replace(/.{0,3}$/, '…'));
     for (const line of lines) put(doc, line, x, y += 6 * PT + 0.01, { size: 6, color: GREY });
   }
@@ -487,7 +512,7 @@ function drawReceiptSlip(doc: jsPDF, data: ReceiptData, payment: PaymentRecord, 
     row(discount.amount > 0 ? `LESS DISCOUNT (${discount.rate.toUpperCase()})` : 'DISCOUNT REDUCED',
       discount.amount > 0 ? '-' + php(discount.amount) : '+' + php(-discount.amount), y += 0.13);
     doc.setFont('helvetica', 'normal');
-    const reason = `Reason · ${discount.reason}`;
+    const reason = withPesos(`Reason · ${discount.reason}`);
     let size = 6;
     doc.setFontSize(size);
     let lines: string[] = doc.splitTextToSize(reason, w);
@@ -603,10 +628,10 @@ function drawRefundSlip(doc: jsPDF, data: RefundSlipData, refund: RefundRecord, 
   const text = isCustomer
     ? 'The money above was given back to you. Your official receipts stay on file; this slip shows the amount returned.'
     : refundAcknowledgment(data, refund, false);
-  const lines = doc.splitTextToSize(text, w - 0.1) as string[];
+  const lines = doc.splitTextToSize(withPesos(text), w - 0.1) as string[];
   const lineH = 6.5 * 1.25 * PT;
   if (!isCustomer) box(doc, x, y, w, lines.length * lineH + 0.07, 0.75);
-  lines.forEach((line, index) => doc.text(line, x + 0.05, y + 0.1 + index * lineH));
+  lines.forEach((line, index) => drawText(doc, line, x + 0.05, y + 0.1 + index * lineH));
 
   const lineY = H - 0.36;
   if (isCustomer) {
