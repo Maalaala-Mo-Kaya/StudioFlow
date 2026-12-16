@@ -377,7 +377,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
             </div>
           ) : (
             <div className="overflow-x-auto border border-line">
-              <table className="w-full min-w-[720px] border-collapse text-xs">
+              <table className="w-full min-w-[720px] border-collapse text-xs [&_th]:text-center [&_td]:text-center">
                 <thead>
                   <tr className="bg-obsidian text-gold text-left text-[10px] uppercase tracking-wider">
                     <th className="p-2">Add-on</th>

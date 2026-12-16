@@ -123,7 +123,7 @@ export const ItemPackagesPanel: React.FC<ItemPackagesPanelProps> = ({ items, set
           </div>
         ) : (
           <div className="overflow-x-auto border border-line">
-            <table className="w-full min-w-[640px] border-collapse text-xs">
+            <table className="w-full min-w-[640px] border-collapse text-xs [&_th]:text-center [&_td]:text-center">
               <thead>
                 <tr className="bg-obsidian text-gold text-left text-[10px] uppercase tracking-wider">
                   <th className="p-2">Pose</th>
@@ -138,7 +138,7 @@ export const ItemPackagesPanel: React.FC<ItemPackagesPanelProps> = ({ items, set
                     <td className="font-bold uppercase text-ink">{set.name}</td>
                     <td className="font-sans text-[11px] text-neutral-600">{setSummary(set, catalog)}</td>
                     <td className="text-right font-bold text-gold-soft">{prints(set) || '—'}</td>
-                    <td><span className="flex justify-end">{actions(set)}</span></td>
+                    <td><span className="flex justify-center">{actions(set)}</span></td>
                   </tr>
                 ))}
               </tbody>

@@ -267,7 +267,7 @@ const PackageRows: React.FC<{
   onToggleActive: (pkg: Package) => void;
 }> = ({ packages, editingId, onOpen, onEdit, onDelete, onToggleActive }) => (
   <div className="overflow-x-auto border border-line">
-    <table className="w-full min-w-[720px] border-collapse text-xs">
+    <table className="w-full min-w-[720px] border-collapse text-xs [&_th]:text-center [&_td]:text-center">
       <thead>
         <tr className="bg-obsidian text-gold text-left text-[10px] uppercase tracking-wider">
           <th className="p-2 w-14"><span className="sr-only">Photo</span></th>
@@ -287,7 +287,7 @@ const PackageRows: React.FC<{
             <tr key={pkg.id} onClick={() => onOpen(pkg)}
               className={`border-t border-line cursor-pointer hover:bg-gold-wash [&>td]:py-0.5 ${isActive(pkg) ? '' : 'opacity-60'} ${
                 editingId === pkg.id ? 'outline-2 outline-gold -outline-offset-2' : ''}`}>
-              <td className="p-1.5"><Cover src={cover} className="w-12 h-9" /></td>
+              <td className="p-1.5"><span className="flex justify-center"><Cover src={cover} className="w-12 h-9" /></span></td>
               <td className="p-2 font-black text-gold-soft uppercase whitespace-nowrap">{pkg.code}</td>
               <td className="p-2">
                 {/* The name is the keyboard way in: a button that opens the details. */}

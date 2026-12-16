@@ -322,7 +322,7 @@ export const CatalogItemsPanel: React.FC<CatalogItemsPanelProps> = ({ items, sta
     const group = item.category || 'other';
     return (
       <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-        {sellable(group) && <button type="button" disabled={busy} aria-pressed={!!item.is_active}
+        <span className="flex w-28 justify-end">{sellable(group) && <button type="button" disabled={busy} aria-pressed={!!item.is_active}
           title={item.is_active ? 'Sold at the kiosk. Click to stop selling it.' : item.amount ? 'Click to sell it at the kiosk.' : 'Set a price first to sell it at the kiosk.'}
           onClick={() => {
             if (!item.is_active && !item.amount) { toast.error(`Set a price for "${item.name}" first.`); return; }
@@ -333,7 +333,7 @@ export const CatalogItemsPanel: React.FC<CatalogItemsPanelProps> = ({ items, sta
             item.is_active ? 'bg-emerald-50 text-emerald-700 border-emerald-500' : 'text-neutral-500 border-neutral-300 hover:border-line'
           }`}>
           <Store className="w-3 h-3" /> {item.is_active ? 'At kiosk' : 'Sell at kiosk'}
-        </button>}
+        </button>}</span>
         <span className={recordActionGroup}>
           <RecordActionButton variant="edit" recordName={item.name} onClick={() => setEditing(item)} />
           <RecordActionButton variant="delete" recordName={item.name} disabled={busy}
@@ -376,7 +376,7 @@ export const CatalogItemsPanel: React.FC<CatalogItemsPanelProps> = ({ items, sta
         <div className="bg-panel border-2 border-line shadow-lux p-3">
           {!shownItems.length ? <p className="p-4 text-center text-neutral-500 font-sans italic">No item matches.</p> : (
             <div className="overflow-x-auto border border-line">
-              <table className="w-full min-w-[640px] border-collapse text-xs">
+              <table className="w-full min-w-[640px] border-collapse text-xs [&_th]:text-center [&_td]:text-center [&_td>div]:justify-center">
                 <thead>
                   <tr className="bg-obsidian text-gold text-left text-[10px] uppercase tracking-wider">
                     <th className="p-2">Item</th>
