@@ -13,6 +13,7 @@ import { ListPager, Paged } from '../../../components/common/ListPager';
 import { usePagedList } from '../../../hooks/usePagedList';
 import { Modal } from '../../../components/common/Modal';
 import { NewButton, ViewButton } from './CatalogToolbar';
+import { ConfirmModal } from '../../../components/common/ConfirmModal';
 
 const CATEGORY_HELP: Record<CatalogItemCategory, string> = {
   print: 'A print size, such as 11R or wallet size. Counted in "N pcs hard printout copy".',
@@ -255,6 +256,7 @@ export const CatalogItemsPanel: React.FC<CatalogItemsPanelProps> = ({ items, sta
   const [editing, setEditing] = useState<CatalogItem | null>(null);
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [deleting, setDeleting] = useState<CatalogItem | null>(null);
   const [photographers, setPhotographers] = useState<string[]>([]);
   const [requiresPhotography, setRequiresPhotography] = useState(false);
   const missingPhotographer = category === 'other' && requiresPhotography && !photographers.length;
@@ -335,7 +337,7 @@ export const CatalogItemsPanel: React.FC<CatalogItemsPanelProps> = ({ items, sta
         <span className={recordActionGroup}>
           <RecordActionButton variant="edit" recordName={item.name} onClick={() => setEditing(item)} />
           <RecordActionButton variant="delete" recordName={item.name} disabled={busy}
-            onClick={() => void run(() => onDelete(item.id), `"${item.name}" deleted.`)} />
+            onClick={() => setDeleting(item)} />
         </span>
       </div>
     );
@@ -480,6 +482,12 @@ export const CatalogItemsPanel: React.FC<CatalogItemsPanelProps> = ({ items, sta
               ids={photographers} setIds={setPhotographers} staff={staffAccounts} disabled={busy} />}
           </form>
         </Modal>
+      )}
+      {deleting && (
+        <ConfirmModal isOpen isDestructive title="Delete single item" confirmText="Delete"
+          message={<>Delete <b>{deleting.name}</b>? This can&apos;t be undone. An item used by a package or saved pose, or already sold on a job order, is not deleted.</>}
+          onConfirm={async () => { await run(() => onDelete(deleting.id), `"${deleting.name}" deleted.`); }}
+          onClose={() => setDeleting(null)} />
       )}
       {editing && <CatalogItemEditModal item={editing} staffAccounts={staffAccounts} onSave={onSave} onClose={() => setEditing(null)} />}
     </div>

@@ -10,6 +10,7 @@ import { Modal } from '../../../components/common/Modal';
 import { ListPager } from '../../../components/common/ListPager';
 import { usePagedList } from '../../../hooks/usePagedList';
 import { NewButton, ViewButton } from './CatalogToolbar';
+import { ConfirmModal } from '../../../components/common/ConfirmModal';
 
 interface ItemPackagesPanelProps {
   items: CatalogItem[];
@@ -64,6 +65,7 @@ export const ItemPackagesPanel: React.FC<ItemPackagesPanelProps> = ({ items, set
   // The pose being edited, or a new one, each in a popup.
   const [editingId, setEditingId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [deleting, setDeleting] = useState<ItemPackage | null>(null);
   const [layout, setLayout] = useState<PoseLayout>(savedPoseLayout);
   const chooseLayout = (next: PoseLayout) => {
     setLayout(next);
@@ -76,10 +78,7 @@ export const ItemPackagesPanel: React.FC<ItemPackagesPanelProps> = ({ items, set
   const actions = (set: ItemPackage) => (
     <span className={recordActionGroup}>
       <RecordActionButton variant="edit" recordName={set.name} onClick={() => setEditingId(set.id)} />
-      <RecordActionButton variant="delete" recordName={set.name}
-        onClick={async () => {
-          try { await onDelete(set.id); toast.success(`"${set.name}" deleted.`); } catch (err) { toast.error(err instanceof Error ? err.message : 'Could not be deleted.'); }
-        }} />
+      <RecordActionButton variant="delete" recordName={set.name} onClick={() => setDeleting(set)} />
     </span>
   );
   const prints = (set: ItemPackage) => setPrints(set, catalog);
@@ -161,6 +160,15 @@ export const ItemPackagesPanel: React.FC<ItemPackagesPanelProps> = ({ items, set
               onDone={() => setCreating(false)} onCancel={() => setCreating(false)} />
           </div>
         </Modal>
+      )}
+
+      {deleting && (
+        <ConfirmModal isOpen isDestructive title="Delete saved pose" confirmText="Delete"
+          message={<>Delete <b>{deleting.name}</b>? This can&apos;t be undone. Packages that copied this pose keep their own copy.</>}
+          onConfirm={async () => {
+            try { await onDelete(deleting.id); toast.success(`"${deleting.name}" deleted.`); } catch (err) { toast.error(err instanceof Error ? err.message : 'Could not be deleted.'); }
+          }}
+          onClose={() => setDeleting(null)} />
       )}
 
       {editing && (
