@@ -5,7 +5,7 @@ import { useWorkflowData, workflowError } from '../../../hooks/useWorkflowData';
 import type { MoneyRights } from '../../cashier/moneyRights';
 
 /**
- * Admin → Staff Accounts → Roles & permissions → Cashier: who may give money back at the counter
+ * Admin → Staff Accounts → Cashier permissions: who may give money back at the counter
  * (refunds, and the discount of a paid order): every cashier, or only the ones ticked here.
  */
 export function CashierMoneyRights() {
@@ -23,9 +23,9 @@ export function CashierMoneyRights() {
       setSaving(false);
     }
   };
-  if (!data) return null;
+  if (!data) return <p className="m-0 text-xs text-neutral-600">Loading…</p>;
   return (
-    <div className="space-y-2 border-t border-line pt-4">
+    <div className="space-y-3">
       <label className="flex flex-wrap items-center gap-2 text-xs font-black uppercase tracking-wider text-ink">
         Who may refund or discount a paid order?
         <select value={data.restricted ? 'chosen' : 'all'} disabled={saving} onChange={(event) => void save({ restricted: event.target.value === 'chosen' })}

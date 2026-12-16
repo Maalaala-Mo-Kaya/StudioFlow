@@ -1,7 +1,7 @@
 import { CashierMoneyRights } from './CashierMoneyRights';
 import type { DataRequestState } from '../../../components/common/DataFeedback';
 import React, { useState } from 'react';
-import { UserPlus, Eye, EyeOff, KeyRound, Search, Users, ShieldCheck, Check, LayoutGrid, List } from 'lucide-react';
+import { UserPlus, Eye, EyeOff, KeyRound, Search, ShieldCheck, LayoutGrid, List } from 'lucide-react';
 import { Modal } from '../../../components/common/Modal';
 import { ListPager } from '../../../components/common/ListPager';
 import { usePagedList } from '../../../hooks/usePagedList';
@@ -18,7 +18,6 @@ import { useToast } from '../../../context/ToastContext';
 import { changeOwnPassword } from './changeOwnPassword';
 import { tableActions, DataTable, tableFilterControl, type DataTableColumn } from '../../../components/common/DataTable';
 
-const TAB_KEY = 'studioflow-staff-tab';
 const inputClass = 'w-full min-h-11 text-sm px-3.5 py-2 border border-line bg-canvas focus:bg-panel focus-visible:outline-2 focus-visible:outline-gold';
 const labelClass = 'block text-[11px] font-black text-ink uppercase tracking-wider mb-1.5';
 const actionButton = 'flex min-h-9 items-center justify-center gap-1 border border-line px-2.5 text-xs font-bold hover:bg-gold-wash disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed';
@@ -72,12 +71,10 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({
   const [updating, setUpdating] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [resetTarget, setResetTarget] = useState<StaffUser | null>(null);
-  const [tab, setTabState] = useState<'accounts' | 'roles'>(() => (localStorage.getItem(TAB_KEY) === 'roles' ? 'roles' : 'accounts'));
-  const setTab = (next: 'accounts' | 'roles') => { localStorage.setItem(TAB_KEY, next); setTabState(next); };
   const [layout, toggleLayout] = useSavedLayout('studioflow-staff-layout');
   const [adding, setAdding] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [viewRole, setViewRole] = useState<StaffRole>('cashier');
+  const [permissions, setPermissions] = useState(false);
   // A role change or a disable waits here for the admin to confirm it.
   const [pending, setPending] = useState<{ account: StaffUser; changes: { role: StaffRole } | { disabled: true } } | null>(null);
   const [roleFilter, setRoleFilter] = useState<StaffRole | ''>('');
@@ -164,31 +161,13 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({
     </article>
   );
 
-  const tabButton = (id: 'accounts' | 'roles', label: string, Icon: typeof Users, count?: number) => (
-    <button type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
-      className={`btn-tactile min-h-[46px] flex flex-wrap items-center justify-center gap-2 border text-xs font-black uppercase tracking-wider cursor-pointer ${
-        tab === id ? 'bg-obsidian text-gold border-gold' : 'bg-canvas text-neutral-600 border-neutral-300 hover:border-line'
-      }`}>
-      <Icon className="size-4" aria-hidden="true" /> {label}
-      {count !== undefined && <span className="min-w-6 border border-line px-1.5 py-0.5 font-mono text-[11px]">{count}</span>}
-    </button>
-  );
-
-  const role = STAFF_ROLES[viewRole];
-  const people = staffAccounts.filter((account) => account.role === viewRole);
   // What a confirmed change means, in the person's own terms.
   const pendingName = pending ? nameOf(pending.account) : '';
   const newRole = pending && 'role' in pending.changes ? STAFF_ROLES[pending.changes.role] : undefined;
 
   return (
     <div className="space-y-4 animate-enter">
-      <div role="tablist" aria-label="Staff accounts" className="grid grid-cols-2 gap-1.5 border-2 border-line bg-panel p-1.5">
-        {tabButton('accounts', 'Accounts', Users, staffAccounts.length)}
-        {tabButton('roles', 'Roles & permissions', ShieldCheck)}
-      </div>
-
-      {tab === 'accounts' && (
-        <div role="tabpanel" className="space-y-3">
+      <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <label className="relative min-w-48 flex-1">
               <span className="sr-only">Search staff</span>
@@ -202,6 +181,10 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({
               {STAFF_ROLE_ORDER.map((value) => <option key={value} value={value}>{STAFF_ROLES[value].label}</option>)}
             </select>
             <ViewButton label={layout === 'list' ? 'Card view' : 'List view'} icon={layout === 'list' ? LayoutGrid : List} onClick={toggleLayout} />
+            <button type="button" onClick={() => setPermissions(true)}
+              className="btn-tactile min-h-[42px] px-3 inline-flex items-center gap-2 whitespace-nowrap border border-line bg-panel text-[11px] font-black uppercase text-ink cursor-pointer hover:bg-gold-wash">
+              <ShieldCheck className="size-4 text-gold" aria-hidden="true" /> Cashier permissions
+            </button>
             <NewButton label="New account" onClick={() => setAdding(true)} />
           </div>
 
@@ -220,36 +203,12 @@ export const AdminStaffTab: React.FC<AdminStaffTabProps> = ({
               <ListPager pager={pager} noun="accounts" />
             </>
           )}
-        </div>
-      )}
+      </div>
 
-      {tab === 'roles' && (
-        <div role="tabpanel" className="space-y-3">
-          <div role="group" aria-label="Choose a role" className="flex flex-wrap gap-2">
-            {STAFF_ROLE_ORDER.map((value) => (
-              <button key={value} type="button" aria-pressed={viewRole === value} onClick={() => setViewRole(value)}
-                className={`btn-tactile min-h-11 flex-1 cursor-pointer whitespace-nowrap border px-3 text-xs font-black uppercase tracking-wider ${
-                  viewRole === value ? 'border-gold bg-gold text-on-gold' : 'border-line bg-panel text-ink hover:bg-gold-wash'
-                }`}>{STAFF_ROLES[value].label}</button>
-            ))}
-          </div>
-          <section aria-label={role.label} className="space-y-4 border-2 border-line bg-panel p-4 shadow-lux sm:p-5">
-            <div>
-              <h3 className="m-0 text-base font-black uppercase tracking-wider text-ink">{role.label}</h3>
-              <p className="m-0 mt-1 text-xs text-neutral-600">
-                {people.length ? <>{people.length} {people.length === 1 ? 'person' : 'people'}: <strong className="text-ink">{people.map(nameOf).join(', ')}</strong></> : 'No one has this role yet.'}
-              </p>
-            </div>
-            <ul className="m-0 grid list-none gap-x-6 gap-y-2 p-0 sm:grid-cols-2">
-              {role.can.map((item) => (
-                <li key={item} className="flex items-start gap-2 text-sm text-ink">
-                  <Check className="mt-0.5 size-4 shrink-0 text-gold" aria-hidden="true" /> {item}
-                </li>
-              ))}
-            </ul>
-            {viewRole === 'cashier' && <CashierMoneyRights />}
-          </section>
-        </div>
+      {permissions && (
+        <Modal title="Cashier permissions" subtitle="Refunds, and the discount of an order that is already paid." icon={ShieldCheck} size="md" onClose={() => setPermissions(false)}>
+          <CashierMoneyRights />
+        </Modal>
       )}
 
       {adding && (
