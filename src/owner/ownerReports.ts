@@ -1,5 +1,5 @@
 import { STUDIO_INFO } from '../constants/studio.ts';
-import type { Organization, Package, PaymentRecord, RefundRecord, Registration } from '../types/index.ts';
+import type { AddOn, Organization, Package, PaymentRecord, RefundRecord, Registration } from '../types/index.ts';
 import { buildAudit, type AuditData, type AuditGroup } from '../features/admin/auditData.ts';
 import { buildAuditWorkbook } from '../features/admin/auditWorkbook.ts';
 import { buildStudentWorkbook, type DateRange, type OverallScope, type StudentExcelData } from '../features/admin/studentExcel.ts';
@@ -30,6 +30,7 @@ export interface OwnerSource {
   refunds: RefundRecord[];
   organizations: Organization[];
   packages: Package[];
+  addOns: AddOn[];
   dayClose: DayCloseReport;
   /** Every expense (GET /api/studioflow/expenses), for Expenses and Studio net after expenses. */
   expenses?: readonly Expense[];
@@ -56,7 +57,7 @@ export function periodStarts(now = Date.now()): Record<OwnerPeriodId, { label: s
 
 function audit(source: OwnerSource, since?: string): AuditData {
   return buildAudit(source.registrations, source.payments, source.refunds, since,
-    { organizations: source.organizations, packages: source.packages });
+    { organizations: source.organizations, packages: source.packages, addOns: source.addOns });
 }
 
 export function buildSummary(source: OwnerSource, now = Date.now()): OwnerSummary {

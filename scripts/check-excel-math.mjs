@@ -130,7 +130,7 @@ async function run() {
     const version = (await send(api + '/registration-catalog')).version;
     const form = new FormData();
     for (const [key, value] of Object.entries({
-      family_name: 'Client' + ++sequence, given_name: 'Excel', middle_name: '', gender: 'female', mobile_number: '09170000000',
+      family_name: 'Client ' + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[++sequence - 1], given_name: 'Excel', middle_name: '', gender: 'female', mobile_number: '09170000000',
       organization: school.id, level: senior ? shs.id : level.id, course: senior ? shsCourse.id : course.id, package: pkg.id,
       student_id: 'XL-' + sequence, section: 'A', terms_accepted: 'true', email: 'client@example.test', add_ons: JSON.stringify(addOns.map((a) => ({ id: a.id }))),
       makeup_look: 'full', registration_version: version, registration_request_id: randomUUID(),
@@ -230,6 +230,7 @@ async function run() {
   const refunds = await all('refunds');
   const organizations = await all('organizations');
   const packages = await all('packages');
+  const addOns = await all('add_ons');
   const excelData = await send(api + '/student-excel', { token: admin });
   const muaExport = await send(`${api}/mua-export?from=${manilaDay}&to=${manilaDay}`, { token: admin });
   const { payouts } = muaExport;
@@ -473,10 +474,22 @@ async function run() {
     }
   }
 
+  // ---- Studio share on the Audit Export ------------------------------------------------------
+  // The same ₱180 as the Owner master list, also for orders sold before the share was saved on them.
+  const unshared = registrations.map((reg) => ({ ...reg,
+    add_ons: (reg.add_ons ?? []).map(({ studio_share: _share, ...item }) => item) }));
+  for (const [label, rows] of [['Audit studio share', registrations], ['Audit studio share, older orders', unshared]]) {
+    const audit = buildAudit(rows, payments, refunds, undefined, { organizations, packages, addOns });
+    const { value, sheets } = await recalculate(label, buildAuditWorkbook(audit, { label: 'All time' }));
+    const total = sheets.MUA.findIndex((row) => String(row?.[5] ?? '').startsWith('TOTAL ('));
+    const share = num(value('MUA', total, 11));
+    if (!near(share, 180)) fail(label, `MUA sheet studio share is ${share}, expected 180 (2 × ₱90)`);
+  }
+
   // ---- Audit Export --------------------------------------------------------------------------
   const todayStart = new Date(`${manilaDay}T00:00:00+08:00`).toISOString().replace('T', ' ');
   for (const [label, since] of [['Audit all time', undefined], ['Audit today', todayStart]]) {
-    const audit = buildAudit(registrations, payments, refunds, since, { organizations, packages });
+    const audit = buildAudit(registrations, payments, refunds, since, { organizations, packages, addOns });
     if (!audit.ordersBalanced || !audit.paymentsBalanced) fail(label, `buildAudit does not balance (orders ${audit.ordersBalanced}, payments ${audit.paymentsBalanced})`);
     const { value, sheets } = await recalculate(label, buildAuditWorkbook(audit, { label, since }));
     const summary = sheets.Summary;

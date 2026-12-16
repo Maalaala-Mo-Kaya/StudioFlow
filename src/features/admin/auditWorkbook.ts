@@ -258,10 +258,8 @@ export function buildAuditWorkbook(audit: AuditData, period: AuditPeriod, now = 
     'MUA charges', 'MUA discount', 'MUA billed', 'MUA collected', 'MUA still to collect', 'Studio share', 'MUA team share'];
   headerRowStyle(muaSheet, 4);
   const firstMua = 5;
-  /** The studio's share of an order's MUA add-ons, as they were sold (none on a cancelled order). */
-  const shareOf = (order: AuditData['orders'][number]) => (order.cancelled ? 0 : getRegistrationAddOns(order.registration.add_ons)
-    .filter((item) => item.revenue_category === 'mua')
-    .reduce((sum, item) => sum + Math.min(item.studio_share ?? 0, item.amount) * (item.quantity ?? 1), 0));
+  /** The studio's share of an order's MUA add-ons (buildAudit: as sold, none on a cancelled order). */
+  const shareOf = (order: AuditData['orders'][number]) => order.studioShare;
   const muaOrders = audit.orders.filter((order) => revenueTerms(order.registration).mua > 0 || order.revenue.mua !== 0);
   for (const order of muaOrders) {
     const reg = order.registration;

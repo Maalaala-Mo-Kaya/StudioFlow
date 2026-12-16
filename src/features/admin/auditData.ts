@@ -1,5 +1,6 @@
-import type { Organization, Package, PaymentRecord, RefundRecord, Registration, RevenueSplit } from '../../types';
+import type { AddOn, Organization, Package, PaymentRecord, RefundRecord, Registration, RevenueSplit } from '../../types';
 import { isWalkIn } from '../../utils/clientInfo';
+import { getRegistrationAddOns } from '../../utils/registrationAddOns';
 import { countedPayment, emptyRevenue, revenueKeys, revenueMovements, revenuePesos, revenueTerms } from '../../utils/revenue';
 
 /**
@@ -40,6 +41,8 @@ export interface AuditOrder {
   balance: number;
   /** Net paid beyond the total: money owed back to the client (refund due). */
   overpaid: number;
+  /** The studio's share of its MUA add-ons, as sold (0 on a cancelled order). */
+  studioShare: number;
 }
 
 export interface AuditPayment {
@@ -153,8 +156,17 @@ export function buildAudit(
   payments: PaymentRecord[],
   refunds: RefundRecord[] = [],
   since?: string,
-  catalog: { organizations?: Organization[]; packages?: Package[] } = {},
+  catalog: { organizations?: Organization[]; packages?: Package[]; addOns?: AddOn[] } = {},
 ): AuditData {
+  // The share sold on the order; orders sold before shares were kept on them use the catalog's now
+  // (the server's rule, studio_pricing.js studioShareCents).
+  const catalogShare = new Map((catalog.addOns ?? []).map((add) => [add.id, Number(add.studio_share) || 0]));
+  const studioShare = (reg: Registration) => getRegistrationAddOns(reg.add_ons)
+    .filter((item) => item.revenue_category === 'mua')
+    .reduce((sum, item) => {
+      const share = Number.isFinite(item.studio_share) ? item.studio_share! : catalogShare.get(item.id ?? '') ?? 0;
+      return sum + Math.max(0, Math.min(cents(share), cents(item.amount))) * (item.quantity ?? 1);
+    }, 0);
   const regById = new Map(registrations.map((reg) => [reg.id, reg]));
   const groupByOrder = <T extends { registration: string }>(rows: T[]) => {
     const groups = new Map<string, T[]>();
@@ -191,6 +203,7 @@ export function buildAudit(
         billed: cancelled ? Math.max(0, net) : total,
         balance: cancelled ? 0 : Math.max(0, total - net),
         overpaid: cancelled ? 0 : Math.max(0, net - total),
+        studioShare: cancelled ? 0 : studioShare(registration),
       };
     });
   const periodOrderIds = new Set(orderRows.map(({ registration }) => registration.id));
@@ -323,7 +336,7 @@ export function buildAudit(
     since,
     orders: orderRows.map((row) => ({
       ...row, total: pesos(row.total), billed: pesos(row.billed), paid: pesos(row.paid), refunded: pesos(row.refunded),
-      net: pesos(row.net), balance: pesos(row.balance), overpaid: pesos(row.overpaid),
+      net: pesos(row.net), balance: pesos(row.balance), overpaid: pesos(row.overpaid), studioShare: pesos(row.studioShare),
       discountCredit: pesos(orderCredits.get(row.registration.id) ?? 0),
       operationalCollected: pesos(row.net + (orderCredits.get(row.registration.id) ?? 0)),
       revenue: revenuePesos(row.revenue),

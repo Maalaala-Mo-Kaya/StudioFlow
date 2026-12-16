@@ -211,8 +211,8 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
 
   // Same rules as the cards and the Audit Export (auditData.ts), for the chosen period.
   const audit = useMemo(
-    () => view === 'overview' ? buildAudit(registrations, payments, refunds, since, { organizations, packages }) : undefined,
-    [view, registrations, payments, refunds, since, organizations, packages],
+    () => view === 'overview' ? buildAudit(registrations, payments, refunds, since, { organizations, packages, addOns }) : undefined,
+    [view, registrations, payments, refunds, since, organizations, packages, addOns],
   );
   const isReconciled = audit?.ordersBalanced && audit.paymentsBalanced;
   // School and package groups report Studio activity only.
