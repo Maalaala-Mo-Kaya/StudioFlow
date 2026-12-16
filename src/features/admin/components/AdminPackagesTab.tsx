@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Sparkles, Package as PackageIcon, Layers, Box, FileSpreadsheet, FileText, FileDown, Loader2, Search, LayoutGrid, List } from 'lucide-react';
+import { Sparkles, Package as PackageIcon, Layers, Box, Search, LayoutGrid, List } from 'lucide-react';
 import { RecordActionButton, recordActionGroup } from '../../../components/common/RecordActionButton';
 import type { Package, AddOn, RevenueCategory, CatalogItem, CatalogItemInput, ItemPackage, StaffUser } from '../../../types';
 import { formatCurrency } from '../../../utils/formatters';
@@ -287,21 +287,6 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
         ))}
       </div>
 
-      {view === 'packages' && <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-panel border border-line">
-        <span className="flex items-center gap-2 text-[11px] font-black uppercase tracking-wider text-ink">
-          <FileDown className="w-4 h-4 text-gold" /> Export price list
-          <span className="font-sans normal-case font-normal text-neutral-500 tracking-normal">Single items, packages with their contents, and add-ons. Each file is also a backup: Import from File restores the catalog from it.</span>
-        </span>
-        <span className="flex flex-wrap gap-1.5">
-          {([['xlsx', 'Excel', FileSpreadsheet], ['csv', 'CSV', FileText], ['docx', 'Word', FileText]] as const).map(([format, label, Icon]) => (
-            <button key={format} type="button" disabled={!!exporting} onClick={() => void exportPriceList(format)}
-              className="btn-tactile min-h-[34px] px-3 flex items-center gap-1.5 border border-gold text-gold-soft text-[10px] font-black uppercase cursor-pointer hover:bg-gold-wash disabled:opacity-50">
-              {exporting === format ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Icon className="w-3.5 h-3.5" />} {label}
-            </button>
-          ))}
-        </span>
-      </div>}
-
       {view === 'packages' && (
         <div className="space-y-4">
           {building && (
@@ -310,18 +295,9 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
               pkg={building === 'new' ? null : building} onSave={onSavePackage} onSaveItem={onSaveCatalogItem} onSavePose={onSaveItemPackage}
               onClose={() => setBuilding(null)} />
           )}
-          <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-panel border-2 border-line shadow-lux">
-            <p className="font-sans text-xs text-neutral-600 max-w-2xl">
-              Build a package from <b>poses</b> (each with its own sizes and quantities), the frame, unlimited shots, exchanges and freebies.
-              Start from a <b>saved pose</b> or <b>copy another package</b> and change what differs.
-            </p>
-            <button type="button" onClick={() => setBuilding('new')}
-              className="btn-tactile flex items-center gap-1.5 px-4 py-2.5 bg-obsidian text-gold border border-line font-black uppercase tracking-widest cursor-pointer">
-              <Plus className="w-4 h-4" /> Create package
-            </button>
-          </div>
-
-          <PackageCatalog packages={packages} editingId={building && building !== 'new' ? building.id : null}
+          <PackageCatalog packages={packages} onCreate={() => setBuilding('new')}
+            exportControl={<ExportSelect exporting={!!exporting} onExport={(format) => void exportPriceList(format)} />}
+            editingId={building && building !== 'new' ? building.id : null}
             onEdit={(pkg) => { setBuilding(pkg); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
             onDelete={promptDeletePackage}
             onToggleActive={(pkg) => void onTogglePackageActive(pkg.id, pkg.is_active !== false)} />

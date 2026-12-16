@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Gift, LayoutGrid, List, ListChecks, Package as PackageIcon, Search, X } from 'lucide-react';
+import { Gift, LayoutGrid, List, ListChecks, Package as PackageIcon, Search } from 'lucide-react';
 import { RecordActionButton, recordActionGroup } from '../../../components/common/RecordActionButton';
 import { InclusionTreeView } from '../../../components/common/InclusionTreeView';
 import { Modal } from '../../../components/common/Modal';
@@ -12,6 +12,7 @@ import type { PackageKind } from '../useAdminData';
 import { PACKAGE_KIND_LABELS } from '../packageLabels';
 import { packageLevels } from '../../../utils/levelKinds';
 import { MuaRequirementBadge, RevenueBadge } from './PackageFormInputs';
+import { NewButton, ViewButton } from './CatalogToolbar';
 
 type Layout = 'cards' | 'list';
 type StatusFilter = 'all' | 'active' | 'archived';
@@ -25,9 +26,9 @@ const LAYOUT_KEY = 'studioflow-package-catalog-layout';
 
 function savedLayout(): Layout {
   try {
-    return localStorage.getItem(LAYOUT_KEY) === 'list' ? 'list' : 'cards';
+    return localStorage.getItem(LAYOUT_KEY) === 'cards' ? 'cards' : 'list';
   } catch {
-    return 'cards';
+    return 'list';
   }
 }
 
@@ -41,13 +42,16 @@ interface PackageCatalogProps {
   onEdit: (pkg: Package) => void;
   onDelete: (pkg: Package) => void;
   onToggleActive: (pkg: Package) => void;
+  onCreate: () => void;
+  /** The price list export, shown in the toolbar. */
+  exportControl: React.ReactNode;
 }
 
 /**
  * The admin's package list: cards (everything at a glance) or a compact list (many packages; a row opens
  * the package's details in a popup). Search, filters and sort work in both; long lists show a page at a time.
  */
-export const PackageCatalog: React.FC<PackageCatalogProps> = ({ packages, editingId, onEdit, onDelete, onToggleActive }) => {
+export const PackageCatalog: React.FC<PackageCatalogProps> = ({ packages, editingId, onEdit, onDelete, onToggleActive, onCreate, exportControl }) => {
   const [layout, setLayoutState] = useState<Layout>(savedLayout);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<StatusFilter>('all');
@@ -89,38 +93,19 @@ export const PackageCatalog: React.FC<PackageCatalogProps> = ({ packages, editin
   const activeCount = packages.filter(isActive).length;
   const filtering = Boolean(query.trim()) || status !== 'all' || kind !== 'all';
 
-  const select = 'min-h-[34px] border border-line bg-panel px-2 text-[11px] font-bold uppercase cursor-pointer';
+  const select = 'min-h-[38px] max-w-[11rem] border border-line bg-panel px-2 text-[11px] font-bold uppercase cursor-pointer';
   const edit = (pkg: Package) => { setOpenId(null); onEdit(pkg); };
 
   return (
-    <div className="bg-panel border-2 border-line shadow-lux p-5 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b-2 border-line">
-        <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-ink">Package Catalog</h3>
-        <span className="flex items-center gap-2">
-          <span className="font-mono text-[10px] bg-obsidian text-gold px-2 py-0.5 font-bold">
-            {packages.length} Packages · {activeCount} active
-          </span>
-          {/* How the catalog is shown, remembered on this device. */}
-          <span role="radiogroup" aria-label="Show packages as" className="flex border border-line">
-            {([['cards', 'Cards', LayoutGrid], ['list', 'List', List]] as const).map(([value, label, Icon]) => (
-              <button key={value} type="button" role="radio" aria-checked={layout === value} onClick={() => setLayout(value)}
-                className={`min-h-[32px] px-2.5 flex items-center gap-1 text-[10px] font-black uppercase cursor-pointer ${
-                  layout === value ? 'bg-obsidian text-gold' : 'bg-panel text-neutral-600 hover:text-ink'}`}>
-                <Icon className="w-3.5 h-3.5" aria-hidden="true" /> {label}
-              </button>
-            ))}
-          </span>
-        </span>
-      </div>
-
-      {/* Find a package: search, filters and order (shared by both layouts). */}
+    <div className="bg-panel border-2 border-line shadow-lux p-3 sm:p-4 space-y-3">
+      {/* One row: find, filter, order, list or cards, export, add. */}
       <div className="flex flex-wrap items-center gap-2">
-        <label className="relative flex-1 min-w-[200px]">
+        <label className="relative flex-1 min-w-[150px]">
           <span className="sr-only">Search packages</span>
           <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-neutral-500" aria-hidden="true" />
           <input type="search" value={query} placeholder="Search code or name…"
             onChange={(event) => { setQuery(event.target.value); resetPage(); }}
-            className="w-full min-h-[34px] border border-line bg-panel pl-7 pr-2 text-xs" />
+            className="w-full min-h-[38px] border border-line bg-panel pl-7 pr-2 text-xs" />
         </label>
         <select aria-label="Status" value={status} className={select}
           onChange={(event) => { setStatus(event.target.value as StatusFilter); resetPage(); }}>
@@ -140,20 +125,22 @@ export const PackageCatalog: React.FC<PackageCatalogProps> = ({ packages, editin
           <option value="price-asc">Price: low to high</option>
           <option value="price-desc">Price: high to low</option>
         </select>
+        <ViewButton label={layout === 'list' ? 'Card view' : 'List view'} icon={layout === 'list' ? LayoutGrid : List}
+          onClick={() => setLayout(layout === 'list' ? 'cards' : 'list')} />
+        {exportControl}
+        <NewButton label="New package" onClick={onCreate} />
+      </div>
+      <p className="m-0 flex flex-wrap items-center gap-2 text-[11px] text-neutral-600" aria-live="polite">
+        {filtering ? `${filtered.length} of ${packages.length} packages` : `${packages.length} packages · ${activeCount} active`}
         {filtering && (
           <button type="button" onClick={() => { setQuery(''); setStatus('all'); setKind('all'); resetPage(); }}
-            className="min-h-[34px] px-2 flex items-center gap-1 border border-neutral-400 text-[10px] font-bold uppercase cursor-pointer hover:border-line">
-            <X className="w-3 h-3" aria-hidden="true" /> Clear
-          </button>
+            className="underline cursor-pointer">Clear</button>
         )}
-      </div>
-      {filtering && (
-        <p className="text-[11px] text-neutral-600" aria-live="polite">{filtered.length} of {packages.length} packages match.</p>
-      )}
+      </p>
 
       {!filtered.length ? (
         <p className="p-6 text-center border border-dashed border-neutral-400 text-neutral-500">
-          {packages.length ? 'No package matches. Change the search or filters.' : 'No packages yet. Create the first one above.'}
+          {packages.length ? 'No package matches. Change the search or filters.' : 'No packages yet. Press New package.'}
         </p>
       ) : layout === 'cards' ? (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
@@ -298,7 +285,7 @@ const PackageRows: React.FC<{
           const [cover] = packagePhotoUrls(pkg, 'card');
           return (
             <tr key={pkg.id} onClick={() => onOpen(pkg)}
-              className={`border-t border-line cursor-pointer hover:bg-gold-wash ${isActive(pkg) ? '' : 'opacity-60'} ${
+              className={`border-t border-line cursor-pointer hover:bg-gold-wash [&>td]:py-0.5 ${isActive(pkg) ? '' : 'opacity-60'} ${
                 editingId === pkg.id ? 'outline-2 outline-gold -outline-offset-2' : ''}`}>
               <td className="p-1.5"><Cover src={cover} className="w-12 h-9" /></td>
               <td className="p-2 font-black text-gold-soft uppercase whitespace-nowrap">{pkg.code}</td>
