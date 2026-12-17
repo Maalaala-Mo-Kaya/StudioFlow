@@ -209,7 +209,7 @@ export function useAdminData() {
       setNewOrgName('');
       setNewOrgCode('');
       await loadAllData();
-      toast.success(`School "${name}" registered. Add its levels and courses on the right.`);
+      toast.success(`School "${name}" registered. Now add its levels and courses.`);
       return created.id;
     } catch (err) {
       console.error('Failed to add organization:', err);

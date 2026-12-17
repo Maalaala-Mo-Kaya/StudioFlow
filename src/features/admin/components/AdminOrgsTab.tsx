@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
-import { AlertTriangle, Building, GraduationCap } from 'lucide-react';
+import { AlertTriangle, Building, GraduationCap, LayoutGrid, List, Search } from 'lucide-react';
 import { RecordActionButton, recordActionGroup } from '../../../components/common/RecordActionButton';
 import { Modal } from '../../../components/common/Modal';
-import { ListPager, ListSearch } from '../../../components/common/ListPager';
+import { ListPager } from '../../../components/common/ListPager';
+import { useSavedLayout } from '../../../hooks/useSavedLayout';
+import { NewButton, ViewButton } from './CatalogToolbar';
 import { usePagedList } from '../../../hooks/usePagedList';
 import type { Organization, Level, Course, SchoolCourse, AssignSchoolCourse } from '../../../types';
 import { ConfirmModal } from '../../../components/common/ConfirmModal';
@@ -34,10 +36,9 @@ interface AdminOrgsTabProps {
   onSetSections: (assignmentId: string, sections: string[]) => Promise<void>;
 }
 
-
 /**
- * Admin → Schools & Courses: the schools the studio shoots for. Each school card shows its levels and
- * how many courses / strands each has; "Levels & courses" opens one school's setup in a popup.
+ * Admin → Schools & Courses: the schools the studio shoots for, as a list or cards. Each shows its levels
+ * and how many courses / grades each has; "Levels & courses" opens one school's setup in a popup.
  */
 export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
   organizations, levels, courses, schoolCourses, courseCatalogStatus,
@@ -57,6 +58,9 @@ export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
   const [editOrgAskLook, setEditOrgAskLook] = useState(true);
   const editingOrg = organizations.find((school) => school.id === editingOrgId);
   const [deleting, setDeleting] = useState<Organization | null>(null);
+  const [layout, toggleLayout] = useSavedLayout('studioflow-schools-layout');
+  const [adding, setAdding] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   /** A school's levels with their course counts, in the school's level order. */
   const levelsOf = (schoolId: string) => levels
@@ -84,11 +88,77 @@ export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
 
   // A new school opens its levels & courses right away: it can't be picked at the kiosk without them.
   const handleRegisterSchool = async (e: React.FormEvent) => {
-    const id = await onAddOrg(e);
-    if (id) setOpenSchoolId(id);
+    setSaving(true);
+    try {
+      const id = await onAddOrg(e);
+      if (id) {
+        setAdding(false);
+        setOpenSchoolId(id);
+      }
+    } finally {
+      setSaving(false);
+    }
   };
 
   const field = 'w-full min-h-10 px-3 bg-panel border border-neutral-400 font-sans text-sm text-ink';
+
+  // The parts of a school, laid out as a list row or a card.
+  const nameOf = (school: Organization) => (
+    <div className="min-w-0">
+      <h4 className="m-0 font-sans text-sm font-black uppercase text-ink wrap-break-word">{school.name}</h4>
+      <span className="mt-1 inline-flex flex-wrap gap-1.5">
+        <span className="bg-obsidian px-1.5 py-0.5 font-mono text-[10px] uppercase text-gold">{school.code || 'No code'}</span>
+        {school.makeup_look_off && (
+          <span className="border border-neutral-400 px-1.5 py-0.5 text-[9px] uppercase text-neutral-500"
+            title="The kiosk does not ask this school's students for a preferred makeup look">No look question</span>
+        )}
+      </span>
+    </div>
+  );
+  const levelChips = (school: Organization) => {
+    const schoolLevels = levelsOf(school.id);
+    const ready = schoolLevels.some(({ level, count }) => count > 0 || level.no_course);
+    return (
+      <div className="flex min-w-0 flex-wrap gap-1.5 font-sans">
+        {schoolLevels.map(({ level, count }) => (
+          <span key={level.id} className={`border px-2 py-1 text-[11px] ${count || level.no_course ? 'border-line bg-panel text-ink' : 'border-red-300 bg-red-50 text-red-800'}`}>
+            <b>{level.name}</b> · {level.no_course ? 'section only'
+              : `${count} ${levelNoun(level.name)}${count === 1 ? '' : 's'}`}
+          </span>
+        ))}
+        {!ready && (
+          <span className="flex items-center gap-1.5 border border-amber-400 bg-amber-50 px-2 py-1 text-[11px] text-amber-900">
+            <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+            {schoolLevels.length ? 'Add a course so students can pick this school.' : 'No levels yet: students can’t pick this school.'}
+          </span>
+        )}
+      </div>
+    );
+  };
+  const statusButton = (school: Organization) => {
+    const active = school.is_active !== false;
+    return (
+      <button type="button" onClick={() => void onToggleOrgActive(school.id, active)}
+        title={active ? 'Shown at the kiosk. Click to archive (hide it from the kiosk).' : 'Hidden from the kiosk. Click to make it active again.'}
+        className={`px-2 py-0.5 text-[10px] font-bold uppercase border cursor-pointer ${active ? 'bg-emerald-100 text-emerald-800 border-emerald-400' : 'bg-neutral-200 text-neutral-600 border-neutral-400'}`}>
+        {active ? 'Active' : 'Archived'}
+      </button>
+    );
+  };
+  const recordButtons = (school: Organization) => (
+    <span className={recordActionGroup}>
+      <RecordActionButton variant="edit" recordName={school.name} onClick={() => startEditOrg(school)} />
+      <RecordActionButton variant="delete" recordName={school.name} onClick={() => setDeleting(school)} />
+    </span>
+  );
+  const setupButton = (school: Organization, extra: string) => (
+    <button type="button" onClick={() => setOpenSchoolId(school.id)}
+      className={`btn-tactile inline-flex min-h-10 items-center justify-center gap-2 whitespace-nowrap bg-gold px-4 text-[11px] font-black uppercase tracking-wider text-on-gold cursor-pointer ${extra}`}>
+      <GraduationCap className="size-4" aria-hidden="true" /> Levels &amp; courses
+    </button>
+  );
+  const tone = (school: Organization) => (school.is_active !== false ? 'bg-canvas' : 'bg-neutral-100 opacity-70');
+  const columns = 'xl:grid xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_5.5rem_17.5rem] xl:items-center xl:gap-3';
 
   return (
     <div className="space-y-6 animate-enter font-mono text-xs">
@@ -99,7 +169,7 @@ export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
         </h3>
         <ol className="m-0 grid list-none gap-3 p-0 text-xs text-neutral-700 md:grid-cols-3">
           {[
-            ['Add the school', 'Its name and short code, e.g. University of San Carlos · USC.'],
+            ['Add the school', 'Press New school: its name and short code, e.g. University of San Carlos · USC.'],
             ['Add its levels', 'Open “Levels & courses” on the school and add College, Senior High School, or any other level it has.'],
             ['Add the courses / strands', 'For each level, tap + on the courses it offers (BSIT, BSN…) or the strands for Senior High (STEM, ABM…). Elementary and Junior High have grades (Grade 1…).'],
           ].map(([title, text], index) => (
@@ -122,80 +192,57 @@ export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
           </span>
         </h3>
 
-        <form onSubmit={(event) => void handleRegisterSchool(event)} className="grid gap-3 border-2 border-line bg-canvas p-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] sm:items-end">
-          <label className="block text-[10px] font-black uppercase">
-            School name<span className="text-red-600"> *</span>
-            <input type="text" required placeholder="e.g. University of San Carlos" value={newOrgName}
-              onChange={(e) => onNewOrgNameChange(e.target.value)} className={`${field} mt-1 font-semibold`} />
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="relative min-w-48 flex-1">
+            <span className="sr-only">Search schools by name or code</span>
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-500" />
+            <input type="search" value={schoolPager.query} onChange={(event) => schoolPager.setQuery(event.target.value)}
+              placeholder="Search name or code" className={`${field} pl-9`} />
           </label>
-          <label className="block text-[10px] font-black uppercase">
-            Short code <span className="font-normal normal-case text-neutral-500">(optional)</span>
-            <input type="text" placeholder="e.g. USC" value={newOrgCode}
-              onChange={(e) => onNewOrgCodeChange(e.target.value)} className={`${field} mt-1 font-mono font-bold uppercase`} />
-          </label>
-          <button type="submit" className="btn-tactile min-h-10 px-4 bg-obsidian text-gold font-black uppercase tracking-wider cursor-pointer">
-            + Add school
-          </button>
-        </form>
-
-        <ListSearch pager={schoolPager} label="Search schools by name or code" />
-        {organizations.length === 0 && (
-          <p className="m-0 border border-dashed border-line p-6 text-center font-sans text-neutral-600">No schools yet. Add the first one above.</p>
-        )}
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-          {schoolPager.items.map((school) => {
-            const active = school.is_active !== false;
-            const schoolLevels = levelsOf(school.id);
-            const ready = schoolLevels.some(({ level, count }) => count > 0 || level.no_course);
-            return (
-              <article key={school.id} className={`flex flex-col gap-3 border-2 p-4 ${active ? 'border-line bg-canvas' : 'border-neutral-300 bg-neutral-100 opacity-70'}`}>
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <h4 className="m-0 font-sans text-sm font-black uppercase text-ink wrap-break-word">{school.name}</h4>
-                    <span className="mt-1 inline-flex flex-wrap gap-1.5">
-                      <span className="bg-obsidian px-1.5 py-0.5 font-mono text-[10px] uppercase text-gold">{school.code || 'No code'}</span>
-                      {school.makeup_look_off && (
-                        <span className="border border-neutral-400 px-1.5 py-0.5 text-[9px] uppercase text-neutral-500"
-                          title="The kiosk does not ask this school's students for a preferred makeup look">No look question</span>
-                      )}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button type="button" onClick={() => void onToggleOrgActive(school.id, active)}
-                      title={active ? 'Shown at the kiosk. Click to archive (hide it from the kiosk).' : 'Hidden from the kiosk. Click to make it active again.'}
-                      className={`px-2 py-0.5 text-[10px] font-bold uppercase border cursor-pointer ${active ? 'bg-emerald-100 text-emerald-800 border-emerald-400' : 'bg-neutral-200 text-neutral-600 border-neutral-400'}`}>
-                      {active ? 'Active' : 'Archived'}
-                    </button>
-                    <span className={recordActionGroup}>
-                      <RecordActionButton variant="edit" recordName={school.name} onClick={() => startEditOrg(school)} />
-                      <RecordActionButton variant="delete" recordName={school.name} onClick={() => setDeleting(school)} />
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap gap-1.5 font-sans">
-                  {schoolLevels.map(({ level, count }) => (
-                    <span key={level.id} className={`border px-2 py-1 text-[11px] ${count || level.no_course ? 'border-line bg-panel text-ink' : 'border-red-300 bg-red-50 text-red-800'}`}>
-                      <b>{level.name}</b> · {level.no_course ? 'section only'
-                        : `${count} ${levelNoun(level.name)}${count === 1 ? '' : 's'}`}
-                    </span>
-                  ))}
-                  {!ready && (
-                    <span className="flex items-center gap-1.5 border border-amber-400 bg-amber-50 px-2 py-1 text-[11px] text-amber-900">
-                      <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
-                      {schoolLevels.length ? 'Add a course so students can pick this school.' : 'No levels yet: students can’t pick this school.'}
-                    </span>
-                  )}
-                </div>
-
-                <button type="button" onClick={() => setOpenSchoolId(school.id)}
-                  className="btn-tactile mt-auto inline-flex min-h-10 items-center justify-center gap-2 bg-gold px-4 text-[11px] font-black uppercase tracking-wider text-on-gold cursor-pointer">
-                  <GraduationCap className="size-4" aria-hidden="true" /> Levels &amp; courses
-                </button>
-              </article>
-            );
-          })}
+          <ViewButton label={layout === 'list' ? 'Card view' : 'List view'} icon={layout === 'list' ? LayoutGrid : List} onClick={toggleLayout} />
+          <NewButton label="New school" onClick={() => setAdding(true)} />
         </div>
+
+        {organizations.length === 0 && (
+          <p className="m-0 border border-dashed border-line p-6 text-center font-sans text-neutral-600">No schools yet. Press New school.</p>
+        )}
+        {layout === 'list' && schoolPager.items.length > 0 && (
+          <div className="border-2 border-line">
+            <div aria-hidden="true" className={`${columns} hidden! xl:grid! border-b-2 border-line px-3 py-2 text-[10px] font-black uppercase tracking-wider text-neutral-600`}>
+              <span>School</span><span>Levels</span><span>Status</span><span />
+            </div>
+            <ul className="m-0 list-none divide-y divide-line p-0">
+              {schoolPager.items.map((school) => (
+                <li key={school.id} className={`flex flex-col gap-2 p-3 ${columns} ${tone(school)}`}>
+                  {nameOf(school)}
+                  {levelChips(school)}
+                  <span>{statusButton(school)}</span>
+                  <span className="flex flex-wrap items-center gap-2 xl:justify-end">
+                    {setupButton(school, '')}
+                    {recordButtons(school)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {layout === 'cards' && (
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            {schoolPager.items.map((school) => (
+              <article key={school.id} className={`flex flex-col gap-3 border-2 border-line p-4 ${tone(school)}`}>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  {nameOf(school)}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {statusButton(school)}
+                    {recordButtons(school)}
+                  </div>
+                </div>
+                {levelChips(school)}
+                {setupButton(school, 'mt-auto')}
+              </article>
+            ))}
+          </div>
+        )}
         <ListPager pager={schoolPager} noun="schools" />
       </section>
 
@@ -204,6 +251,28 @@ export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
           courseCatalogStatus={courseCatalogStatus} onAddCourse={onAddCourse} onUpdateCourse={onUpdateCourse}
           onRemoveCourse={onRemoveCourse} onRemoveLevel={onRemoveLevel}
           onAddLevel={onAddLevel} onSetLevel={onSetLevel} onSetSections={onSetSections} onClose={() => setOpenSchoolId(null)} />
+      )}
+
+      {adding && (
+        <Modal title="New school" subtitle="Its levels and courses open next." icon={Building} size="md" busy={saving} onClose={() => setAdding(false)}
+          footer={<>
+            <button type="button" onClick={() => setAdding(false)} disabled={saving} className="btn-tactile min-h-10 border border-line px-4 text-xs font-black uppercase cursor-pointer">Cancel</button>
+            <button type="submit" form="new-school-form" disabled={saving || !newOrgName.trim()}
+              className="btn-tactile min-h-10 bg-gold px-4 text-xs font-black uppercase text-on-gold cursor-pointer disabled:opacity-40">{saving ? 'Adding…' : 'Add school'}</button>
+          </>}>
+          <form id="new-school-form" onSubmit={(event) => void handleRegisterSchool(event)} className="space-y-3 text-ink">
+            <label className="block text-[10px] font-black uppercase">
+              School name<span className="text-red-600"> *</span>
+              <input type="text" required autoFocus placeholder="e.g. University of San Carlos" value={newOrgName}
+                onChange={(e) => onNewOrgNameChange(e.target.value)} className={`${field} mt-1 font-semibold`} />
+            </label>
+            <label className="block text-[10px] font-black uppercase">
+              Short code <span className="font-normal normal-case text-neutral-500">(optional)</span>
+              <input type="text" placeholder="e.g. USC" value={newOrgCode}
+                onChange={(e) => onNewOrgCodeChange(e.target.value)} className={`${field} mt-1 font-mono font-bold uppercase`} />
+            </label>
+          </form>
+        </Modal>
       )}
 
       {editingOrg && (
