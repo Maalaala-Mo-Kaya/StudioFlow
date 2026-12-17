@@ -6,6 +6,7 @@ import { Modal } from '../../../components/common/Modal';
 import { TablePagination } from '../../../components/common/TablePagination';
 import { makeQrImage, type QrImage } from '../../../utils/qrImage';
 import { stationButton, stationCard } from '../../workflow/StationLayout';
+import { QrEditor } from './QrEditor';
 import { ManagedQrAddress, QrGraphic, QrPreview } from './QrPreview';
 import {
   deleteQr, destinationHost, listQrs, loadWifiPassword, managedQrUrl, qrError, qrKindLabels, qrTitle,
@@ -95,7 +96,7 @@ function SavedPreview({ record, onEdit }: { record: SavedQr; onEdit: () => void 
   );
 }
 
-export function SavedQrCodes({ onEdit }: { onEdit: (record: SavedQr) => void }) {
+export function SavedQrCodes() {
   const [records, setRecords] = useState<SavedQr[]>([]);
   const [loading, setLoading] = useState(true);
   const [ready, setReady] = useState(false);
@@ -104,6 +105,7 @@ export function SavedQrCodes({ onEdit }: { onEdit: (record: SavedQr) => void }) 
   const [error, setError] = useState('');
   const [selected, setSelected] = useState('');
   const [pending, setPending] = useState('');
+  const [editing, setEditing] = useState<SavedQr | null>(null);
   const [deleting, setDeleting] = useState<SavedQr | null>(null);
   const [page, setPage] = useState(1);
   const pageCount = Math.max(1, Math.ceil(records.length / perPage));
@@ -193,7 +195,7 @@ export function SavedQrCodes({ onEdit }: { onEdit: (record: SavedQr) => void }) 
             </div>
             <div className="flex flex-wrap gap-2" aria-label={`Actions for ${title}`}>
               <button type="button" className={secondary} aria-haspopup="dialog" onClick={() => setSelected(record.id)}><Eye size={15} /> View</button>
-              <button type="button" className={secondary} disabled={!!pending} onClick={() => onEdit(record)}><Pencil size={15} /> Edit</button>
+              <button type="button" className={secondary} disabled={!!pending} aria-haspopup="dialog" onClick={() => setEditing(record)}><Pencil size={15} /> Edit</button>
               {!isWifi && (
                 <button type="button" className={secondary} disabled={!!pending} onClick={() => void toggle(record)}>
                   <Archive size={15} /> {record.disabled ? 'Enable' : 'Disable'}
@@ -209,7 +211,15 @@ export function SavedQrCodes({ onEdit }: { onEdit: (record: SavedQr) => void }) 
         next={currentPage < pageCount ? () => setPage(currentPage + 1) : undefined} />}
       {viewing && (
         <Modal title={qrTitle(viewing.kind, viewing.name)} subtitle={qrKindLabels[viewing.kind]} icon={QrCode} size="md" onClose={() => setSelected('')}>
-          <SavedPreview key={viewing.id} record={viewing} onEdit={() => onEdit(viewing)} />
+          <SavedPreview key={viewing.id} record={viewing} onEdit={() => { setSelected(''); setEditing(viewing); }} />
+        </Modal>
+      )}
+      {editing && (
+        // Only ✕ and Done close it: a stray click or Esc would lose what was typed.
+        <Modal title={`Edit ${qrTitle(editing.kind, editing.name)}`} subtitle={qrKindLabels[editing.kind]} icon={Pencil}
+          size="xl" dismissable={false} onClose={() => { setEditing(null); refresh(); }}
+          footer={<button type="button" className={stationButton} onClick={() => { setEditing(null); refresh(); }}>Done</button>}>
+          <QrEditor key={editing.id} record={editing} />
         </Modal>
       )}
       <ConfirmModal isOpen={!!deleting} title="Delete QR Code" confirmText="Delete" isDestructive

@@ -27,10 +27,10 @@ function Field({ id, title, children }: { id: string; title: string; children: R
   );
 }
 
-export function QrEditor({ record, onCancel, onNew }: {
+export function QrEditor({ record, onNew }: {
+  /** A saved code being edited (in the Saved QR codes popup); null for a new one. */
   record: SavedQr | null;
-  onCancel: () => void;
-  onNew: () => void;
+  onNew?: () => void;
 }) {
   const [kind, setKind] = useState<QrKind>(record?.kind ?? 'direct');
   const [name, setName] = useState(record?.name ?? '');
@@ -166,12 +166,7 @@ export function QrEditor({ record, onCancel, onNew }: {
 
   return (
     <div className="space-y-4">
-      {record ? (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-black text-ink">Edit {qrTitle(record.kind, record.name)}</h2>
-          <button type="button" className={secondary} onClick={onCancel} disabled={busy}>Back to Saved QR Codes</button>
-        </div>
-      ) : (
+      {!record && (
         <>
           {saved && (
             <button type="button" className={secondary} onClick={onNew} disabled={busy}>New QR Code</button>
