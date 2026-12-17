@@ -9,14 +9,13 @@ import { ALL_COURSES, catalogForLevel, STANDARD_LEVELS } from '../../../constant
 import { CourseAutocomplete } from './CourseAutocomplete';
 import { CourseQuickAdd, type QuickAddChoice } from './CourseQuickAdd';
 import { parseSectionList, SECTION_MAX, sectionProblem } from '../../../utils/sections';
+import { levelNoun } from '../../../utils/levelNoun';
+import { LevelSections } from './LevelSections';
 
 const catalogKey = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
 const tidy = (value: string) => value.trim().replace(/\s+/g, ' ');
-/** "Strands" for Senior High, "courses" for everything else. */
-const courseWord = (levelName: string, count = 2) => {
-  const strand = /senior high|shs|grade 1[12]/i.test(levelName);
-  return strand ? (count === 1 ? 'strand' : 'strands') : (count === 1 ? 'course' : 'courses');
-};
+/** "grades" for Elementary, "strands" for Senior High, "courses" for College… */
+const courseWord = (levelName: string, count = 2) => levelNoun(levelName) + (count === 1 ? '' : 's');
 
 interface SchoolCoursesModalProps {
   school: Organization;
@@ -30,6 +29,9 @@ interface SchoolCoursesModalProps {
   onRemoveLevel: (levelId: string) => Promise<void>;
   /** The sections of a course here (the kiosk lists them; FOR EDITS files clients by them). */
   onSetSections: (assignmentId: string, sections: string[]) => Promise<void>;
+  /** Adds a level with no courses, and returns its id. */
+  onAddLevel: (schoolId: string, name: string) => Promise<string>;
+  onSetLevel: (levelId: string, changes: { noCourse?: boolean; sections?: string[] }) => Promise<void>;
   onClose: () => void;
 }
 
@@ -39,7 +41,7 @@ interface SchoolCoursesModalProps {
  * first course (a level with nothing to pick would only confuse students at the kiosk).
  */
 export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
-  school, levels, courses, schoolCourses, courseCatalogStatus, onAddCourse, onUpdateCourse, onRemoveCourse, onRemoveLevel, onSetSections, onClose,
+  school, levels, courses, schoolCourses, courseCatalogStatus, onAddCourse, onUpdateCourse, onRemoveCourse, onRemoveLevel, onSetSections, onAddLevel, onSetLevel, onClose,
 }) => {
   const { toast } = useToast();
   const schoolLevels = levels.filter((level) => level.organization === school.id)
@@ -74,9 +76,34 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
     const clean = tidy(name);
     if (!clean) return;
     const existing = schoolLevels.find((level) => catalogKey(level.name) === catalogKey(clean));
-    setActive(existing ? { id: existing.id, name: existing.name } : { name: clean });
     setPicking(false);
     setOtherName('');
+    if (existing) setActive({ id: existing.id, name: existing.name });
+    else setActive({ name: clean });
+  };
+  // A level whose students pick only a section is saved at once: there is no first course to save it with.
+  const addFreeLevel = async (name: string) => {
+    try {
+      const id = await onAddLevel(school.id, name);
+      setActive({ id, name });
+      toast.success(`${name} added to ${school.code || school.name}. Its students pick only a section.`);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Could not add the level.');
+    }
+  };
+  const free = !!activeLevel?.no_course;
+  const [switching, setSwitching] = useState(false);
+  // "Students pick a course / strand / grade": off for a new level saves it at once, with none.
+  const setPicksCourse = async (picks: boolean) => {
+    setSwitching(true);
+    try {
+      if (activeLevel) await onSetLevel(activeLevel.id, { noCourse: !picks });
+      else if (!picks) await addFreeLevel(activeName);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Could not change the level.');
+    } finally {
+      setSwitching(false);
+    }
   };
 
   // Which courses may be added to this level (a course already used at another level of any school
@@ -150,6 +177,20 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
     }
   };
 
+  // Grades and kinder levels are a short fixed set: added in one tap, with one message.
+  const addAll = async (choices: QuickAddChoice[]) => {
+    let done = 0;
+    try {
+      for (const choice of choices) {
+        await onAddCourse({ schoolId: school.id, ...target, name: choice.name, code: choice.code, courseId: choice.courseId });
+        done += 1;
+      }
+      added(`${done} ${courseWord(activeName, done)}`);
+    } catch (err: unknown) {
+      toast.error(`${done} added. ${err instanceof Error ? err.message : 'Could not add the rest.'}`);
+    }
+  };
+
   const openCreate = (search: string) => {
     // One short word reads as a code ("BSHRM"); anything else as the name.
     const isCode = /^[a-z0-9-]{2,12}$/i.test(search) && (search === search.toUpperCase() || search.length <= 6);
@@ -195,6 +236,8 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
   };
 
   const word = courseWord(activeName);
+  const wordLabel = word[0].toUpperCase() + word.slice(1);
+  const fixedSet = ['grade', 'kinder level'].includes(levelNoun(activeName));
   const step = 'flex size-6 shrink-0 items-center justify-center bg-gold font-mono text-[11px] font-black text-on-gold';
 
   return (
@@ -217,8 +260,8 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
                   onClick={() => { setActive({ id: level.id, name: level.name }); setPicking(false); }}
                   className={`btn-tactile flex min-h-11 items-center justify-between gap-2 border-2 px-3 text-left cursor-pointer ${selected ? 'border-gold bg-gold-wash' : 'border-line bg-canvas hover:border-gold'}`}>
                   <span className="font-black uppercase text-ink">{level.name}</span>
-                  <span className={`font-mono text-[10px] ${count ? 'text-gold-soft' : 'font-bold text-red-700'}`}>
-                    {count ? `${count} ${courseWord(level.name, count)}` : `no ${courseWord(level.name)}`}
+                  <span className={`font-mono text-[10px] ${count || level.no_course ? 'text-gold-soft' : 'font-bold text-red-700'}`}>
+                    {level.no_course ? 'section only' : count ? `${count} ${courseWord(level.name, count)}` : `no ${courseWord(level.name)}`}
                   </span>
                 </button>
               );
@@ -261,7 +304,7 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
             </div>
           )}
           <p className="m-0 text-[10px] leading-snug text-neutral-500">
-            A level shows at the kiosk once it has at least one {courseWord('', 1)}. To take only College or only Senior High at the kiosk,
+            A level shows at the kiosk once it has something to pick (a course, strand or grade), or asks only the section. To take only College or only Senior High at the kiosk,
             use Client Types &amp; Sessions → School levels at the kiosk.
           </p>
         </section>
@@ -273,7 +316,7 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
           ) : (<>
             <div>
               <h4 id="courses-title" className="m-0 flex items-center gap-2 text-[11px] font-black uppercase tracking-wider text-ink">
-                <span className={step}>2</span> {word} for {activeName}
+                <span className={step}>2</span> {free ? 'Sections of' : `${wordLabel} for`} {activeName}
                 {activeLevel && (
                   <button type="button" onClick={() => setRemovingLevel(true)}
                     className="btn-tactile ml-auto min-h-8 border border-red-600 px-2.5 text-[10px] font-black uppercase text-red-700 cursor-pointer">
@@ -281,12 +324,25 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
                   </button>
                 )}
               </h4>
+              <label className="mt-2 flex cursor-pointer items-center gap-2 text-[11px] font-bold text-ink">
+                <input type="checkbox" className="size-4 accent-gold" checked={!free}
+                  disabled={switching || (!free && levelCourses.length > 0)}
+                  onChange={(event) => void setPicksCourse(event.target.checked)} />
+                Students pick a {courseWord(activeName, 1)}
+                {!free && levelCourses.length > 0 && (
+                  <span className="font-normal text-neutral-600">(remove its {word} to turn this off)</span>
+                )}
+              </label>
               {isNewLevel && (
                 <p className="m-0 mt-1.5 border border-amber-400 bg-amber-50 p-2 text-[11px] text-amber-900">
                   <b>{activeName}</b> is saved as a level of this school when you add its first {courseWord(activeName, 1)} below.
                 </p>
               )}
             </div>
+            {free && activeLevel ? (
+              <LevelSections key={activeLevel.id} name={activeName} sections={activeLevel.sections ?? []}
+                onSave={(sections) => onSetLevel(activeLevel.id, { sections })} />
+            ) : (<>
             <div role="group" aria-label={`${word} of ${activeName}`} className="flex flex-wrap gap-2">
               {([['offered', `Offered here (${levelCourses.length})`], ['add', `Add ${word}`]] as const).map(([tab, label]) => (
                 <button key={tab} type="button" aria-pressed={view.tab === tab} onClick={() => setView({ level: activeKey, tab })}
@@ -335,10 +391,12 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
                 addedIds={new Set(levelCourses.map(({ course }) => course.id))}
                 disabled={courseCatalogStatus !== 'ready'}
                 onAdd={quickAdd}
+                onAddAll={fixedSet ? addAll : undefined}
                 onCreate={openCreate}
                 word={courseWord(activeName, 1)}
               />
             )}
+            </>)}
           </>)}
         </section>
       </div>
@@ -357,7 +415,7 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
           {/* Tall enough for the suggestions that drop under a field. */}
           <form id="new-course-form" onSubmit={(event) => { event.preventDefault(); void createCourse(false); }} className="min-h-72 space-y-3 font-sans text-xs">
             <p className="m-0 text-[11px] text-neutral-600">
-              The full name and its short code, e.g. “Bachelor of Science in Hotel and Restaurant Management” and “BSHRM”.
+              The full name and its short code, e.g. {fixedSet ? '“Grade 1” and “G1”' : '“Bachelor of Science in Hotel and Restaurant Management” and “BSHRM”'}.
             </p>
             <CourseAutocomplete field="name" value={name} courses={searchable} status={courseCatalogStatus}
               onChange={(value) => { setChosenId(undefined); setName(value); }}

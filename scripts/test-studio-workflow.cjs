@@ -4209,6 +4209,62 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.equal((await registrations(picked, admin, { course: course.id, section: 'x-1' })).payload.section, 'X-1');
   });
 
+  await t.test('levels with no course: no course asked, only a section; filed by level and section', async () => {
+    const addLevel = (name, token = admin, status = 201) =>
+      send(api + '/levels', { method: 'POST', token, status, body: { schoolId: school.id, name } }).then((r) => r.payload);
+    const setLevel = (id, body, status = 200, token = admin) =>
+      send(`${api}/levels/${id}/settings`, { method: 'POST', token, body, status }).then((r) => r.payload);
+    await addLevel('Junior High School', cashier, 403);
+    const junior = await addLevel(' Junior High  School ');
+    assert.deepEqual([junior.name, junior.no_course], ['Junior High School', true]);
+    await addLevel('junior high school', admin, 400);
+    await send(api + '/school-courses', { method: 'POST', token: admin, status: 400,
+      body: { schoolId: school.id, levelName: 'Junior High School', name: 'Never', code: 'NEVER' } });
+    // A level that has courses keeps asking for one.
+    await setLevel(level.id, { noCourse: true }, 400);
+    await setLevel(junior.id, { sections: ['X'] }, 403, cashier);
+    await setLevel(junior.id, { sections: ['Ro/sal'] }, 400);
+    assert.deepEqual((await setLevel(junior.id, { sections: ['Rosal', ' sampaguita '] })).sections, ['ROSAL', 'SAMPAGUITA']);
+    const listed = (await registrationCatalog()).levels.find((item) => item.id === junior.id);
+    assert.deepEqual([listed.no_course, listed.sections], [true, ['ROSAL', 'SAMPAGUITA']]);
+
+    // No course asked (one sent anyway is dropped); the section is from the level's list.
+    const fields = { level: junior.id, course: '' };
+    await register(standard, [], 400, { ...fields, section: '' });
+    await register(standard, [], 400, { ...fields, section: 'ILANG' });
+    await register(standard, [], 400, { course: '' });
+    assert.equal((await register(standard, [], 200, { level: junior.id, section: 'Rosal' })).course, '');
+    const pupil = await register(standard, [], 200, { ...fields, section: 'rosal', family_name: 'Pupil', given_name: 'Ana' });
+    assert.deepEqual([pupil.course, pupil.section], ['', 'ROSAL']);
+    assert.equal((await registrations(pupil, admin, { section: 'Sampaguita' })).payload.section, 'SAMPAGUITA');
+    await registrations(pupil, admin, { section: 'ILANG' }, 400);
+    const counterEdit = await registrations(pupil, cashier, {
+      cashier_edit_version: (await registrations(pupil)).payload.updated, section: 'rosal',
+    });
+    assert.deepEqual([counterEdit.payload.section, counterEdit.payload.course], ['ROSAL', '']);
+    await registrations(pupil, admin, { section: 'Sampaguita' });
+    // A College client moved to a level with no course loses the course and needs one of its sections.
+    const mover = await register(standard);
+    await registrations(mover, admin, { level: junior.id }, 400);
+    const moved = (await registrations(mover, admin, { level: junior.id, section: 'Rosal' })).payload;
+    assert.deepEqual([moved.course, moved.section], ['', 'ROSAL']);
+    // A school whose only level has no course is still offered at the kiosk.
+    const kinder = await create('organizations', { code: 'KIDS', name: 'Kids Only', is_active: true });
+    await send(api + '/levels', { method: 'POST', token: admin, status: 201, body: { schoolId: kinder.id, name: 'Kindergarten' } });
+    assert.ok((await registrationCatalog()).organizations.some((item) => item.id === kinder.id));
+
+    await pay(pupil, pupil.balance, 'full');
+    const folderPath = (await send(`${api}/photo-folder/${pupil.id}`, { method: 'POST', token: photographer })).payload.path;
+    assert.ok(folderPath.includes('Junior High School'), folderPath);
+    await writeFile(join(folderPath, 'only.png'), png);
+    await send(`${api}/photography-done/${pupil.id}`, { method: 'POST', token: chooser.token, body: { done: true } });
+    const opened = (await send(`${api}/chooser/${pupil.id}/open`, { method: 'POST', token: chooser.token })).payload;
+    await send(`${api}/chooser/${pupil.id}/confirm`, { method: 'POST', token: chooser.token,
+      body: { version: opened.version, requestId: randomUUID(), selected: [opened.photos[0].id] } });
+    const sent = (await send(`${api}/for-edits/${pupil.id}/send`, { method: 'POST', token: chooser.token })).payload;
+    assert.deepEqual(sent.folder.split('/').slice(1, -1), ['WORKFLOW ACADEMY', 'JUNIOR HIGH SCHOOL', 'SAMPAGUITA']);
+  });
+
   await t.test('expenses: cashier drawer cash comes off the day close, admin records any, never deleted', async () => {
     const me = (await login('cashier', 'password123')).record;
     const myDay = async () => (await send(api + '/day-close', { token: cashier })).payload;

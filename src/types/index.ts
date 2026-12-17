@@ -62,6 +62,10 @@ export interface Level {
   organization: string;
   name: string;
   order?: number;
+  /** Students of this level pick no course or strand (Elementary…), only a section. */
+  no_course?: boolean;
+  /** The sections of a level with no courses, in capitals. */
+  sections?: string[];
 }
 
 export interface Course {

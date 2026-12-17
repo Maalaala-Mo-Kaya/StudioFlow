@@ -76,7 +76,10 @@ function validateAcademicAndSession(app, record, before) {
     const school = record.getString("organization");
     const level = record.getString("level");
     const course = record.getString("course");
-    if (!find("school_courses", "school_id = {:school} && level = {:level} && course_id = {:course}", { school, level, course })
+    const free = require(__hooks + "/studio_sections.js").courseFree(app, level)
+      && !!find("levels", "id = {:level} && organization = {:school}", { level, school });
+    if (free) record.set("course", "");
+    if ((!free && !find("school_courses", "school_id = {:school} && level = {:level} && course_id = {:course}", { school, level, course }))
       || (changed("organization") && !find("organizations", "id = {:school} && is_active = true", { school }))) {
       throw new BadRequestError("Choose a course offered by the selected school and academic level.");
     }

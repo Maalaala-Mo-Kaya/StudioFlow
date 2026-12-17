@@ -548,6 +548,18 @@ export function useAdminData() {
     await loadAllData();
   };
 
+  /** A level with no courses is added on its own (others are made with their first course). */
+  const handleAddLevel = async (schoolId: string, name: string) => {
+    const level = await pb.send<Level>('/api/studioflow/levels', { method: 'POST', body: { schoolId, name } });
+    await loadAllData();
+    return level.id;
+  };
+
+  const handleSetLevel = async (levelId: string, changes: { noCourse?: boolean; sections?: string[] }) => {
+    await pb.send(`/api/studioflow/levels/${encodeURIComponent(levelId)}/settings`, { method: 'POST', body: changes });
+    await loadAllData();
+  };
+
   /** The sections of a course at a school and level (the kiosk lists them; FOR EDITS files by them). */
   const handleSetCourseSections = async (assignmentId: string, sections: string[]) => {
     await pb.send(`/api/studioflow/school-courses/${encodeURIComponent(assignmentId)}/sections`, { method: 'POST', body: { sections } });
@@ -895,6 +907,8 @@ export function useAdminData() {
     handleRemoveCourse,
     handleRemoveLevel,
     handleSetCourseSections,
+    handleAddLevel,
+    handleSetLevel,
     // Package & Add-on Mutations
     handleTogglePackageActive,
     handleDeletePackage,

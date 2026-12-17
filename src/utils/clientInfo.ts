@@ -1,3 +1,4 @@
+import { readsByName } from './levelNoun';
 import type { Registration } from '../types';
 
 /** Walk-in client (family portrait, event...) rather than a school/graduation student. */
@@ -17,7 +18,9 @@ export function clientGroup(reg: Registration, long = false): string {
 export function clientDetail(reg: Registration, long = false): string {
   if (isWalkIn(reg)) return reg.expand?.session_type?.name || 'Session';
   const course = reg.expand?.course;
-  return (long ? course?.name || course?.code : course?.code || course?.name) || reg.course || '';
+  const byName = long || readsByName(reg.expand?.level?.name);
+  return (byName ? course?.name || course?.code : course?.code || course?.name) || reg.course
+    || (reg.expand?.level?.no_course ? reg.expand.level.name : '');
 }
 
 /** One line for lists and cards, e.g. "SJU · BSCS" or "Walk-in · Family Portrait". */

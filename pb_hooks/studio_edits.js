@@ -151,7 +151,9 @@ function folderFor(app, record, leaf) {
     day,
     part(name("organizations", school, "name") || name("organizations", school, "code"), "NO SCHOOL"),
     part(name("levels", record.getString("level"), "name"), "NO LEVEL"),
-    part(name("courses", course, "code") || name("courses", course, "name"), "NO COURSE"),
+    // No course folder for a level that has none: the level is followed by the section.
+    ...(!course && require(__hooks + "/studio_sections.js").courseFree(app, record.getString("level"))
+      ? [] : [part(name("courses", course, "code") || name("courses", course, "name"), "NO COURSE")]),
     part(record.getString("section"), "NO SECTION"),
     leaf,
   ].join("/");

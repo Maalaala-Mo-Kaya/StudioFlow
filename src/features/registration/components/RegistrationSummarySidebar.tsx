@@ -1,3 +1,4 @@
+import { readsByName } from '../../../utils/levelNoun';
 import React from 'react';
 import { ShoppingBag, Check, ShieldCheck } from 'lucide-react';
 import { JobOrderBreakdown } from '../../../components/common/JobOrderBreakdown';
@@ -11,6 +12,8 @@ interface RegistrationSummarySidebarProps {
   organizations: Organization[];
   selectedOrgId: string;
   courses: Course[];
+  /** The chosen level: a grade reads by name, a course by code. */
+  levelName?: string;
   selectedCourseId: string;
   packages: Package[];
   selectedPackageId: string | null;
@@ -36,6 +39,7 @@ export const RegistrationSummarySidebar: React.FC<RegistrationSummarySidebarProp
   organizations,
   selectedOrgId,
   courses,
+  levelName,
   selectedCourseId,
   packages,
   selectedPackageId,
@@ -91,7 +95,7 @@ export const RegistrationSummarySidebar: React.FC<RegistrationSummarySidebarProp
           {fullName || 'Not typed yet'}
         </div>
         <div className="text-[11px] text-neutral-400 truncate">
-          {profileLine ?? ([selectedOrg?.code || selectedOrg?.name, selectedCourse?.code || selectedCourse?.name]
+          {profileLine ?? ([selectedOrg?.code || selectedOrg?.name, readsByName(levelName) ? selectedCourse?.name : selectedCourse?.code || selectedCourse?.name]
             .filter(Boolean).join(' • ') || 'School not chosen yet')}
         </div>
       </div>

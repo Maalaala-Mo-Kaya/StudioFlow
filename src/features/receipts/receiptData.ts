@@ -8,6 +8,7 @@ import type { PaymentRecord, RefundRecord, Registration, StudioSettings } from '
 import { eventDateLabel, isWalkIn } from '../../utils/clientInfo';
 import { discountCents, discountRate, revenueMovements, revenueTerms } from '../../utils/revenue';
 import { withCurrentBalances } from './paymentBalances';
+import { levelLabel, readsByName } from '../../utils/levelNoun';
 
 export interface ReceiptData {
   registration: Registration;
@@ -74,6 +75,12 @@ export async function loadReceiptData(registrationId: string): Promise<ReceiptDa
   return { registration, payments: withCurrentBalances(payments), terms, refunds };
 }
 
+/** The grade by name ("Grade 6"), a course or strand by its code. */
+function courseText(reg: Registration): string {
+  const course = reg.expand?.course;
+  return (readsByName(reg.expand?.level?.name) ? course?.name || course?.code : course?.code || course?.name) || reg.course || '';
+}
+
 /**
  * The client-details row on the job order (4 columns): school / department / course acronym,
  * or for walk-ins: session / organization / event date / venue.
@@ -88,11 +95,12 @@ export function profileCells(reg: Registration): Array<[label: string, value: st
       ['Venue', reg.event_venue || 'Studio', 1],
     ];
   }
-  const course = reg.expand?.course?.code || reg.expand?.course?.name || reg.course || '—';
+  const course = courseText(reg) || '—';
   return [
     ['School / Organization', reg.expand?.organization?.name || '—', 2],
     ['Department', reg.department || reg.expand?.level?.name || '—', 1],
-    ['Course / Section', course + (reg.section ? ' · ' + reg.section : ''), 1],
+    reg.expand?.level?.no_course ? ['Section', reg.section || '—', 1]
+      : [`${levelLabel(reg.expand?.level?.name)} / Section`, course + (reg.section ? ' · ' + reg.section : ''), 1],
   ];
 }
 
@@ -101,7 +109,7 @@ export function profileLine(reg: Registration): string {
   if (isWalkIn(reg)) {
     return [reg.expand?.session_type?.name, eventDateLabel(reg), reg.event_venue || reg.client_org].filter(Boolean).join(' · ') || 'Walk-in';
   }
-  return [reg.expand?.organization?.name, reg.expand?.course?.code || reg.expand?.course?.name || reg.course]
+  return [reg.expand?.organization?.name, courseText(reg) || (reg.expand?.level?.no_course ? reg.expand.level.name : '')]
     .filter(Boolean).join(' · ') || '—';
 }
 

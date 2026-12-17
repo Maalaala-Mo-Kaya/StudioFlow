@@ -84,6 +84,9 @@ routerAdd("POST", "/api/studioflow/school-courses", (e) => {
       // A brand-new level goes after the school's existing ones.
       const order = template ? template.getInt("order")
         : schoolLevels.reduce((max, record) => Math.max(max, record.getInt("order")), 0) + 1;
+      if (localLevel && localLevel.getBool("no_course")) {
+        throw new BadRequestError(`${localLevel.getString("name")} has no courses: its students pick only a section.`);
+      }
       level = localLevel || new Record(tx.findCollectionByNameOrId("levels"), {
         organization: school.id, name: levelName, order,
       });
@@ -144,4 +147,51 @@ routerAdd("POST", "/api/studioflow/levels/{id}/remove", (e) => {
     tx.delete(tx.findRecordById("levels", level.id));
   });
   return e.json(200, { removed: level.id });
+}, $apis.requireAuth("users"));
+
+// A level with no courses (Elementary, Junior High…) can't be made by adding its first course, so it
+// is added here. Admin only.
+routerAdd("POST", "/api/studioflow/levels", (e) => {
+  if (e.auth.getString("role") !== "admin" || e.auth.getBool("disabled")) {
+    throw new ForbiddenError("Only administrators can add a level.");
+  }
+  const body = e.requestInfo().body || {};
+  const name = String(body.name || "").trim().replace(/\s+/g, " ");
+  if (!name || name.length > 60) throw new BadRequestError("Enter the level name, up to 60 characters.");
+  let level;
+  e.app.runInTransaction((tx) => {
+    const [school] = tx.findRecordsByFilter("organizations", "id = {:id}", "", 1, 0, { id: String(body.schoolId || "") });
+    if (!school) throw new BadRequestError("Choose an available school.");
+    const levels = tx.findRecordsByFilter("levels", "organization = {:school}", "order,id", 0, 0, { school: school.id });
+    if (levels.some((item) => item.getString("name").trim().toLowerCase() === name.toLowerCase())) {
+      throw new BadRequestError("This school already has that level.");
+    }
+    level = new Record(tx.findCollectionByNameOrId("levels"), {
+      organization: school.id, name, no_course: true,
+      order: levels.reduce((max, record) => Math.max(max, record.getInt("order")), 0) + 1,
+    });
+    tx.save(level);
+  });
+  return e.json(201, level);
+}, $apis.requireAuth("users"));
+
+// Whether a level's students pick a course, and the sections of one that has none. Admin only.
+routerAdd("POST", "/api/studioflow/levels/{id}/settings", (e) => {
+  if (e.auth.getString("role") !== "admin" || e.auth.getBool("disabled")) {
+    throw new ForbiddenError("Only administrators can change a level.");
+  }
+  const body = e.requestInfo().body || {};
+  let level;
+  try { level = e.app.findRecordById("levels", e.request.pathValue("id")); } catch (_) {
+    throw new NotFoundError("This level no longer exists.");
+  }
+  if (typeof body.noCourse === "boolean") {
+    if (body.noCourse && e.app.findRecordsByFilter("school_courses", "level = {:level}", "", 1, 0, { level: level.id }).length) {
+      throw new BadRequestError("Remove this level's courses first.");
+    }
+    level.set("no_course", body.noCourse);
+  }
+  if (body.sections !== undefined) level.set("sections", require(__hooks + "/studio_sections.js").cleanList(body.sections));
+  e.app.save(level);
+  return e.json(200, level);
 }, $apis.requireAuth("users"));

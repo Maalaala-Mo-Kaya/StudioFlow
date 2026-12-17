@@ -97,7 +97,8 @@ export function reconcileRegistration(draft: RegistrationDraft, config: Registra
       next.preferredLevelId = '';
       if (next.selectedOrgId) review('Your academic level changed. Choose a level and course.', 'school');
     }
-    if (draft.preferredCourseId && !config.schoolCourses.some((row) => row.course_id === draft.preferredCourseId
+    if (draft.preferredCourseId && !config.levels.some((level) => level.id === next.preferredLevelId && level.no_course)
+      && !config.schoolCourses.some((row) => row.course_id === draft.preferredCourseId
       && row.level === next.preferredLevelId && row.school_id === next.selectedOrgId && row.expand?.course_id)) {
       next.preferredCourseId = '';
       if (next.preferredLevelId) review('Your selected course is no longer offered for this school and level.', 'school');

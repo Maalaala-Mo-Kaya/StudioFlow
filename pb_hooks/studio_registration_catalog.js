@@ -1,5 +1,5 @@
 // Bump when the deployed public form's requirements or built-in terms change.
-const FORM_REVISION = 4; // 3: the section is required (picked from the course's sections when set); 4: add-ons priced at the counter
+const FORM_REVISION = 5; // 5: levels with no course; 3: the section is required (picked from the course's sections when set); 4: add-ons priced at the counter
 const TOPIC = "studioflow-registration-catalog";
 const COLLECTIONS = ["packages", "add_ons", "organizations", "levels", "courses", "school_courses", "studio_settings", "session_types"];
 
@@ -29,7 +29,9 @@ function configuration(app) {
   const allSchools = list("organizations", "is_active = true", "name,id")
     .map((record) => project(record, ["name", "code", "is_active"]));
   const activeSchools = new Set(allSchools.map(({ id }) => id));
-  const levelsOn = list("levels", "", "order,name,id").map((record) => project(record, ["name", "organization"]))
+  const levelsOn = list("levels", "", "order,name,id").map((record) => ({
+    ...project(record, ["name", "organization", "no_course"]), sections: require(__hooks + "/studio_sections.js").listOf(record),
+  }))
     .filter((level) => activeSchools.has(level.organization) && !off.has(levelRules.levelKey(level.name)));
   const openLevels = new Set(levelsOn.map(({ id }) => id));
   const courses = new Map(list("courses", "", "name,id").map((record) => [record.id, project(record, ["name", "code"])]));
@@ -38,10 +40,10 @@ function configuration(app) {
     assignment.sections = require(__hooks + "/studio_sections.js").listOf(record);
     return { ...assignment, expand: { course_id: courses.get(assignment.course_id) } };
   }).filter((assignment) => activeSchools.has(assignment.school_id) && openLevels.has(assignment.level) && assignment.expand.course_id);
-  // Only levels with at least one course, and schools with such a level: a student who picks a level
+  // Only levels with a course (or that have none to pick: no_course), and schools with such a level: a student who picks a level
   // with nothing to choose under it would be stuck (Admin → Schools & Courses says so on the school).
   const taught = new Set(schoolCourses.map((assignment) => assignment.level));
-  const levels = levelsOn.filter((level) => taught.has(level.id));
+  const levels = levelsOn.filter((level) => level.no_course || taught.has(level.id));
   const organizations = allSchools.filter((school) => levels.some((level) => level.organization === school.id));
 
   // The level kinds at the active schools (studio_levels.js) that are on, in the schools' level order,

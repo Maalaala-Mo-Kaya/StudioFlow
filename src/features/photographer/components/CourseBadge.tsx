@@ -1,6 +1,6 @@
 import type { Registration } from '../../../types';
 import { isWalkIn } from '../../../utils/clientInfo';
-import { levelKey } from '../../../utils/levelKinds';
+import { levelLabel, readsByName } from '../../../utils/levelNoun';
 
 /**
  * The client's course or strand, large and boxed, for the Photo Floor. Each course / strand wears a
@@ -17,9 +17,11 @@ export function CourseBadge({ registration: reg, dark = false, compact = false }
   const walkIn = isWalkIn(reg);
   const course = reg.expand?.course;
   const level = reg.expand?.level?.name ?? '';
-  const code = walkIn ? '' : course?.code || '';
-  const name = walkIn ? reg.expand?.session_type?.name || 'Session' : course?.name || reg.course || '';
-  const what = walkIn ? 'Session' : levelKey(level) === 'shs' ? 'Strand' : 'Course';
+  // A level with no courses shows the level itself.
+  const free = !walkIn && !!reg.expand?.level?.no_course;
+  const code = walkIn || readsByName(level) ? '' : course?.code || '';
+  const name = walkIn ? reg.expand?.session_type?.name || 'Session' : free ? level : course?.name || reg.course || '';
+  const what = walkIn ? 'Session' : free ? 'Level' : levelLabel(level);
   const main = code || name;
   if (!main) {
     return (
@@ -29,10 +31,10 @@ export function CourseBadge({ registration: reg, dark = false, compact = false }
     );
   }
   return (
-    <div aria-label={`${what}: ${[code, name].filter(Boolean).join(', ')}${level ? `, ${level}` : ''}`}
+    <div aria-label={`${what}: ${[code, name].filter(Boolean).join(', ')}${level && !free ? `, ${level}` : ''}`}
       className={`border-l-4 border-gold px-2.5 py-1.5 ${dark ? 'bg-obsidian-2' : 'bg-gold-wash'}`}>
       <p className={`font-mono text-[9px] font-black uppercase tracking-widest ${dark ? 'text-gold' : 'text-gold-soft'}`}>
-        {what}{level && !walkIn ? ` · ${level}` : ''}
+        {what}{level && !walkIn && !free ? ` · ${level}` : ''}
       </p>
       <p className={`font-black uppercase leading-tight wrap-break-word ${compact ? 'text-base' : 'text-2xl'} ${dark ? 'text-white' : 'text-ink'}`}>
         {main}

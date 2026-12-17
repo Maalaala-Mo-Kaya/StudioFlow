@@ -21,6 +21,7 @@ import { keepValidPicks, missingPicks, optionGroups, picksPayload, type OptionPi
 import { levelKey, packageLevels } from '../../utils/levelKinds';
 import { levelsOnStart } from './startChoices';
 import { cleanSection, sectionProblem, sectionsFor } from '../../utils/sections';
+import { levelNoun } from '../../utils/levelNoun';
 import {
   emailMax, emailPattern, mobilePattern, nameBadCharacters, nameLettersMessage, packageRequiredMessage, registrationFields, registrationNameLimit, validationProps,
   type RegistrationErrors,
@@ -127,8 +128,13 @@ export function useRegistrationForm() {
       ? [assignment.expand.course_id] : []
   ) ?? [];
   const selectedCourseId = courses.some((course) => course.id === preferredCourseId) ? preferredCourseId : '';
+  // A level with no courses (Elementary…) asks only for the section, from the level's own list.
+  const freeLevel = levels.find((level) => level.id === selectedLevelId && level.no_course);
+  const courseNeeded = !freeLevel;
+  const levelName = levels.find((level) => level.id === selectedLevelId)?.name;
   // The course's sections (Admin → Schools & Courses): picked from the list when set, typed otherwise.
-  const sectionChoices = sectionsFor(registrationCatalog?.schoolCourses, selectedOrgId, selectedLevelId, selectedCourseId);
+  const sectionChoices = freeLevel ? (freeLevel.sections ?? []).map(cleanSection)
+    : sectionsFor(registrationCatalog?.schoolCourses, selectedOrgId, selectedLevelId, selectedCourseId);
 
   const clearErrors = useCallback((...fields: (keyof RegistrationErrors)[]) => {
     setErrors((previous) => {
@@ -352,7 +358,7 @@ export function useRegistrationForm() {
     } else {
       if (!schoolsForLevel.some((school) => school.id === selectedOrgId)) fieldErrors.organization = 'Select your school, campus, or organization.';
       if (!selectedLevelId) fieldErrors.level = 'Select your academic level.';
-      if (!selectedCourseId) fieldErrors.course = 'Select a course or strand for this school and academic level.';
+      if (courseNeeded && !selectedCourseId) fieldErrors.course = `Select your ${levelNoun(levelName)}.`;
       else {
         const problem = sectionProblem(section, sectionChoices);
         if (problem) fieldErrors.section = problem;
@@ -610,6 +616,8 @@ export function useRegistrationForm() {
     selectedLevelId,
     setSelectedLevelId: changeLevel,
     selectedCourseId,
+    courseNeeded,
+    levelName,
     setSelectedCourseId: changeField('course', setPreferredCourseId),
     sectionChoices,
     schoolCatalogLoading: !registrationCatalog,

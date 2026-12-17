@@ -1,5 +1,6 @@
 import { addOnOfferedTo, levelKey, packageLevels } from '../../../utils/levelKinds';
 import { cleanSection, SECTION_MAX, sectionsFor } from '../../../utils/sections';
+import { levelLabel } from '../../../utils/levelNoun';
 import React, { useState } from 'react';
 import { RecordActionButton } from '../../../components/common/RecordActionButton';
 import { Modal } from '../../../components/common/Modal';
@@ -276,7 +277,10 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   const courseChoices = assignedCourses ? courses.filter((course) => assignedCourses.some((assignment) => assignment.course_id === course.id)
     || (organizationId === reg.organization && levelId === reg.level && course.id === reg.course)) : courses;
   const academicChanged = organizationId !== (reg.organization || '') || levelId !== (reg.level || '') || courseId !== (reg.course || '');
-  const sectionChoices = sectionsFor(academics?.schoolCourses, organizationId, levelId, courseId);
+  // A level with no courses (Elementary…): no course field, and the sections are the level's.
+  const freeLevel = academics?.levels.find((level) => level.id === levelId && level.no_course);
+  const sectionChoices = freeLevel ? (freeLevel.sections ?? []).map(cleanSection)
+    : sectionsFor(academics?.schoolCourses, organizationId, levelId, courseId);
   // A new level: add-ons (and an open order's package) made for the old level must be swapped, as the
   // server refuses the change otherwise. The automatic add-on follows the level by itself.
   const levelChanged = !walkIn && !!levelId && levelId !== (reg.level || '');
@@ -630,9 +634,9 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
                 </select>
               </div>
             )}
-            <div>
+            {!freeLevel && <div>
               <label htmlFor="edit-student-course" className="block font-black uppercase text-ink mb-1">
-                Degree Program / Course {academics && academicChanged && <span aria-hidden="true" className="text-red-600">*</span>}
+                {levelLabel(clientLevelName)} {academics && academicChanged && <span aria-hidden="true" className="text-red-600">*</span>}
               </label>
               <select
                 value={courseId}
@@ -642,14 +646,14 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
                 onChange={(e) => setCourseId(e.target.value)}
                 className="w-full p-2 bg-panel border border-line"
               >
-                {academics && <option value="">Choose a course</option>}
+                {academics && <option value="">Choose one</option>}
                 {courseChoices.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.code ? `${c.code} - ${c.name}` : c.name}
                   </option>
                 ))}
               </select>
-            </div>
+            </div>}
             </>}
             {!cashierCatalog && <div>
               <label htmlFor="edit-student-pictorial-date" className="block font-black uppercase text-ink mb-1">

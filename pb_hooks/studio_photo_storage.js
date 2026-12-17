@@ -37,9 +37,11 @@ function pathFor(app, registration, layout = "current") {
     const month = new Date((Number.isFinite(at) ? at : Date.now()) + 8 * 3600000).toISOString().slice(0, 7);
     return ["WALK-IN", month, leaf].join("/");
   }
+  // A level with no courses (Elementary…) is filed under its own name instead.
+  const level = !registration.getString("course") && catalogItem(app, "levels", registration.getString("level"));
   return [
     clean(label("organizations", "organization", "ORGANIZATION")),
-    clean(label("courses", "course", "COURSE")),
+    clean(level && level.getBool("no_course") ? level.getString("name") : label("courses", "course", "COURSE")),
     leaf,
   ].join("/");
 }

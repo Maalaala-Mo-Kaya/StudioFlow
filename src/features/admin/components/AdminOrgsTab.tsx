@@ -8,11 +8,14 @@ import type { Organization, Level, Course, SchoolCourse, AssignSchoolCourse } fr
 import { ConfirmModal } from '../../../components/common/ConfirmModal';
 import { useToast } from '../../../context/ToastContext';
 import { SchoolCoursesModal } from './SchoolCoursesModal';
+import { levelNoun } from '../../../utils/levelNoun';
 
 interface AdminOrgsTabProps {
   organizations: Organization[];
   levels: Level[];
   courses: Course[];
+  onAddLevel: (schoolId: string, name: string) => Promise<string>;
+  onSetLevel: (levelId: string, changes: { noCourse?: boolean; sections?: string[] }) => Promise<void>;
   schoolCourses: SchoolCourse[];
   courseCatalogStatus: 'loading' | 'ready' | 'error';
   newOrgName: string;
@@ -31,7 +34,6 @@ interface AdminOrgsTabProps {
   onSetSections: (assignmentId: string, sections: string[]) => Promise<void>;
 }
 
-const strandLevel = (name: string) => /senior high|shs|grade 1[12]/i.test(name);
 
 /**
  * Admin → Schools & Courses: the schools the studio shoots for. Each school card shows its levels and
@@ -40,7 +42,7 @@ const strandLevel = (name: string) => /senior high|shs|grade 1[12]/i.test(name);
 export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
   organizations, levels, courses, schoolCourses, courseCatalogStatus,
   newOrgName, onNewOrgNameChange, newOrgCode, onNewOrgCodeChange,
-  onAddOrg, onUpdateOrg, onToggleOrgActive, onDeleteOrg, onAddCourse, onUpdateCourse, onRemoveCourse, onRemoveLevel, onSetSections,
+  onAddOrg, onUpdateOrg, onToggleOrgActive, onDeleteOrg, onAddCourse, onUpdateCourse, onRemoveCourse, onRemoveLevel, onSetSections, onAddLevel, onSetLevel,
 }) => {
   const { toast } = useToast();
   const schoolPager = usePagedList(organizations, {
@@ -99,7 +101,7 @@ export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
           {[
             ['Add the school', 'Its name and short code, e.g. University of San Carlos · USC.'],
             ['Add its levels', 'Open “Levels & courses” on the school and add College, Senior High School, or any other level it has.'],
-            ['Add the courses / strands', 'For each level, tap + on the courses it offers (BSIT, BSN…) or the strands for Senior High (STEM, ABM…).'],
+            ['Add the courses / strands', 'For each level, tap + on the courses it offers (BSIT, BSN…) or the strands for Senior High (STEM, ABM…). Elementary and Junior High have grades (Grade 1…).'],
           ].map(([title, text], index) => (
             <li key={title} className="flex gap-2.5">
               <span className="flex size-7 shrink-0 items-center justify-center bg-gold font-mono text-xs font-black text-on-gold">{index + 1}</span>
@@ -108,7 +110,7 @@ export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
           ))}
         </ol>
         <p className="m-0 mt-3 text-[11px] text-neutral-600">
-          Students then pick their school, level and course at the kiosk. A school needs at least one level with a course before students can pick it.
+          Students then pick their school, level and course (where the level has one) at the kiosk. A school needs at least one level with a course, or one that needs none, before students can pick it.
         </p>
       </section>
 
@@ -144,7 +146,7 @@ export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
           {schoolPager.items.map((school) => {
             const active = school.is_active !== false;
             const schoolLevels = levelsOf(school.id);
-            const ready = schoolLevels.some(({ count }) => count > 0);
+            const ready = schoolLevels.some(({ level, count }) => count > 0 || level.no_course);
             return (
               <article key={school.id} className={`flex flex-col gap-3 border-2 p-4 ${active ? 'border-line bg-canvas' : 'border-neutral-300 bg-neutral-100 opacity-70'}`}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
@@ -173,8 +175,9 @@ export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
 
                 <div className="flex flex-wrap gap-1.5 font-sans">
                   {schoolLevels.map(({ level, count }) => (
-                    <span key={level.id} className={`border px-2 py-1 text-[11px] ${count ? 'border-line bg-panel text-ink' : 'border-red-300 bg-red-50 text-red-800'}`}>
-                      <b>{level.name}</b> · {count} {strandLevel(level.name) ? (count === 1 ? 'strand' : 'strands') : (count === 1 ? 'course' : 'courses')}
+                    <span key={level.id} className={`border px-2 py-1 text-[11px] ${count || level.no_course ? 'border-line bg-panel text-ink' : 'border-red-300 bg-red-50 text-red-800'}`}>
+                      <b>{level.name}</b> · {level.no_course ? 'section only'
+                        : `${count} ${levelNoun(level.name)}${count === 1 ? '' : 's'}`}
                     </span>
                   ))}
                   {!ready && (
@@ -199,7 +202,8 @@ export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
       {openSchool && (
         <SchoolCoursesModal key={openSchool.id} school={openSchool} levels={levels} courses={courses} schoolCourses={schoolCourses}
           courseCatalogStatus={courseCatalogStatus} onAddCourse={onAddCourse} onUpdateCourse={onUpdateCourse}
-          onRemoveCourse={onRemoveCourse} onRemoveLevel={onRemoveLevel} onSetSections={onSetSections} onClose={() => setOpenSchoolId(null)} />
+          onRemoveCourse={onRemoveCourse} onRemoveLevel={onRemoveLevel}
+          onAddLevel={onAddLevel} onSetLevel={onSetLevel} onSetSections={onSetSections} onClose={() => setOpenSchoolId(null)} />
       )}
 
       {editingOrg && (

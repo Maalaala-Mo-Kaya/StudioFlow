@@ -4,6 +4,7 @@ import { genderOptions, registrationNameLimit, studentIdMax, validationProps, ty
 import { RegistrationFieldError } from './RegistrationFieldError';
 import { SearchableSelect } from '../../../components/common/SearchableSelect';
 import { SECTION_MAX } from '../../../utils/sections';
+import { levelLabel, levelNoun, readsByName } from '../../../utils/levelNoun';
 
 /**
  * Names are saved in CAPITALS (the server does it too): they turn to capitals as they are typed,
@@ -42,6 +43,10 @@ interface ClientInfoSectionProps {
   schoolCatalogLoading: boolean;
   schoolCatalogFailed: boolean;
   selectedCourseId: string;
+  /** False for a level with no courses: only the section is asked. */
+  courseNeeded?: boolean;
+  /** The chosen level's name: the field is called Grade, Strand or Course after it. */
+  levelName?: string;
   onCourseChange: (value: string) => void;
   section: string;
   onSectionChange: (value: string) => void;
@@ -77,6 +82,8 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
   schoolCatalogLoading,
   schoolCatalogFailed,
   selectedCourseId,
+  courseNeeded = true,
+  levelName,
   onCourseChange,
   section,
   onSectionChange,
@@ -86,6 +93,7 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
   part = 'all',
   showGender = true,
 }) => {
+  const noun = levelName ? levelNoun(levelName) : 'course';
   return (
     <section aria-labelledby="sec-client-info">
       <div className="flex items-center justify-between pb-2.5 border-b-2 border-line mb-5">
@@ -226,9 +234,9 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4">
-        <div className="sm:col-span-2">
+        {courseNeeded && <div className="sm:col-span-2">
           <label htmlFor="registration-course" className="block text-[11px] font-black text-ink uppercase tracking-wider mb-1.5">
-            Course / Strand / Grade <span className="text-red-600">*</span>
+            {levelName ? levelLabel(levelName) : 'Course / Strand / Grade'} <span className="text-red-600">*</span>
           </label>
           {/* Type to filter by course name or code (e.g. "acc" or "BSA"); only listed courses can be chosen. */}
           <SearchableSelect
@@ -236,17 +244,17 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
             value={selectedCourseId}
             onChange={onCourseChange}
             disabled={!courses.length}
-            options={courses.map((c) => ({ value: c.id, label: c.code ? `${c.code} — ${c.name}` : c.name, keywords: c.code }))}
-            placeholder={schoolCatalogLoading ? 'Loading courses…'
-              : schoolCatalogFailed ? 'Could not load courses. Refresh to retry.'
+            options={courses.map((c) => ({ value: c.id, label: c.code && !readsByName(levelName) ? `${c.code} — ${c.name}` : c.name, keywords: c.code }))}
+            placeholder={schoolCatalogLoading ? `Loading ${noun}s…`
+              : schoolCatalogFailed ? `Could not load ${noun}s. Refresh to retry.`
               : !selectedLevelId ? 'Select an academic level first'
-              : courses.length ? 'Type to search, e.g. "accountancy" or "BSA"'
-              : 'No courses assigned for this school and level'}
-            emptyText="No course matches. Check the spelling or try the course code."
+              : courses.length ? (readsByName(levelName) ? `Choose your ${noun}` : 'Type to search, e.g. "accountancy" or "BSA"')
+              : `No ${noun}s for this school and level yet`}
+            emptyText={`No ${noun} matches. Check the spelling or try the code.`}
             className={`w-full min-h-[48px] text-sm py-2.5 border border-neutral-400 focus:border-line bg-panel font-bold disabled:opacity-60 ${invalidBorder}`}
           />
           <RegistrationFieldError field="course" errors={errors} />
-        </div>
+        </div>}
 
         <div>
           <label htmlFor="registration-section" className="block text-[11px] font-black text-ink uppercase tracking-wider mb-1.5">
@@ -269,8 +277,8 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
               type="text"
               required
               maxLength={SECTION_MAX}
-              placeholder={selectedCourseId ? '4-A' : 'Select a course first'}
-              disabled={!selectedCourseId}
+              placeholder={!courseNeeded ? 'Your section' : selectedCourseId ? '4-A' : `Select a ${noun} first`}
+              disabled={courseNeeded && !selectedCourseId}
               value={section}
               onChange={(e) => upperCase(e, onSectionChange)}
               className={`w-full min-h-[48px] text-sm px-3.5 py-2.5 border border-neutral-400 focus:border-line bg-canvas focus:bg-panel font-bold disabled:opacity-60 ${invalidBorder}`}

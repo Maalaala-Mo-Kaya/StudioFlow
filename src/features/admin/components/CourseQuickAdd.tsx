@@ -27,9 +27,11 @@ interface CourseQuickAddProps {
   addedIds: Set<string>;
   disabled: boolean;
   onAdd: (choice: QuickAddChoice) => Promise<void>;
+  /** Set for a short fixed list (grades): adds every listed one at once. */
+  onAddAll?: (choices: QuickAddChoice[]) => Promise<void>;
   /** Opens the new course popup, with what was searched for. */
   onCreate: (search: string) => void;
-  /** "course" or "strand". */
+  /** "course", "strand", "grade"… */
   word: string;
 }
 
@@ -39,7 +41,7 @@ const norm = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
  * Search the built-in course list (plus courses already in the system) and add a course to
  * the school with one click. Codes and names that already exist reuse the existing course.
  */
-export const CourseQuickAdd: React.FC<CourseQuickAddProps> = ({ catalog, courses, availableIds, addedIds, disabled, onAdd, onCreate, word }) => {
+export const CourseQuickAdd: React.FC<CourseQuickAddProps> = ({ catalog, courses, availableIds, addedIds, disabled, onAdd, onAddAll, onCreate, word }) => {
   const [query, setQuery] = useState('');
   const [busyKey, setBusyKey] = useState('');
   const byCode = new Map(courses.filter((c) => c.code).map((c) => [norm(c.code!), c]));
@@ -79,6 +81,19 @@ export const CourseQuickAdd: React.FC<CourseQuickAddProps> = ({ catalog, courses
     });
   const addable = matches.filter((row) => row.state === 'add').length;
 
+  // "Add all" takes the level's own built-in list, not what the studio typed in.
+  const listed = new Set(catalog.map((item) => norm(item.name)));
+  const all = matches.filter((row) => row.state === 'add' && listed.has(norm(row.name)));
+  const addEvery = async () => {
+    if (!onAddAll) return;
+    setBusyKey('all');
+    try {
+      await onAddAll([...all].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })));
+    } finally {
+      setBusyKey('');
+    }
+  };
+
   const add = async (row: Row) => {
     setBusyKey(row.key);
     try {
@@ -105,10 +120,17 @@ export const CourseQuickAdd: React.FC<CourseQuickAddProps> = ({ catalog, courses
               event.preventDefault();
               if (query.trim() && !matches.length) onCreate(query.trim());
             }}
-            placeholder='Type to search, e.g. "nursing" or "BSIT"'
+            placeholder={onAddAll ? (word === 'grade' ? 'Type to search, e.g. "Grade 1"' : 'Type to search, e.g. "Nursery"') : 'Type to search, e.g. "nursing" or "BSIT"'}
             className="w-full min-h-11 pl-9 pr-3 py-2 bg-panel border border-line font-bold text-xs"
           />
         </div>
+        {onAddAll && all.length > 1 && (
+          <button type="button" onClick={() => void addEvery()} disabled={disabled || !!busyKey}
+            className="btn-tactile inline-flex min-h-11 items-center gap-1.5 border-2 border-gold bg-gold-wash px-4 text-[11px] font-black uppercase text-ink cursor-pointer disabled:opacity-40">
+            {busyKey === 'all' ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Check className="size-4 text-gold" aria-hidden="true" />}
+            Add all ({all.length})
+          </button>
+        )}
         <button type="button" onClick={() => onCreate(query.trim())}
           className="btn-tactile inline-flex min-h-11 items-center gap-1.5 bg-gold px-4 text-[11px] font-black uppercase text-on-gold cursor-pointer">
           <Plus className="size-4" aria-hidden="true" /> New {word}

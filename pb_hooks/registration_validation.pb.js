@@ -80,11 +80,14 @@ onRecordCreateRequest((e) => {
         invalid("level", `${levelRecord.getString("name")} registrations are closed at the kiosk right now. Please ask the staff.`);
       }
     }
-    if (!course || !e.app.findRecordsByFilter(
+    // A level with no courses (Elementary…) takes none.
+    if (require(__hooks + "/studio_sections.js").courseFree(e.app, level)) {
+      record.set("course", "");
+    } else if (!course || !e.app.findRecordsByFilter(
       "school_courses", "school_id = {:school} && level = {:level} && course_id = {:course}",
       "", 1, 0, { school, level, course },
     ).length) {
-      invalid("course", "Select a course or strand for this school and academic level.");
+      invalid("course", "Select a course, strand or grade offered at this school and academic level.");
     }
     // The section: one of the course's sections when the admin set any (studio_sections.js).
     const sectionProblem = require(__hooks + "/studio_sections.js").check(e.app, record);
@@ -190,7 +193,9 @@ onRecordUpdateRequest((e) => {
         level: new ValidationError("validation_registration_level", "Choose an academic level of the selected school."),
       });
     }
-    if (!course || !e.app.findRecordsByFilter("school_courses", "school_id = {:school} && level = {:level} && course_id = {:course}",
+    if (require(__hooks + "/studio_sections.js").courseFree(e.app, level)) {
+      e.record.set("course", "");
+    } else if (!course || !e.app.findRecordsByFilter("school_courses", "school_id = {:school} && level = {:level} && course_id = {:course}",
       "", 1, 0, { school, level, course }).length) {
       throw new BadRequestError("Choose a course offered by the selected school and academic level.", {
         course: new ValidationError("validation_registration_course", "Choose a course offered by the selected school and academic level."),

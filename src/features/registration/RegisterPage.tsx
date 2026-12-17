@@ -19,6 +19,7 @@ import { RegistrationFieldError } from './components/RegistrationFieldError';
 import { genderOptions, validationProps, type RegistrationErrors } from './registrationValidation';
 import { availableChoices, chosenOptionLines, requiredPicks, type OptionPicks } from '../../utils/packageOptions';
 import { formatCurrency } from '../../utils/formatters';
+import { readsByName } from '../../utils/levelNoun';
 import { COUNTER_PRICE_LABEL } from '../../utils/counterPrice';
 import { isMakeupArtistService } from './registrationAddOns';
 import { ConfirmModal } from '../../components/common/ConfirmModal';
@@ -343,6 +344,8 @@ export const RegisterPage: React.FC = () => {
                   schoolCatalogLoading={form.schoolCatalogLoading}
                   schoolCatalogFailed={form.schoolCatalogFailed}
                   selectedCourseId={form.selectedCourseId}
+                  courseNeeded={form.courseNeeded}
+                  levelName={form.levelName}
                   onCourseChange={form.setSelectedCourseId}
                   section={form.section}
                   onSectionChange={form.setSection}
@@ -398,6 +401,8 @@ export const RegisterPage: React.FC = () => {
                   schoolCatalogLoading={form.schoolCatalogLoading}
                   schoolCatalogFailed={form.schoolCatalogFailed}
                   selectedCourseId={form.selectedCourseId}
+                  courseNeeded={form.courseNeeded}
+                  levelName={form.levelName}
                   onCourseChange={form.setSelectedCourseId}
                   section={form.section}
                   onSectionChange={form.setSection}
@@ -444,7 +449,7 @@ export const RegisterPage: React.FC = () => {
                         hasOptions ? '' : genderOptions.find((g) => g.value === form.gender)?.label, form.mobileNumber, form.email].filter(Boolean).join(' · ')],
                       ['school', labels.school, form.isWalkIn
                         ? [form.selectedSession?.name, form.eventDate, form.eventVenue, form.clientOrg].filter(Boolean).join(' · ') || '—'
-                        : [school?.name, level?.name, course?.code || course?.name, form.section, form.studentId && `ID ${form.studentId}`].filter(Boolean).join(' · ') || '—'],
+                        : [school?.name, level?.name, readsByName(level?.name) ? course?.name : course?.code || course?.name, form.section, form.studentId && `ID ${form.studentId}`].filter(Boolean).join(' · ') || '—'],
                       ['extras', 'Add-ons · MUA (on top of the package price)', addOnLine(muaAddOns) || 'None'],
                       ['extras', 'Add-ons · Studio', addOnLine(studioAddOns) || 'None'],
                       ['extras', 'Payment', form.paymentType === 'downpayment'
@@ -515,6 +520,7 @@ export const RegisterPage: React.FC = () => {
             middleName={form.middleName}
             organizations={form.organizations}
             selectedOrgId={form.selectedOrgId}
+            levelName={form.levelName}
             courses={form.courses}
             selectedCourseId={form.selectedCourseId}
             packages={form.packages}

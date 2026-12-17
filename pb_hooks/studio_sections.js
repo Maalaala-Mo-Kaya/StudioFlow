@@ -36,8 +36,18 @@ function listOf(record) {
   }
 }
 
-/** The course's sections at this school and level ([] = none set, or no such course). */
+/** Whether students of this level have no course or strand to pick (levels.no_course). */
+function courseFree(app, level) {
+  if (!level) return false;
+  try { return app.findRecordById("levels", level).getBool("no_course"); } catch (_) { return false; }
+}
+
+/**
+ * The course's sections at this school and level, or the level's own when it has no courses
+ * ([] = none set, or no such course).
+ */
 function sectionsFor(app, school, level, course) {
+  if (courseFree(app, level)) return listOf(app.findRecordById("levels", level));
   if (!school || !level || !course) return [];
   const [assignment] = app.findRecordsByFilter("school_courses",
     "school_id = {:school} && level = {:level} && course_id = {:course}", "", 1, 0, { school, level, course });
@@ -63,4 +73,4 @@ function check(app, record) {
   return "";
 }
 
-module.exports = { check, clean, cleanList, listOf, maxLength, sectionsFor };
+module.exports = { check, clean, cleanList, courseFree, listOf, maxLength, sectionsFor };
