@@ -27,6 +27,10 @@ interface CourseQuickAddProps {
   addedIds: Set<string>;
   disabled: boolean;
   onAdd: (choice: QuickAddChoice) => Promise<void>;
+  /** Opens the new course popup, with what was searched for. */
+  onCreate: (search: string) => void;
+  /** "course" or "strand". */
+  word: string;
 }
 
 const norm = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -35,7 +39,7 @@ const norm = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
  * Search the built-in course list (plus courses already in the system) and add a course to
  * the school with one click. Codes and names that already exist reuse the existing course.
  */
-export const CourseQuickAdd: React.FC<CourseQuickAddProps> = ({ catalog, courses, availableIds, addedIds, disabled, onAdd }) => {
+export const CourseQuickAdd: React.FC<CourseQuickAddProps> = ({ catalog, courses, availableIds, addedIds, disabled, onAdd, onCreate, word }) => {
   const [query, setQuery] = useState('');
   const [busyKey, setBusyKey] = useState('');
   const byCode = new Map(courses.filter((c) => c.code).map((c) => [norm(c.code!), c]));
@@ -85,32 +89,42 @@ export const CourseQuickAdd: React.FC<CourseQuickAddProps> = ({ catalog, courses
   };
 
   return (
-    <div className="space-y-2">
-      <label htmlFor="course-quick-search" className="block text-[10px] font-black uppercase">
-        Quick Add from Course List
-      </label>
-      <div className="relative">
-        <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-neutral-500" />
-        <input
-          id="course-quick-search"
-          type="search"
-          value={query}
-          disabled={disabled}
-          autoComplete="off"
-          onChange={(event) => setQuery(event.target.value)}
-          // Enter must not submit the manual "add course" form this sits in.
-          onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault(); }}
-          placeholder='Type to filter, e.g. "nursing", "BSIT", "engineering"'
-          className="w-full min-h-[40px] pl-9 pr-3 py-2 bg-panel border border-line font-bold text-xs"
-        />
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <div className="flex flex-wrap gap-2">
+        <div className="relative min-w-48 flex-1">
+          <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-neutral-500" />
+          <input
+            type="search"
+            aria-label={`Search the ${word} list`}
+            value={query}
+            disabled={disabled}
+            autoComplete="off"
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter') return;
+              event.preventDefault();
+              if (query.trim() && !matches.length) onCreate(query.trim());
+            }}
+            placeholder='Type to search, e.g. "nursing" or "BSIT"'
+            className="w-full min-h-11 pl-9 pr-3 py-2 bg-panel border border-line font-bold text-xs"
+          />
+        </div>
+        <button type="button" onClick={() => onCreate(query.trim())}
+          className="btn-tactile inline-flex min-h-11 items-center gap-1.5 bg-gold px-4 text-[11px] font-black uppercase text-on-gold cursor-pointer">
+          <Plus className="size-4" aria-hidden="true" /> New {word}
+        </button>
       </div>
-      <div className="flex items-center justify-between text-[10px] text-neutral-500">
-        <span>{matches.length} shown · {addable} not yet added</span>
-        <span>Click <strong>+</strong> to add to this school</span>
-      </div>
-      <ul className="max-h-64 overflow-y-auto border border-neutral-300 bg-panel divide-y divide-neutral-200" aria-label="Course list">
+      <p className="m-0 text-[10px] text-neutral-500">{matches.length} shown · {addable} not yet added · tap <strong>+</strong> to add to this school</p>
+      <ul className="m-0 min-h-40 max-h-96 list-none overflow-y-auto border border-neutral-300 bg-panel p-0 divide-y divide-neutral-200 lg:max-h-none lg:flex-1" aria-label={`${word} list`}>
         {matches.length === 0 && (
-          <li className="p-3 text-xs text-neutral-500">Not in the list. Add it below under &ldquo;Add a Course Manually&rdquo; with its name and acronym.</li>
+          <li className="flex flex-col items-center gap-2 p-6 text-center text-xs text-neutral-600">
+            {query.trim() ? <>Nothing matches “{query.trim()}”.</> : <>No {word}s to offer yet.</>}
+            <button type="button" onClick={() => onCreate(query.trim())}
+              className="btn-tactile inline-flex min-h-11 items-center gap-1.5 border-2 border-gold bg-gold-wash px-4 text-xs font-black text-ink cursor-pointer">
+              <Plus className="size-4 text-gold" aria-hidden="true" />
+              {query.trim() ? `Create “${query.trim()}” as a new ${word}` : `Create a new ${word}`}
+            </button>
+          </li>
         )}
         {matches.map((row) => (
           <li key={row.key} className="flex items-center gap-2 px-2.5 py-2">

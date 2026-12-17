@@ -5,7 +5,7 @@ import { ConfirmModal } from '../../../components/common/ConfirmModal';
 import { RecordActionButton, recordActionGroup } from '../../../components/common/RecordActionButton';
 import { useToast } from '../../../context/ToastContext';
 import type { AssignSchoolCourse, Course, Level, Organization, SchoolCourse } from '../../../types';
-import { catalogForLevel, STANDARD_LEVELS } from '../../../constants/courseCatalog';
+import { ALL_COURSES, catalogForLevel, STANDARD_LEVELS } from '../../../constants/courseCatalog';
 import { CourseAutocomplete } from './CourseAutocomplete';
 import { CourseQuickAdd, type QuickAddChoice } from './CourseQuickAdd';
 import { parseSectionList, SECTION_MAX, sectionProblem } from '../../../utils/sections';
@@ -89,7 +89,12 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
     usedIds.add(assignment.course_id);
     if (levelNamesById.get(assignment.level) === activeKey) eligible.add(assignment.course_id);
   }
-  const searchable = courses.filter((course) => !usedIds.has(course.id) || eligible.has(course.id));
+  // A course no school uses that belongs to another level's list (a "Grade 6" left from Elementary)
+  // is not offered here: students of this level would see it at the kiosk.
+  const ownNames = new Set(catalogForLevel(activeName).map((item) => catalogKey(item.name)));
+  const listedNames = new Set(ALL_COURSES.map((item) => catalogKey(item.name)));
+  const searchable = courses.filter((course) => eligible.has(course.id)
+    || (!usedIds.has(course.id) && (ownNames.has(catalogKey(course.name)) || !listedNames.has(catalogKey(course.name)))));
   const levelCourses = activeLevel ? assigned.filter(({ assignment }) => assignment.level === activeLevel.id) : [];
   const target = activeLevel ? { levelId: activeLevel.id } : { levelName: activeName };
 
@@ -97,6 +102,11 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
   const [code, setCode] = useState('');
   const [chosenId, setChosenId] = useState<string>();
   const [adding, setAdding] = useState(false);
+  const [creating, setCreating] = useState(false);
+  // Which side of step 2 shows, chosen afresh for each level: what it offers, or the list to add from
+  // (a level with nothing yet starts there). It then stays put while courses are added.
+  const [view, setView] = useState<{ level: string; tab: 'offered' | 'add' }>({ level: '', tab: 'add' });
+  if (view.level !== activeKey) setView({ level: activeKey, tab: levelCourses.length ? 'offered' : 'add' });
   const [editing, setEditing] = useState<Course | null>(null);
   const [editName, setEditName] = useState('');
   const [editCode, setEditCode] = useState('');
@@ -140,8 +150,18 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
     }
   };
 
-  const addManually = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const openCreate = (search: string) => {
+    // One short word reads as a code ("BSHRM"); anything else as the name.
+    const isCode = /^[a-z0-9-]{2,12}$/i.test(search) && (search === search.toUpperCase() || search.length <= 6);
+    setName(isCode ? '' : search);
+    setCode(isCode ? search.toUpperCase() : '');
+    setChosenId(undefined);
+    setCreating(true);
+    // Start in the field still to be typed.
+    requestAnimationFrame(() => document.getElementById(isCode || !search ? 'new-course-name' : 'new-course-code')?.focus());
+  };
+
+  const createCourse = async (another: boolean) => {
     if (adding || !activeName) return;
     const cleanName = name.trim();
     const cleanCode = code.trim();
@@ -154,6 +174,8 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
       await onAddCourse({ schoolId: school.id, ...target, name: cleanName, code: cleanCode, courseId: chosenId });
       added(cleanCode || cleanName);
       setName(''); setCode(''); setChosenId(undefined);
+      if (another) document.getElementById('new-course-name')?.focus();
+      else setCreating(false);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Could not add the course.');
     } finally {
@@ -179,9 +201,9 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
     <Modal title={`${school.name} · Levels & ${courseWord('', 2)}`} subtitle={school.code ? `School code ${school.code}` : undefined}
       icon={GraduationCap} size="xl" fixedHeight onClose={onClose}
       footer={<button type="button" onClick={onClose} className="btn-tactile min-h-11 bg-gold px-5 text-xs font-black uppercase tracking-wider text-on-gold cursor-pointer">Done</button>}>
-      <div className="grid gap-5 font-sans text-xs lg:grid-cols-[16rem_minmax(0,1fr)]">
+      <div className="grid gap-5 font-sans text-xs lg:h-full lg:grid-cols-[16rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
         {/* Step 1: the level */}
-        <section aria-labelledby="levels-title" className="space-y-2">
+        <section aria-labelledby="levels-title" className="space-y-2 lg:min-h-0 lg:overflow-y-auto">
           <h4 id="levels-title" className="m-0 flex items-center gap-2 text-[11px] font-black uppercase tracking-wider text-ink">
             <span className={step}>1</span> Choose a level
           </h4>
@@ -239,20 +261,19 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
             </div>
           )}
           <p className="m-0 text-[10px] leading-snug text-neutral-500">
-            A level shows at the kiosk once it has at least one {courseWord('')}. To take only College or only Senior High at the kiosk,
+            A level shows at the kiosk once it has at least one {courseWord('', 1)}. To take only College or only Senior High at the kiosk,
             use Client Types &amp; Sessions → School levels at the kiosk.
           </p>
         </section>
 
         {/* Step 2: its courses */}
-        <section aria-labelledby="courses-title" className="min-w-0 space-y-4">
+        <section aria-labelledby="courses-title" className="flex min-w-0 flex-col gap-3 lg:min-h-0">
           {!active ? (
             <p className="m-0 border border-dashed border-line p-6 text-center text-neutral-600">Add this school’s first level on the left (e.g. College).</p>
           ) : (<>
             <div>
               <h4 id="courses-title" className="m-0 flex items-center gap-2 text-[11px] font-black uppercase tracking-wider text-ink">
                 <span className={step}>2</span> {word} for {activeName}
-                <span className="font-mono text-[10px] text-gold-soft">{levelCourses.length}</span>
                 {activeLevel && (
                   <button type="button" onClick={() => setRemovingLevel(true)}
                     className="btn-tactile ml-auto min-h-8 border border-red-600 px-2.5 text-[10px] font-black uppercase text-red-700 cursor-pointer">
@@ -266,8 +287,17 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
                 </p>
               )}
             </div>
-            {levelCourses.length > 0 && (
-              <ul className="m-0 grid list-none gap-1.5 p-0 sm:grid-cols-2">
+            <div role="group" aria-label={`${word} of ${activeName}`} className="flex flex-wrap gap-2">
+              {([['offered', `Offered here (${levelCourses.length})`], ['add', `Add ${word}`]] as const).map(([tab, label]) => (
+                <button key={tab} type="button" aria-pressed={view.tab === tab} onClick={() => setView({ level: activeKey, tab })}
+                  className={`btn-tactile min-h-10 cursor-pointer border px-3 text-[11px] font-black uppercase tracking-wide ${
+                    view.tab === tab ? 'border-gold bg-gold-wash text-ink' : 'border-line bg-panel text-neutral-600 hover:border-gold'}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            {view.tab === 'offered' && (levelCourses.length > 0 ? (
+              <ul className="m-0 grid list-none content-start gap-1.5 p-0 sm:grid-cols-2 lg:min-h-0 lg:overflow-y-auto">
                 {levelCourses.map(({ assignment, course }) => (
                   <li key={assignment.id} className="flex items-start justify-between gap-2 border border-line bg-canvas p-2">
                     <span className="min-w-0 wrap-anywhere">
@@ -290,12 +320,13 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
                   </li>
                 ))}
               </ul>
-            )}
-
-            <div className="space-y-2 border-2 border-line bg-canvas p-3">
-              <p className="m-0 flex items-center gap-2 text-[11px] font-black uppercase tracking-wider text-ink">
-                <span className={step}>3</span> Add {word}: tap + on the ones this school offers
+            ) : (
+              <p className="m-0 border border-dashed border-line p-6 text-center text-neutral-600">
+                {activeName} has no {courseWord(activeName)} yet. Add them under “Add {courseWord(activeName)}”.
               </p>
+            ))}
+
+            {view.tab === 'add' && (
               <CourseQuickAdd
                 key={activeKey}
                 catalog={catalogForLevel(activeName)}
@@ -304,31 +335,39 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
                 addedIds={new Set(levelCourses.map(({ course }) => course.id))}
                 disabled={courseCatalogStatus !== 'ready'}
                 onAdd={quickAdd}
+                onCreate={openCreate}
+                word={courseWord(activeName, 1)}
               />
-            </div>
-
-            <form onSubmit={(event) => void addManually(event)} className="space-y-2 border border-dashed border-line p-3">
-              <p className="m-0 text-[11px] font-black uppercase tracking-wider text-ink">Not in the list? Type it</p>
-              <p className="m-0 text-[11px] text-neutral-600">
-                The full name and its short code, e.g. “Bachelor of Science in Hotel and Restaurant Management” and “BSHRM”.
-              </p>
-              <div className="relative grid gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-                <CourseAutocomplete field="name" value={name} courses={searchable} status={courseCatalogStatus}
-                  onChange={(value) => { setChosenId(undefined); setName(value); }}
-                  onSelect={(course) => { setName(course.name); setCode(course.code ?? ''); setChosenId(course.id); }} />
-                <CourseAutocomplete field="code" value={code} courses={searchable} status={courseCatalogStatus}
-                  onChange={(value) => { setChosenId(undefined); setCode(value); }}
-                  onSelect={(course) => { setName(course.name); setCode(course.code ?? ''); setChosenId(course.id); }} />
-              </div>
-              <button type="submit" disabled={adding || !name.trim()}
-                className="btn-tactile inline-flex min-h-10 items-center gap-1.5 bg-obsidian px-4 text-[11px] font-black uppercase text-gold cursor-pointer disabled:opacity-40">
-                <Plus className="size-4" aria-hidden="true" /> {adding ? 'Adding…' : `Add to ${activeName}`}
-              </button>
-            </form>
+            )}
           </>)}
         </section>
       </div>
 
+      {creating && (
+        <Modal title={`New ${courseWord(activeName, 1)}`} subtitle={`${activeName} · ${school.code || school.name}`} icon={BookOpen} size="md"
+          busy={adding} onClose={() => setCreating(false)}
+          footer={<>
+            <button type="button" onClick={() => void createCourse(true)} disabled={adding || !name.trim()}
+              className="btn-tactile min-h-11 border border-line px-4 text-xs font-black uppercase cursor-pointer disabled:opacity-40">Save and add another</button>
+            <button type="submit" form="new-course-form" disabled={adding || !name.trim()}
+              className="btn-tactile min-h-11 bg-gold px-4 text-xs font-black uppercase text-on-gold cursor-pointer disabled:opacity-40">
+              {adding ? 'Adding…' : `Add to ${activeName}`}
+            </button>
+          </>}>
+          {/* Tall enough for the suggestions that drop under a field. */}
+          <form id="new-course-form" onSubmit={(event) => { event.preventDefault(); void createCourse(false); }} className="min-h-72 space-y-3 font-sans text-xs">
+            <p className="m-0 text-[11px] text-neutral-600">
+              The full name and its short code, e.g. “Bachelor of Science in Hotel and Restaurant Management” and “BSHRM”.
+            </p>
+            <CourseAutocomplete field="name" value={name} courses={searchable} status={courseCatalogStatus}
+              onChange={(value) => { setChosenId(undefined); setName(value); }}
+              onSelect={(course) => { setName(course.name); setCode(course.code ?? ''); setChosenId(course.id); }} />
+            <CourseAutocomplete field="code" value={code} courses={searchable} status={courseCatalogStatus}
+              onChange={(value) => { setChosenId(undefined); setCode(value); }}
+              onSelect={(course) => { setName(course.name); setCode(course.code ?? ''); setChosenId(course.id); }} />
+          </form>
+        </Modal>
+      )}
       {editing && (
         <Modal title={`Edit ${courseWord(activeName, 1)}`} subtitle={editing.name} icon={BookOpen} size="md" onClose={() => setEditing(null)}
           footer={<>
