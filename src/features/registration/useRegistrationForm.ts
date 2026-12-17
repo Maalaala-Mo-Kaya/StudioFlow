@@ -19,7 +19,8 @@ import { isMakeupArtistService, registrationAddOns } from './registrationAddOns'
 import { makeRegistrationQuote, recaptureSignature, reconcileRegistration, registrationTerms, termsKey } from './registrationRecovery';
 import { keepValidPicks, missingPicks, optionGroups, picksPayload, type OptionPicks } from '../../utils/packageOptions';
 import { levelKey, packageLevels } from '../../utils/levelKinds';
-import { levelsOnStart } from './startChoices';
+import { levelsOnStart, packagesOfSchool } from './startChoices';
+import { offeredToSchool } from '../../utils/schoolOffer';
 import { cleanSection, sectionProblem, sectionsFor } from '../../utils/sections';
 import { levelNoun } from '../../utils/levelNoun';
 import {
@@ -65,7 +66,7 @@ export function useRegistrationForm() {
   const [middleName, setMiddleName] = useState(initial?.middleName ?? '');
   const [gender, setGender] = useState(initial?.gender ?? '');
   const [studentId, setStudentId] = useState(initial?.studentId ?? '');
-  const [selectedOrgId, setSelectedOrgId] = useState(initial?.selectedOrgId ?? '');
+  const [chosenOrgId, setSelectedOrgId] = useState(initial?.selectedOrgId ?? '');
   const [preferredLevelId, setPreferredLevelId] = useState(initial?.preferredLevelId ?? '');
   const [preferredCourseId, setPreferredCourseId] = useState(initial?.preferredCourseId ?? '');
   const [levelKind, setLevelKind] = useState(initial?.levelKind ?? '');
@@ -111,12 +112,22 @@ export function useRegistrationForm() {
   // Packages for some school levels only: when the levels have different packages, a school client
   // picks their level first (College, Senior High…) and sees only the packages for it; their school
   // and level choices later are limited to that level.
-  const levelKinds = registrationCatalog?.levelKinds ?? [];
-  const perLevelCards = levelsOnStart(levelKinds, packages);
+  // Today's school(s) (Admin → Client Types & Sessions): with one, it is the client's school without
+  // asking; with several, it is asked first, and the levels and packages are those of that school.
+  const schoolsPicked = !!registrationCatalog?.kioskSchools;
+  const selectedOrgId = schoolsPicked && organizations.length === 1 ? organizations[0].id : chosenOrgId;
+  const schoolFirst = schoolsPicked && organizations.length > 1;
+  const allLevels = registrationCatalog?.levels ?? [];
+  const levelKindsFor = (schoolId: string) => (registrationCatalog?.levelKinds ?? []).filter((kind) =>
+    !schoolsPicked || !schoolId || allLevels.some((level) => level.organization === schoolId && levelKey(level.name) === kind.key));
+  const levelKinds = levelKindsFor(selectedOrgId);
+  // Packages made for some schools (utils/schoolOffer.ts) come only with today's school(s).
+  const schoolOf = (schoolId: string) => organizations.find((school) => school.id === schoolId);
+  const schoolPackages = packagesOfSchool(packages, schoolOf(selectedOrgId));
+  const perLevelCards = levelsOnStart(levelKinds, schoolPackages);
   const asksLevel = clientKind === 'school' && perLevelCards;
   const chosenLevelKind = levelKinds.some((kind) => kind.key === levelKind) ? levelKind : '';
   const clientLevel = clientKind !== 'school' ? '' : asksLevel ? chosenLevelKind : levelKinds.length === 1 ? levelKinds[0].key : '';
-  const allLevels = registrationCatalog?.levels ?? [];
   const schoolsForLevel = clientLevel
     ? organizations.filter((school) => allLevels.some((level) => level.organization === school.id && levelKey(level.name) === clientLevel))
     : organizations;
@@ -160,6 +171,8 @@ export function useRegistrationForm() {
   };
 
   const changeLevel = (levelId: string) => {
+    // A school filled in for them is kept with the draft once they choose under it.
+    setSelectedOrgId(selectedOrgId);
     setPreferredLevelId(levelId);
     setPreferredCourseId('');
     clearErrors('level', 'course', 'section');
@@ -199,7 +212,8 @@ export function useRegistrationForm() {
     return clientLevel ? keys.includes(clientLevel) : keys.some((key) => levelKinds.some((kind) => kind.key === key));
   };
   const kindPackages = clientKind && !(asksLevel && !chosenLevelKind)
-    ? packages.filter((pkg) => [clientKind, 'both'].includes(pkg.client_kind || 'school') && (clientKind === 'walkin' || forLevel(pkg)))
+    ? packages.filter((pkg) => [clientKind, 'both'].includes(pkg.client_kind || 'school') && (clientKind === 'walkin' || forLevel(pkg))
+      && offeredToSchool(pkg, clientKind, schoolOf(selectedOrgId), true))
     : [];
 
   // Add-ons offered to this type of client (older add-ons without a type are offered to both) and,
@@ -214,7 +228,8 @@ export function useRegistrationForm() {
     return clientKind === 'school' && !!addOnLevel && keys.includes(addOnLevel);
   };
   const kindAddOns = clientKind
-    ? addOnsList.filter((item) => [clientKind, 'both'].includes(item.client_kind || 'both') && forClientLevel(item))
+    ? addOnsList.filter((item) => [clientKind, 'both'].includes(item.client_kind || 'both') && forClientLevel(item)
+      && offeredToSchool(item, clientKind, schoolOf(selectedOrgId), false))
     : [];
   const selectedPackage = kindPackages.find((pkg) => pkg.id === selectedPackageId);
   const { manualAddOns, selected, defaultAddOn, requiresMua: asksLook, totalAmount } =
@@ -233,7 +248,7 @@ export function useRegistrationForm() {
 
   const draft: RegistrationDraft = {
     requestId, chosenKind: clientKind || chosenKind, selectedPackageId, selectedAddOns, optionPicks, paymentType,
-    familyName, givenName, middleName, gender, studentId, selectedOrgId, preferredLevelId, preferredCourseId, levelKind,
+    familyName, givenName, middleName, gender, studentId, selectedOrgId: chosenOrgId, preferredLevelId, preferredCourseId, levelKind,
     section, department, mobileNumber, email, sessionTypeId, eventDate, eventVenue, clientOrg, notes, makeupLookNote, downpayment,
     termsAccepted, hadSignature: !!signatureBlob, step: stepId, reached: reachedId, notices, reviewNeeded,
     quote: registrationCatalog ? makeRegistrationQuote(selectedPackage, { selected, defaultAddOn }, termsKey(registrationCatalog, clientKind)) : undefined,
@@ -364,8 +379,9 @@ export function useRegistrationForm() {
         if (problem) fieldErrors.section = problem;
       }
     }
-    // The level is picked on the first step, with the type of client.
-    if (asksLevel && !chosenLevelKind) fieldErrors.client_kind = 'Choose your level.';
+    // The level (and, with several schools today, the school) is picked on the first step.
+    if (schoolFirst && clientKind === 'school' && !selectedOrgId) fieldErrors.client_kind = 'Choose your school.';
+    else if (asksLevel && !chosenLevelKind) fieldErrors.client_kind = 'Choose your level.';
     if (cleanEmail && (cleanEmail.length > emailMax || !emailPattern.test(cleanEmail))) fieldErrors.email = 'Enter a valid email address.';
     if (!cleanMobile) fieldErrors.mobile_number = 'Mobile number is required.';
     else if (!/^09\d{9}$/.test(cleanMobile) || !mobilePattern.test(cleanMobile)) {
@@ -578,7 +594,8 @@ export function useRegistrationForm() {
     asksLevel,
     levelsOnStart: perLevelCards,
     // Every active package (any client type), for the first step's cards.
-    catalogPackages: packages,
+    catalogPackages: schoolPackages,
+    packagesFor: (schoolId: string) => packagesOfSchool(packages, schoolOf(schoolId)),
     levelKind: chosenLevelKind,
     setLevelKind: (key: string) => {
       if (key === chosenLevelKind) return;
@@ -590,7 +607,25 @@ export function useRegistrationForm() {
       clearErrors('package', 'organization', 'level', 'course');
     },
     // Master Data
-    organizations: schoolsForLevel,
+    // Chosen on the first step when several schools are on today: the school step keeps to it.
+    organizations: schoolFirst && selectedOrgId ? schoolsForLevel.filter((school) => school.id === selectedOrgId) : schoolsForLevel,
+    schoolFirst,
+    todaySchools: schoolsPicked ? organizations : [],
+    levelKindsFor,
+    /** The "which school?" card: a different school lets go of what was picked for the other. */
+    chooseSchool: (schoolId: string, level = '') => {
+      setChosenKind('school');
+      setLevelKind(level);
+      if (clientKind === 'school' && schoolId === selectedOrgId) return;
+      changeSchool(schoolId);
+      setSelectedPackageId(null);
+      setSelectedAddOns([]);
+      setOptionPicks({});
+      setTermsAccepted(false);
+      setSignatureBlob(null);
+      setSignatureDataUrl(null);
+      clearErrors('client_kind', 'package', 'package_options');
+    },
     levels,
     courses,
     packages: kindPackages,
@@ -618,7 +653,12 @@ export function useRegistrationForm() {
     selectedCourseId,
     courseNeeded,
     levelName,
-    setSelectedCourseId: changeField('course', setPreferredCourseId),
+    setSelectedCourseId: (courseId: string) => {
+      // The school and level filled in for them are kept with the course, so a restored draft has all three.
+      setSelectedOrgId(selectedOrgId);
+      setPreferredLevelId(selectedLevelId);
+      (changeField('course', setPreferredCourseId))(courseId);
+    },
     sectionChoices,
     schoolCatalogLoading: !registrationCatalog,
     schoolCatalogFailed: !registrationCatalog && !!catalogError,

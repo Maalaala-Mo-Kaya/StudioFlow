@@ -7,7 +7,9 @@
 import ExcelJS from 'exceljs';
 import { strToU8 } from 'fflate';
 import { docxBlob, para, run, table, xml } from '../../utils/docx';
-import type { AddOn, CatalogItem, InclusionSection, ItemPackage, Package, PackageInclusion } from '../../types';
+import type { AddOn, CatalogItem, InclusionSection, ItemPackage, Organization, Package, PackageInclusion } from '../../types';
+import { levelLabel, packageLevels, type LevelKind } from '../../utils/levelKinds';
+import { schoolNote } from '../../utils/schoolOffer';
 import { BACKUP_DOCX_PART, BACKUP_MARKER, BACKUP_SHEET, encodeBackup, makeBackup } from './catalogBackup';
 import { STUDIO_INFO } from '../../constants/studio';
 import { parseInclusionTree, isSection } from '../../utils/inclusions';
@@ -23,6 +25,9 @@ export interface PriceListData {
   addOns: AddOn[];
   /** Saved poses, kept in the backup copy. */
   poses: ItemPackage[];
+  /** To name the levels and schools a package or add-on is limited to. */
+  levelKinds?: readonly LevelKind[];
+  schools?: readonly Organization[];
 }
 
 const KIND_LABEL: Record<string, string> = { print: 'Print', frame: 'Frame', attire: 'Attire', background: 'Background', other: 'Other' };
@@ -43,7 +48,10 @@ interface ContentRow { code: string; pkg: string; section: string; line: string 
 interface AddOnRow { code: string; name: string; price: number; offered: string; revenue: string; status: string }
 
 /** The four lists, sorted the way the studio reads them. */
-function buildPriceList({ items, packages, addOns }: PriceListData) {
+function buildPriceList({ items, packages, addOns, levelKinds = [], schools = [] }: PriceListData) {
+  // "School · College only · USC only"; walk-in records have no limits.
+  const audience = (record: Package | AddOn, fallback: 'school' | 'both') => [offeredTo(record.client_kind, fallback),
+    packageLevels(record).length ? `${levelLabel(packageLevels(record), levelKinds)} only` : '', schoolNote(record, schools)].filter(Boolean).join(' · ');
   const itemRows: ItemRow[] = [...items]
     .sort((a, b) => KIND_ORDER.indexOf(a.category || 'other') - KIND_ORDER.indexOf(b.category || 'other') || byName(a, b))
     .map((item) => {
@@ -62,7 +70,7 @@ function buildPriceList({ items, packages, addOns }: PriceListData) {
     const s = packageSummary(pkg);
     return {
       code: pkg.code, name: pkg.name, price: Number(pkg.amount) || 0,
-      offered: offeredTo(pkg.client_kind, 'school'), status: pkg.is_active !== false ? 'Active' : 'Archived',
+      offered: audience(pkg, 'school'), status: pkg.is_active !== false ? 'Active' : 'Archived',
       tagline: s.tagline, frame: s.frame, prints: s.prints,
       pick: s.shots ? (s.pick ? `Unlimited shots, pick ${s.pick}` : 'Unlimited shots') : '',
       freebies: s.options.length ? s.freebies.map((f) => {
@@ -85,7 +93,7 @@ function buildPriceList({ items, packages, addOns }: PriceListData) {
 
   // Add-ons kept as single items sold at the kiosk are already in the item list.
   const addOnRows: AddOnRow[] = addOns.filter((a) => !a.catalog_item).sort(byName).map((a) => ({
-    code: a.code || '', name: a.name, price: Number(a.amount) || 0, offered: offeredTo(a.client_kind, 'both'),
+    code: a.code || '', name: a.name, price: Number(a.amount) || 0, offered: audience(a, 'both'),
     revenue: a.revenue_category === 'mua' ? 'Other payment (MUA)' : a.revenue_category === 'studio' ? 'Studio' : '',
     status: a.is_active !== false ? 'Active' : 'Inactive',
   }));

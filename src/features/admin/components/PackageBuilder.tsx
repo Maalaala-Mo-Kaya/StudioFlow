@@ -5,8 +5,7 @@ import {
 import { Modal } from '../../../components/common/Modal';
 import type {
   CatalogItem, CatalogItemCategory, ExchangeOption, FreebieChoice, ItemPackage, Package, PackageExchange, PackageInclusionRef, PackagePick, PackagePose,
-  PackageStructure, PickChoice, PoseRow, RevenueCategory,
-} from '../../../types';
+  PackageStructure, PickChoice, PoseRow, RevenueCategory, Organization, Level } from '../../../types';
 import type { PackageBuilderData, PackageKind } from '../useAdminData';
 import { useToast } from '../../../context/ToastContext';
 import { formatCurrency } from '../../../utils/formatters';
@@ -18,7 +17,9 @@ import { InclusionTreeView } from '../../../components/common/InclusionTreeView'
 import { PhotoLimitInput } from './PhotoLimitInput';
 import { ItemSelect } from './ItemPackagesPanel';
 import { MuaRequirementInput, PackageKindInput, PackageLevelsInput, RevenueInput } from './PackageFormInputs';
-import { packageLevels, type LevelKind } from '../../../utils/levelKinds';
+import { levelLabel, packageLevels, type LevelKind } from '../../../utils/levelKinds';
+import { hasSomeLevel, levelMismatch, mismatchText, schoolsOf } from '../../../utils/schoolOffer';
+import { SchoolsField } from './SchoolPicker';
 import { PackageDetailsModal } from '../../registration/components/PackageDetailsModal';
 import { MAX_PACKAGE_PHOTOS, packagePhotoUrls, shrinkPhoto, type PhotoDraft } from '../../../utils/packagePhotos';
 
@@ -34,8 +35,13 @@ interface PackageBuilderProps {
   onSaveItem: (id: string | null, data: { name: string; category: CatalogItemCategory }) => Promise<CatalogItem>;
   onSavePose: (id: string | null, data: { name: string; items: ItemPackage['items'] }) => Promise<ItemPackage>;
   onClose: () => void;
+  /** Make a copy: a new package that starts as this one. */
+  template?: Package | null;
+  organizations: Organization[];
   /** The school level kinds in Schools & Courses, for "School levels". */
   levelKinds?: readonly LevelKind[];
+  /** Every school's levels, to catch a level the chosen schools don't have. */
+  levels?: readonly Level[];
 }
 
 const FOR_LABELS = { all: 'Everyone', female: 'Girls', male: 'Boys' } as const;
@@ -388,23 +394,26 @@ function FreebieRow({ name, choice, onChoice, onRemove, onUp, onDown }: {
 }
 
 /** ③ Builds a package: its own poses (copied from saved poses or made here), frame, shots, exchanges and freebies. */
-export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, packages, pkg, onSave, onSaveItem, onSavePose, onClose, levelKinds = [] }) => {
+export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, packages, pkg, template, organizations, onSave, onSaveItem, onSavePose, onClose, levelKinds = [], levels: schoolLevels = [] }) => {
   const { toast } = useToast();
   const titleList = useId();
+  // A copy starts as the package it was made from, with no code and no photos of its own yet.
+  const from = pkg ?? template ?? null;
   const [code, setCode] = useState(pkg?.code ?? '');
-  const [name, setName] = useState(pkg?.name ?? '');
-  const [amount, setAmount] = useState(pkg?.amount ?? 0);
-  const [kind, setKind] = useState<PackageKind>((pkg?.client_kind || 'school') as PackageKind);
-  const [levels, setLevels] = useState<string[]>(() => packageLevels(pkg));
-  const [revenue, setRevenue] = useState<RevenueCategory | ''>(pkg ? pkg.revenue_category || '' : 'studio');
-  const [requiresMua, setRequiresMua] = useState(!!pkg?.requires_mua);
-  const [photoLimit, setPhotoLimit] = useState(pkg?.photo_selection_limit ?? 0);
+  const [name, setName] = useState(from?.name ?? '');
+  const [amount, setAmount] = useState(from?.amount ?? 0);
+  const [kind, setKind] = useState<PackageKind>((from?.client_kind || 'school') as PackageKind);
+  const [levels, setLevels] = useState<string[]>(() => packageLevels(from));
+  const [schools, setSchools] = useState<string[]>(() => (pkg ? schoolsOf(pkg) : []));
+  const [revenue, setRevenue] = useState<RevenueCategory | ''>(from ? from.revenue_category || '' : 'studio');
+  const [requiresMua, setRequiresMua] = useState(!!from?.requires_mua);
+  const [photoLimit, setPhotoLimit] = useState(from?.photo_selection_limit ?? 0);
   const catalog = makeCatalog(items, sets);
-  const [structure, setStructure] = useState<PackageStructure>(() => (pkg?.structure ? readStructure(pkg.structure, catalog) : emptyStructure()));
+  const [structure, setStructure] = useState<PackageStructure>(() => (from?.structure ? readStructure(from.structure, catalog) : emptyStructure()));
   const [newFreebie, setNewFreebie] = useState('');
   const [newSize, setNewSize] = useState('');
   const [newKind, setNewKind] = useState<'print' | 'attire' | 'background'>('print');
-  const [tagline, setTagline] = useState(pkg?.tagline ?? '');
+  const [tagline, setTagline] = useState(from?.tagline ?? '');
   const [photos, setPhotos] = useState<PhotoDraft[]>(() => {
     if (!pkg) return [];
     const small = packagePhotoUrls(pkg, 'card');
@@ -536,8 +545,13 @@ export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, pac
     }
   };
 
+  // A level the chosen schools don't have.
+  const mismatch = kind === 'walkin' ? null : levelMismatch(schools, levels, organizations, schoolLevels);
+  const mismatchNote = mismatch ? mismatchText(mismatch, levelLabel(levels, levelKinds), 'package') : '';
+
   // What still needs fixing, and on which step.
   const issues: { step: StepId; text: string }[] = [];
+  if (mismatch?.nobody) issues.push({ step: 'details', text: mismatchNote });
   if (!code.trim()) issues.push({ step: 'details', text: 'Enter a package code.' });
   if (!name.trim()) issues.push({ step: 'details', text: 'Enter the package name.' });
   if (!Number.isFinite(amount) || amount < 0) issues.push({ step: 'details', text: 'Enter a price of zero or more.' });
@@ -570,7 +584,7 @@ export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, pac
       await onSave(pkg?.id ?? null, {
         code, name, amount, photo_selection_limit: structure.unlimited_shots ? photoLimit : 0,
         requires_mua: requiresMua,
-        client_kind: kind, levels: kind === 'walkin' ? [] : levels, revenue_category: revenue, tagline, photos,
+        client_kind: kind, levels: kind === 'walkin' ? [] : levels, schools: kind === 'walkin' ? [] : schools, revenue_category: revenue, tagline, photos,
         structure: {
           ...structure,
           inclusions: structure.inclusions.map((e) => (e.type === 'pose' ? { ...e, title: poseTitle(e, catalog).trim(), items: filledRows(e.items) } : e)),
@@ -639,16 +653,6 @@ export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, pac
       subtitle={pkg ? <>{pkg.name} · {pkg.code}</> : 'Poses, frame, shots, exchanges and freebies, one step at a time.'}>
     <div className="space-y-4 font-mono text-xs">
       <datalist id={titleList}>{titles.map((t) => <option key={t} value={t} />)}</datalist>
-      {otherPackages.length > 0 && (
-        <div className="flex justify-end">
-          <select value="" aria-label="Copy from package" onChange={(e) => copyFrom(e.target.value)}
-            className="min-h-[32px] p-1 border border-gold/70 bg-canvas text-[10px] font-black uppercase cursor-pointer">
-            <option value="">⧉ Copy from package…</option>
-            {otherPackages.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.code})</option>)}
-          </select>
-        </div>
-      )}
-
       {/* Steps: one section at a time; any step can be opened. */}
       <nav ref={builderTop} aria-label="Package builder steps" className="scroll-mt-4 flex gap-1.5 overflow-x-auto pb-1">
         {STEPS.map((x, i) => {
@@ -674,7 +678,7 @@ export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, pac
         <div className="space-y-3">
           {step === 'details' && (<>
           {/* Details */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-[1fr_1fr_2fr]">
             <label className="block">
               <span className="block text-[11px] font-black uppercase mb-1">Package code <span className="text-red-500">*</span></span>
               <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="STD-PKG-A"
@@ -685,20 +689,31 @@ export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, pac
               <input type="number" min={0} value={amount} onChange={(e) => setAmount(Number(e.target.value))}
                 className="w-full min-h-[42px] px-3 py-2 border border-neutral-400 bg-canvas font-black" />
             </label>
-            <label className="block col-span-2">
+            <label className="block col-span-2 lg:col-span-1">
               <span className="block text-[11px] font-black uppercase mb-1">Package name <span className="text-red-500">*</span></span>
               <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Standard Package A"
                 className="w-full min-h-[42px] px-3 py-2 border border-neutral-400 bg-canvas font-semibold" />
             </label>
-            <label className="block col-span-2">
+          </div>
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 lg:items-end">
+            <label className="block">
               <span className="block text-[11px] font-black uppercase mb-1">Line under the price <span className="font-normal normal-case text-neutral-500">(optional)</span></span>
               <input value={tagline} onChange={(e) => setTagline(e.target.value)} maxLength={120}
                 placeholder={autoTagline ? `Leave empty to show: ${autoTagline}` : 'e.g. with 10x12 PREMIUM frame'}
                 className="w-full min-h-[42px] px-3 py-2 border border-neutral-400 bg-canvas font-semibold placeholder:font-normal placeholder:italic placeholder:text-neutral-400" />
             </label>
+            <PackageKindInput value={kind} onChange={setKind} />
           </div>
-          <PackageKindInput value={kind} onChange={setKind} />
-          {kind !== 'walkin' && <PackageLevelsInput kinds={levelKinds} value={levels} onChange={setLevels} />}
+          {kind !== 'walkin' && (
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,16rem)] lg:gap-5">
+              <PackageLevelsInput kinds={levelKinds} value={levels} onChange={setLevels} />
+              <SchoolsField what="package" schools={organizations} value={schools} onChange={setSchools}
+                noteFor={(id) => (hasSomeLevel(id, levels, schoolLevels) ? '' : `No ${levelLabel(levels, levelKinds)}`)} />
+              {mismatch && (
+                <p role="alert" className={`m-0 border px-2 py-1 font-sans text-[11px] lg:col-span-2 ${mismatch.nobody ? 'border-red-400 bg-red-50 text-red-800' : 'border-amber-400 bg-amber-50 text-amber-900'}`}>{mismatchNote}</p>
+              )}
+            </div>
+          )}
           <RevenueInput value={revenue} onChange={(value) => { setRevenue(value); if (value !== 'mua') setRequiresMua(false); }} />
           <MuaRequirementInput checked={requiresMua} onChange={setRequiresMua} revenue={revenue} amount={amount} />
 
@@ -999,6 +1014,13 @@ export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, pac
 
         {/* Preview */}
         <aside className="xl:sticky xl:top-0 space-y-3">
+          {otherPackages.length > 0 && (
+            <select value="" aria-label="Copy from package" onChange={(e) => copyFrom(e.target.value)}
+              className="w-full min-h-[32px] p-1 border border-gold/70 bg-canvas text-[10px] font-black uppercase cursor-pointer">
+              <option value="">⧉ Copy from package…</option>
+              {otherPackages.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.code})</option>)}
+            </select>
+          )}
           <section className="p-3 border-2 border-line bg-canvas space-y-2">
             <h4 className="flex items-center gap-2 text-[11px] font-black uppercase text-ink"><Eye className="w-4 h-4 text-gold" /> What clients see</h4>
             <div className="font-black uppercase text-ink">{name || 'Package name'} <span className="text-gold-soft">{formatCurrency(amount)}</span></div>

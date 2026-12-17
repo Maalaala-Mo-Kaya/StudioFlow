@@ -1,4 +1,5 @@
 import { addOnOfferedTo, levelKey, packageLevels } from '../../../utils/levelKinds';
+import { offeredToSchool } from '../../../utils/schoolOffer';
 import { cleanSection, SECTION_MAX, sectionsFor } from '../../../utils/sections';
 import { levelLabel } from '../../../utils/levelNoun';
 import React, { useState } from 'react';
@@ -154,7 +155,8 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   // price), to correct what was charged; otherwise only the client's own level's add-ons are offered.
   const addableAddOns = addOnCatalog.filter((item) => item.is_active
     && (fixing && !walkIn && isMuaItem(item) && ['school', 'both'].includes(item.client_kind || 'both')
-      ? true : addOnOfferedTo(item, walkIn ? 'walkin' : 'school', clientLevelName))
+      ? true : addOnOfferedTo(item, walkIn ? 'walkin' : 'school', clientLevelName)
+        && offeredToSchool(item, walkIn ? 'walkin' : 'school', organizations.find((org) => org.id === organizationId), false))
     && !addOns.some((selected) => selected.id === item.id));
   // "College only" for an add-on made for some school levels, named as this studio names them.
   const levelNote = (item: AddOn) => {
@@ -187,8 +189,10 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   // package (even if retired since). The server refuses a package not for the client's level.
   const levelName = clientLevelName;
   const forLevel = (pkg: Package) => walkIn || !packageLevels(pkg).length || !levelName || packageLevels(pkg).includes(levelKey(levelName));
+  const clientSchool = organizations.find((org) => org.id === organizationId);
+  const forSchool = (item: { schools?: unknown }, isPackage: boolean) => offeredToSchool(item, clientKind, clientSchool, isPackage);
   const packageChoices = packages.filter((pkg) => pkg.id === reg.package
-    || (pkg.is_active && [clientKind, 'both'].includes(pkg.client_kind || 'school') && forLevel(pkg)));
+    || (pkg.is_active && [clientKind, 'both'].includes(pkg.client_kind || 'school') && forLevel(pkg) && forSchool(pkg, true)));
   const selectedPkg = packages.find((p) => p.id === packageId);
   const packageChanged = Boolean(selectedPkg) && packageId !== reg.package;
   // Package options: sent only when changed (or with a new package); otherwise the picks saved at
@@ -283,12 +287,13 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
     : sectionsFor(academics?.schoolCourses, organizationId, levelId, courseId);
   // A new level: add-ons (and an open order's package) made for the old level must be swapped, as the
   // server refuses the change otherwise. The automatic add-on follows the level by itself.
-  const levelChanged = !walkIn && !!levelId && levelId !== (reg.level || '');
+  const schoolChanged = !walkIn && organizationId !== (reg.organization || '');
+  const levelChanged = !walkIn && !!levelId && (levelId !== (reg.level || '') || schoolChanged);
   const offLevel = levelChanged ? addOns.filter((item) => !isAuto(item)).flatMap((item) => {
     const entry = addOnCatalog.find((catalogItem) => catalogItem.id === item.id);
-    return entry && !addOnOfferedTo(entry, 'school', clientLevelName) ? [item.name] : [];
+    return entry && (!addOnOfferedTo(entry, 'school', clientLevelName) || !forSchool(entry, false)) ? [item.name] : [];
   }) : [];
-  if (levelChanged && selectedPkg && !forLevel(selectedPkg) && !['released', 'cancelled'].includes(reg.status)) {
+  if (levelChanged && selectedPkg && (!forLevel(selectedPkg) || (schoolChanged && !forSchool(selectedPkg, true))) && !['released', 'cancelled'].includes(reg.status)) {
     offLevel.unshift(`Package: ${selectedPkg.name}`);
   }
   const session = sessionTypes.find((type) => type.id === sessionTypeId);
@@ -835,7 +840,7 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
               )}
               {offLevel.length > 0 && (
                 <p role="alert" className="p-2 border border-gold bg-gold-wash text-[11px] leading-relaxed">
-                  {clientLevelName} is a new level for this client. Swap what was made for the old level before saving
+                  {clientLevelName} is a new level or school for this client. Swap what was made for the old one before saving
                   (remove it, then add the {clientLevelName} one): {offLevel.join(' · ')}.
                 </p>
               )}

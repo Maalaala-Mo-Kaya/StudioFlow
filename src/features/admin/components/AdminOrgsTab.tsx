@@ -6,14 +6,18 @@ import { ListPager } from '../../../components/common/ListPager';
 import { useSavedLayout } from '../../../hooks/useSavedLayout';
 import { NewButton, ViewButton } from './CatalogToolbar';
 import { usePagedList } from '../../../hooks/usePagedList';
-import type { Organization, Level, Course, SchoolCourse, AssignSchoolCourse } from '../../../types';
+import type { Organization, Level, Course, SchoolCourse, AssignSchoolCourse, Package } from '../../../types';
+import { schoolsOf } from '../../../utils/schoolOffer';
 import { ConfirmModal } from '../../../components/common/ConfirmModal';
 import { useToast } from '../../../context/ToastContext';
 import { SchoolCoursesModal } from './SchoolCoursesModal';
 import { levelNoun } from '../../../utils/levelNoun';
+import { useStudioSettings } from '../../../hooks/useStudioSettings';
 
 interface AdminOrgsTabProps {
   organizations: Organization[];
+  /** To warn about a school that offers only its own packages and has none. */
+  packages: Package[];
   levels: Level[];
   courses: Course[];
   onAddLevel: (schoolId: string, name: string) => Promise<string>;
@@ -26,7 +30,7 @@ interface AdminOrgsTabProps {
   onNewOrgCodeChange: (val: string) => void;
   /** Registers the school; resolves to its id (undefined when it failed). */
   onAddOrg: (e: React.FormEvent) => Promise<string | undefined>;
-  onUpdateOrg: (id: string, name: string, code: string, askLook: boolean) => Promise<void>;
+  onUpdateOrg: (id: string, name: string, code: string, askLook: boolean, ownOnly: boolean) => Promise<void>;
   onToggleOrgActive: (id: string, current: boolean) => Promise<void>;
   onDeleteOrg: (id: string) => Promise<void>;
   onAddCourse: (assignment: AssignSchoolCourse) => Promise<void>;
@@ -41,7 +45,7 @@ interface AdminOrgsTabProps {
  * and how many courses / grades each has; "Levels & courses" opens one school's setup in a popup.
  */
 export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
-  organizations, levels, courses, schoolCourses, courseCatalogStatus,
+  organizations, packages, levels, courses, schoolCourses, courseCatalogStatus,
   newOrgName, onNewOrgNameChange, newOrgCode, onNewOrgCodeChange,
   onAddOrg, onUpdateOrg, onToggleOrgActive, onDeleteOrg, onAddCourse, onUpdateCourse, onRemoveCourse, onRemoveLevel, onSetSections, onAddLevel, onSetLevel,
 }) => {
@@ -51,11 +55,13 @@ export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
   });
   const [openSchoolId, setOpenSchoolId] = useState<string | null>(null);
   const openSchool = organizations.find((school) => school.id === openSchoolId);
+  const todayIds = useStudioSettings().settings?.kiosk_schools?.ids ?? [];
 
   const [editingOrgId, setEditingOrgId] = useState<string | null>(null);
   const [editOrgName, setEditOrgName] = useState('');
   const [editOrgCode, setEditOrgCode] = useState('');
   const [editOrgAskLook, setEditOrgAskLook] = useState(true);
+  const [editOrgOwnOnly, setEditOrgOwnOnly] = useState(false);
   const editingOrg = organizations.find((school) => school.id === editingOrgId);
   const [deleting, setDeleting] = useState<Organization | null>(null);
   const [layout, toggleLayout] = useSavedLayout('studioflow-schools-layout');
@@ -73,12 +79,13 @@ export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
     setEditOrgName(org.name);
     setEditOrgCode(org.code || '');
     setEditOrgAskLook(!org.makeup_look_off);
+    setEditOrgOwnOnly(!!org.own_packages_only);
   };
 
   const handleSaveOrgEdit = async () => {
     if (!editingOrgId) return;
     try {
-      await onUpdateOrg(editingOrgId, editOrgName, editOrgCode, editOrgAskLook);
+      await onUpdateOrg(editingOrgId, editOrgName, editOrgCode, editOrgAskLook, editOrgOwnOnly);
       toast.success(`School "${editOrgName}" saved.`);
       setEditingOrgId(null);
     } catch (err: unknown) {
@@ -111,6 +118,15 @@ export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
         {school.makeup_look_off && (
           <span className="border border-neutral-400 px-1.5 py-0.5 text-[9px] uppercase text-neutral-500"
             title="The kiosk does not ask this school's students for a preferred makeup look">No look question</span>
+        )}
+        {school.own_packages_only && (
+          <span className="border border-gold px-1.5 py-0.5 text-[9px] uppercase text-gold-soft"
+            title="Its students see only packages made for this school">Own packages only</span>
+        )}
+        {school.own_packages_only && !packages.some((pkg) => pkg.is_active !== false && schoolsOf(pkg).includes(school.id)) && (
+          <span role="alert" className="flex basis-full items-center gap-1.5 border border-amber-400 bg-amber-50 px-2 py-1 text-[11px] text-amber-900">
+            <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" /> No package of its own yet, so its students see none.
+          </span>
         )}
       </span>
     </div>
@@ -194,6 +210,13 @@ export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
             {organizations.filter((school) => school.is_active !== false).length} active · {organizations.length} total
           </span>
         </h3>
+
+        {todayIds.length > 0 && (
+          <p role="status" className="m-0 border border-gold bg-gold-wash px-3 py-2 font-sans text-xs text-ink">
+            The kiosk is set to <b>{organizations.filter((school) => todayIds.includes(school.id)).map((school) => school.code || school.name).join(', ') || 'a school that no longer exists'}</b> only.
+            Change it in Client Types &amp; Sessions.
+          </p>
+        )}
 
         <div className="flex flex-wrap items-center gap-2">
           <label className="relative min-w-48 flex-1">
@@ -293,6 +316,14 @@ export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
             <label className="block text-[10px] font-black uppercase">
               Short code
               <input type="text" value={editOrgCode} onChange={(e) => setEditOrgCode(e.target.value)} className={`${field} mt-1 font-mono font-bold uppercase`} />
+            </label>
+            <label className="flex items-start gap-2 text-[11px] font-bold text-ink cursor-pointer font-sans">
+              <input type="checkbox" checked={editOrgOwnOnly} onChange={(e) => setEditOrgOwnOnly(e.target.checked)}
+                className="mt-0.5 w-4 h-4 accent-[var(--color-gold)]" />
+              <span>
+                This school offers only its own packages
+                <span className="block font-normal text-neutral-500">General packages are hidden from its students. Make its packages first, with “Which schools get this package?”. Add-ons are not affected.</span>
+              </span>
             </label>
             <label className="flex items-start gap-2 text-[11px] font-bold text-ink cursor-pointer font-sans">
               <input type="checkbox" checked={editOrgAskLook} onChange={(e) => setEditOrgAskLook(e.target.checked)}

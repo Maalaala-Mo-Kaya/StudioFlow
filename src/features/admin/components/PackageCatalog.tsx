@@ -3,7 +3,8 @@ import { Gift, LayoutGrid, List, ListChecks, Package as PackageIcon, Search } fr
 import { RecordActionButton, recordActionGroup } from '../../../components/common/RecordActionButton';
 import { InclusionTreeView } from '../../../components/common/InclusionTreeView';
 import { Modal } from '../../../components/common/Modal';
-import type { Package } from '../../../types';
+import type { Organization, Package } from '../../../types';
+import { schoolNote, schoolsOf } from '../../../utils/schoolOffer';
 import { formatCurrency, parsePackageInclusions } from '../../../utils/formatters';
 import { parseInclusionTree } from '../../../utils/inclusions';
 import { optionGroups } from '../../../utils/packageOptions';
@@ -17,7 +18,8 @@ import { useAlignedBlocks } from '../../../hooks/useAlignedBlocks';
 
 type Layout = 'cards' | 'list';
 type StatusFilter = 'all' | 'active' | 'archived';
-type KindFilter = 'all' | 'school' | 'walkin';
+/** 'only:<school id>' = the packages made for that school. */
+type KindFilter = 'all' | 'school' | 'walkin' | `only:${string}`;
 type Sort = 'name' | 'code' | 'price-asc' | 'price-desc';
 
 /** Cards are heavy (each draws its whole contents): show them a page at a time. List rows are light. */
@@ -44,6 +46,9 @@ interface PackageCatalogProps {
   onDelete: (pkg: Package) => void;
   onToggleActive: (pkg: Package) => void;
   onCreate: () => void;
+  /** Starts a new package that begins as this one (a school's own version). */
+  onCopy: (pkg: Package) => void;
+  organizations: Organization[];
   /** The price list export, shown in the toolbar. */
   exportControl: React.ReactNode;
 }
@@ -52,7 +57,8 @@ interface PackageCatalogProps {
  * The admin's package list: cards (everything at a glance) or a compact list (many packages; a row opens
  * the package's details in a popup). Search, filters and sort work in both; long lists show a page at a time.
  */
-export const PackageCatalog: React.FC<PackageCatalogProps> = ({ packages, editingId, onEdit, onDelete, onToggleActive, onCreate, exportControl }) => {
+export const PackageCatalog: React.FC<PackageCatalogProps> = ({ packages, editingId, onEdit, onDelete, onToggleActive, onCreate, onCopy, organizations, exportControl }) => {
+
   const [layout, setLayoutState] = useState<Layout>(savedLayout);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<StatusFilter>('all');
@@ -73,7 +79,9 @@ export const PackageCatalog: React.FC<PackageCatalogProps> = ({ packages, editin
       if (status === 'active' && !isActive(pkg)) return false;
       if (status === 'archived' && isActive(pkg)) return false;
       // A "both" package is offered to school and walk-in clients alike.
-      if (kind !== 'all' && kindOf(pkg) !== kind && kindOf(pkg) !== 'both') return false;
+      if (kind.startsWith('only:')) {
+        if (!schoolsOf(pkg).includes(kind.slice(5))) return false;
+      } else if (kind !== 'all' && kindOf(pkg) !== kind && kindOf(pkg) !== 'both') return false;
       const text = `${pkg.code} ${pkg.name} ${pkg.tagline ?? ''}`.toLowerCase();
       return words.every((word) => text.includes(word));
     });
@@ -119,6 +127,8 @@ export const PackageCatalog: React.FC<PackageCatalogProps> = ({ packages, editin
           <option value="all">All clients</option>
           <option value="school">School</option>
           <option value="walkin">Walk-in</option>
+          {organizations.filter((org) => packages.some((pkg) => schoolsOf(pkg).includes(org.id)))
+            .map((org) => <option key={org.id} value={`only:${org.id}`}>{org.code || org.name} only</option>)}
         </select>
         <select aria-label="Sort by" value={sort} className={select} onChange={(event) => setSort(event.target.value as Sort)}>
           <option value="name">Name A–Z</option>
@@ -149,12 +159,14 @@ export const PackageCatalog: React.FC<PackageCatalogProps> = ({ packages, editin
             <div key={pkg.id} className={`p-3.5 border-2 space-y-2 ${isActive(pkg) ? 'bg-panel border-line' : 'bg-neutral-100 border-neutral-300 opacity-60'} ${
               editingId === pkg.id ? 'ring-2 ring-gold' : ''}`}>
               <PackageHeading pkg={pkg} onEdit={() => onEdit(pkg)} onDelete={() => onDelete(pkg)} onToggleActive={() => onToggleActive(pkg)} />
-              <PackageDetails pkg={pkg} />
+              <PackageDetails pkg={pkg} organizations={organizations} />
+              <button type="button" onClick={() => onCopy(pkg)}
+                className="btn-tactile min-h-9 cursor-pointer border border-line px-3 text-[10px] font-black uppercase">Make a copy</button>
             </div>
           ))}
         </div>
       ) : (
-        <PackageRows packages={visible} editingId={editingId} onOpen={(pkg) => setOpenId(pkg.id)}
+        <PackageRows organizations={organizations} packages={visible} editingId={editingId} onOpen={(pkg) => setOpenId(pkg.id)}
           onEdit={onEdit} onDelete={onDelete} onToggleActive={onToggleActive} />
       )}
 
@@ -183,6 +195,10 @@ export const PackageCatalog: React.FC<PackageCatalogProps> = ({ packages, editin
                   className="btn-tactile min-h-[38px] px-3 border border-red-600 text-red-600 text-[11px] font-black uppercase cursor-pointer">
                   Delete
                 </button>
+                <button type="button" onClick={() => { setOpenId(null); onCopy(open); }}
+                  className="btn-tactile min-h-[38px] px-3 border border-line text-[11px] font-black uppercase cursor-pointer">
+                  Make a copy
+                </button>
                 <button type="button" onClick={() => edit(open)}
                   className="btn-tactile min-h-[38px] px-4 bg-obsidian text-gold border border-line text-[11px] font-black uppercase cursor-pointer">
                   Edit package
@@ -193,7 +209,7 @@ export const PackageCatalog: React.FC<PackageCatalogProps> = ({ packages, editin
           <div className="space-y-3 font-mono text-xs">
             <PackagePhotos pkg={open} />
             {open.tagline && <p className="font-sans text-sm text-neutral-600">{open.tagline}</p>}
-            <PackageDetails pkg={open} />
+            <PackageDetails pkg={open} organizations={organizations} />
           </div>
         </Modal>
       )}
@@ -228,13 +244,14 @@ const PackageHeading: React.FC<{ pkg: Package; onEdit: () => void; onDelete: () 
 };
 
 /** Badges, contents, options and freebies: the body of a card, and of a list row's popup. */
-const PackageDetails: React.FC<{ pkg: Package }> = ({ pkg }) => {
+const PackageDetails: React.FC<{ pkg: Package; organizations: Organization[] }> = ({ pkg, organizations }) => {
   const freebies = parsePackageInclusions(pkg.freebies);
   return (
     <>
       <div className="flex flex-wrap gap-1">
         <span className="px-2 py-0.5 text-[10px] font-bold uppercase border border-neutral-400">{PACKAGE_KIND_LABELS[kindOf(pkg)]}</span>
         {packageLevels(pkg).length > 0 && kindOf(pkg) !== 'walkin' && <span className="px-2 py-0.5 text-[10px] font-bold uppercase border border-gold text-gold-soft" title="Shown at the kiosk only to these school levels">{packageLevels(pkg).join(' / ')} only</span>}
+        {schoolNote(pkg, organizations) && <span className="px-2 py-0.5 text-[10px] font-bold uppercase border border-gold bg-gold-wash text-ink">{schoolNote(pkg, organizations)}</span>}
         <MuaRequirementBadge required={pkg.requires_mua} revenue={pkg.revenue_category} />
         <RevenueBadge value={pkg.revenue_category} />
         {!pkg.structure && <span className="px-2 py-0.5 text-[10px] font-bold uppercase border border-amber-500 text-amber-800">Not built yet: open to build</span>}
@@ -260,13 +277,14 @@ const PackageDetails: React.FC<{ pkg: Package }> = ({ pkg }) => {
 
 /** The compact list: one row per package; clicking a row opens its details. */
 const PackageRows: React.FC<{
+  organizations: Organization[];
   packages: Package[];
   editingId: string | null;
   onOpen: (pkg: Package) => void;
   onEdit: (pkg: Package) => void;
   onDelete: (pkg: Package) => void;
   onToggleActive: (pkg: Package) => void;
-}> = ({ packages, editingId, onOpen, onEdit, onDelete, onToggleActive }) => {
+}> = ({ organizations, packages, editingId, onOpen, onEdit, onDelete, onToggleActive }) => {
   const tableRef = useAlignedBlocks();
   return (
   <div className="overflow-x-auto border border-line">
@@ -300,6 +318,7 @@ const PackageRows: React.FC<{
                     {pkg.name}  
                   </button>  
                   {!pkg.structure && <span className="ml-2 text-[9px] font-bold uppercase text-amber-700">Not built yet</span>}
+                  {schoolNote(pkg, organizations) && <span className="ml-2 text-[9px] font-bold uppercase text-gold-soft">{schoolNote(pkg, organizations)}</span>}
                 </div>
               </td>
               <td className="p-2 text-right font-black text-gold-soft whitespace-nowrap">{formatCurrency(pkg.amount)}</td>

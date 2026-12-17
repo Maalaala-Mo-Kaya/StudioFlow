@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Sparkles, Package as PackageIcon, Layers, Box, Search, LayoutGrid, List } from 'lucide-react';
 import { RecordActionButton, recordActionGroup } from '../../../components/common/RecordActionButton';
-import type { Package, AddOn, RevenueCategory, CatalogItem, CatalogItemInput, ItemPackage, StaffUser } from '../../../types';
+import type { Package, AddOn, RevenueCategory, CatalogItem, CatalogItemInput, ItemPackage, StaffUser, Organization, Level } from '../../../types';
 import { formatCurrency } from '../../../utils/formatters';
 import { ConfirmModal } from '../../../components/common/ConfirmModal';
 import { useAlignedBlocks } from '../../../hooks/useAlignedBlocks';
@@ -16,6 +16,8 @@ import { CatalogItemsPanel } from './CatalogItemsPanel';
 import { PackageCatalog } from './PackageCatalog';
 import { ExportSelect, NewButton, ViewButton } from './CatalogToolbar';
 import { levelLabel, packageLevels, type LevelKind } from '../../../utils/levelKinds';
+import { hasSomeLevel, levelMismatch, mismatchText, schoolNote, schoolsOf } from '../../../utils/schoolOffer';
+import { SchoolsField } from './SchoolPicker';
 import { ListPager } from '../../../components/common/ListPager';
 import { usePagedList } from '../../../hooks/usePagedList';
 
@@ -24,6 +26,9 @@ type View = 'packages' | 'sets' | 'items' | 'addons';
 interface AdminPackagesTabProps {
   /** School level kinds (Schools & Courses), for a package's "School levels". */
   levelKinds?: readonly LevelKind[];
+  levels?: readonly Level[];
+  /** Every school, for "Which schools get this?". */
+  organizations: Organization[];
   staffAccounts: StaffUser[];
   packages: Package[];
   addOns: AddOn[];
@@ -36,8 +41,8 @@ interface AdminPackagesTabProps {
   onDeleteCatalogItem: (id: string) => Promise<void>;
   onSaveItemPackage: (id: string | null, data: { name: string; items: ItemPackage['items'] }) => Promise<ItemPackage>;
   onDeleteItemPackage: (id: string) => Promise<void>;
-  onAddAddOn: (name: string, code: string, amount: number, requiresMua: boolean, clientKind: PackageKind, revenue: RevenueCategory | '', defaultWhenNoMua: boolean, levels: string[], studioShare: number, counterPriced: boolean) => Promise<void>;
-  onUpdateAddOn: (id: string, name: string, code: string, amount: number, requiresMua: boolean, clientKind: PackageKind, revenue: RevenueCategory | '', defaultWhenNoMua: boolean, levels: string[], studioShare: number, counterPriced: boolean) => Promise<void>;
+  onAddAddOn: (name: string, code: string, amount: number, requiresMua: boolean, clientKind: PackageKind, revenue: RevenueCategory | '', defaultWhenNoMua: boolean, levels: string[], studioShare: number, counterPriced: boolean, schools: string[]) => Promise<void>;
+  onUpdateAddOn: (id: string, name: string, code: string, amount: number, requiresMua: boolean, clientKind: PackageKind, revenue: RevenueCategory | '', defaultWhenNoMua: boolean, levels: string[], studioShare: number, counterPriced: boolean, schools: string[]) => Promise<void>;
   onToggleAddOnActive: (id: string, current: boolean) => Promise<void>;
   onDeleteAddOn: (id: string) => Promise<void>;
 }
@@ -62,6 +67,8 @@ function savedAddOnLayout(): AddOnLayout {
 
 export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
   levelKinds = [],
+  levels = [],
+  organizations,
   staffAccounts,
   packages,
   addOns,
@@ -105,6 +112,8 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
   });
   /** The package open in the builder: a package, 'new', or none. */
   const [building, setBuilding] = useState<Package | 'new' | null>(null);
+  /** The package a new one is being copied from. */
+  const [copying, setCopying] = useState<Package | null>(null);
 
   const [addOnLayout, setAddOnLayout] = useState<AddOnLayout>(savedAddOnLayout);
   const chooseAddOnLayout = (next: AddOnLayout) => {
@@ -123,6 +132,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
   const [editAddonDefault, setEditAddonDefault] = useState(false);
   const [editAddonKind, setEditAddonKind] = useState<PackageKind>('both');
   const [editAddonLevels, setEditAddonLevels] = useState<string[]>([]);
+  const [editAddonSchools, setEditAddonSchools] = useState<string[]>([]);
   const [editAddonShare, setEditAddonShare] = useState(0);
   const [editAddonCounter, setEditAddonCounter] = useState(false);
 
@@ -159,6 +169,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
     setEditAddonDefault(!!add.default_when_no_mua);
     setEditAddonKind(addOnKind(add));
     setEditAddonLevels(packageLevels(add));
+    setEditAddonSchools(schoolsOf(add));
     setEditAddonShare(Number(add.studio_share) || 0);
     setEditAddonCounter(!!add.counter_priced);
   };
@@ -173,17 +184,25 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
     setEditAddonDefault(false);
     setEditAddonKind('both');
     setEditAddonLevels([]);
+    setEditAddonSchools([]);
     setEditAddonShare(0);
     setEditAddonCounter(false);
   };
 
+  // A level the chosen schools don't have (walk-in and the automatic add-on take no schools).
+  const addonMismatch = editAddonKind === 'walkin' || editAddonDefault ? null
+    : levelMismatch(editAddonSchools, editAddonLevels, organizations, levels);
+  const addonMismatchNote = addonMismatch ? mismatchText(addonMismatch, levelLabel(editAddonLevels, levelKinds), 'add-on') : '';
+
   const handleSaveAddon = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingAddonId || savingAddon || !editAddonName.trim()) return;
+    if (addonMismatch?.nobody) { toast.error(addonMismatchNote); return; }
     const isNew = editingAddonId === 'new';
     const fields = [editAddonName, editAddonCode, editAddonAmount,
       editAddonRequiresMua, editAddonKind, editAddonRevenue, editAddonDefault, editAddonKind === 'walkin' ? [] : editAddonLevels,
-      editAddonRevenue === 'mua' ? editAddonShare : 0, editAddonRevenue === 'studio' && editAddonCounter] as const;
+      editAddonRevenue === 'mua' ? editAddonShare : 0, editAddonRevenue === 'studio' && editAddonCounter,
+      editAddonKind === 'walkin' || editAddonDefault ? [] : editAddonSchools] as const;
     setSavingAddon(true);
     try {
       if (isNew) await onAddAddOn(...fields);
@@ -245,6 +264,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
   const addOnOffered = (add: AddOn) => <>
     {PACKAGE_KIND_LABELS[addOnKind(add)]}
     {packageLevels(add).length > 0 && <span className="ml-1 font-bold text-gold-soft">· {levelLabel(packageLevels(add), levelKinds)} only</span>}
+    {schoolNote(add, organizations) && <span className="ml-1 font-bold text-gold-soft">· {schoolNote(add, organizations)}</span>}
   </>;
   const addOnStatus = (add: AddOn) => (
     <button type="button" onClick={() => onToggleAddOnActive(add.id, add.is_active !== false)}
@@ -266,7 +286,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
     setExporting(format);
     try {
       const { downloadPriceList } = await import('../priceListExport');
-      await downloadPriceList({ items: catalogItems, packages, addOns, poses: itemPackages }, format);
+      await downloadPriceList({ items: catalogItems, packages, addOns, poses: itemPackages, levelKinds, schools: organizations }, format);
       toast.success('Price list downloaded.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'The price list could not be made.');
@@ -292,12 +312,13 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
       {view === 'packages' && (
         <div className="space-y-4">
           {building && (
-            <PackageBuilder key={building === 'new' ? 'new' : building.id} items={catalogItems} sets={itemPackages} packages={packages}
-              levelKinds={levelKinds}
+            <PackageBuilder key={building === 'new' ? `new-${copying?.id ?? ''}` : building.id} items={catalogItems} sets={itemPackages} packages={packages}
+              levelKinds={levelKinds} levels={levels} organizations={organizations} template={building === 'new' ? copying : null}
               pkg={building === 'new' ? null : building} onSave={onSavePackage} onSaveItem={onSaveCatalogItem} onSavePose={onSaveItemPackage}
               onClose={() => setBuilding(null)} />
           )}
-          <PackageCatalog packages={packages} onCreate={() => setBuilding('new')}
+          <PackageCatalog packages={packages} organizations={organizations} onCreate={() => { setCopying(null); setBuilding('new'); }}
+            onCopy={(pkg) => { setCopying(pkg); setBuilding('new'); }}
             exportControl={<ExportSelect exporting={!!exporting} onExport={(format) => void exportPriceList(format)} />}
             editingId={building && building !== 'new' ? building.id : null}
             onEdit={(pkg) => { setBuilding(pkg); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
@@ -481,6 +502,13 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
                   </div>
                   <PackageKindInput value={editAddonKind} onChange={setEditAddonKind} />
                   {editAddonKind !== 'walkin' && <PackageLevelsInput addOn kinds={levelKinds} value={editAddonLevels} onChange={setEditAddonLevels} />}
+                  {editAddonKind !== 'walkin' && !editAddonDefault && (
+                    <SchoolsField what="add-on" schools={organizations} value={editAddonSchools} onChange={setEditAddonSchools}
+                      noteFor={(id) => (hasSomeLevel(id, editAddonLevels, levels) ? '' : `No ${levelLabel(editAddonLevels, levelKinds)}`)} />
+                  )}
+                  {addonMismatch && (
+                    <p role="alert" className={`m-0 border px-2 py-1 font-sans text-[11px] ${addonMismatch.nobody ? 'border-red-400 bg-red-50 text-red-800' : 'border-amber-400 bg-amber-50 text-amber-900'}`}>{addonMismatchNote}</p>
+                  )}
                   </div>
                   <div className="space-y-3 min-w-0">
                   <RevenueInput addOn value={editAddonRevenue} onChange={(value) => {

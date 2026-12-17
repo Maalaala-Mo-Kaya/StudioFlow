@@ -1,5 +1,5 @@
 // Bump when the deployed public form's requirements or built-in terms change.
-const FORM_REVISION = 5; // 5: levels with no course; 3: the section is required (picked from the course's sections when set); 4: add-ons priced at the counter
+const FORM_REVISION = 7; // 7: school-only packages and add-ons; 6: today's school(s); 5: levels with no course; 3: the section is required (picked from the course's sections when set); 4: add-ons priced at the counter
 const TOPIC = "studioflow-registration-catalog";
 const COLLECTIONS = ["packages", "add_ons", "organizations", "levels", "courses", "school_courses", "studio_settings", "session_types"];
 
@@ -19,15 +19,24 @@ function canonical(value) {
 function configuration(app) {
   const workflow = require(__hooks + "/studio_workflow.js");
   const list = (collection, filter, sort) => app.findRecordsByFilter(collection, filter, sort, 0, 0);
+  // Items for some schools only are offered just for today's school(s); none on All schools.
+  const schoolOffer = require(__hooks + "/studio_school_offer.js");
+  const today = require(__hooks + "/studio_kiosk_schools.js").limit(app);
   const sellable = (collection, source, fields) => list(collection, "is_active = true", "created,id")
+    .filter((item) => {
+      const ids = schoolOffer.schoolsOf(item);
+      return !ids.length || (!!today && ids.some((id) => today.has(id)));
+    })
     .map((item) => ({ ...project(item, fields), requires_mua: !!workflow.serviceRequirement(item, source) }));
   const settings = list("studio_settings", "key = 'main'", "id")[0];
   // School levels the kiosk doesn't take right now (Admin → Client Types & Sessions): their levels,
   // and schools left with no level on, are not offered.
   const levelRules = require(__hooks + "/studio_levels.js");
   const off = new Set(levelRules.levelsOff(app));
+  // Today's school(s) (studio_kiosk_schools.js): while set, only they are offered.
   const allSchools = list("organizations", "is_active = true", "name,id")
-    .map((record) => project(record, ["name", "code", "is_active"]));
+    .map((record) => project(record, today ? ["name", "code", "is_active", "own_packages_only"] : ["name", "code", "is_active"]))
+    .filter((school) => !today || today.has(school.id));
   const activeSchools = new Set(allSchools.map(({ id }) => id));
   const levelsOn = list("levels", "", "order,name,id").map((record) => ({
     ...project(record, ["name", "organization", "no_course"]), sections: require(__hooks + "/studio_sections.js").listOf(record),
@@ -62,7 +71,9 @@ function configuration(app) {
   }));
 
   const data = {
-    schoolEnabled: settings ? settings.getBool("school_enabled") : true,
+    // Today's school has nothing to offer (archived, or no courses yet): no school card at all.
+    schoolEnabled: (settings ? settings.getBool("school_enabled") : true) && (!today || organizations.length > 0),
+    kioskSchools: !!today,
     walkinEnabled: !!settings?.getBool("walkin_enabled"),
     walkinTerms: settings ? workflow.json(settings, "walkin_terms") : null,
     organizations,
@@ -73,10 +84,10 @@ function configuration(app) {
       .map((record) => project(record, ["name", "code", "on_location", "is_active"])),
     packages: sellable("packages", "package", [
       "collectionId", "collectionName", "name", "code", "amount", "description", "tagline", "client_kind",
-      "inclusions", "freebies", "option_groups", "photo_selection_limit", "structure", "photos", "is_active", "levels",
+      "inclusions", "freebies", "option_groups", "photo_selection_limit", "structure", "photos", "is_active", "levels", "schools",
     ]),
     addOns: sellable("add_ons", "add_on", [
-      "name", "code", "amount", "client_kind", "default_when_no_mua", "catalog_item", "revenue_category", "is_active", "levels", "counter_priced",
+      "name", "code", "amount", "client_kind", "default_when_no_mua", "catalog_item", "revenue_category", "is_active", "levels", "counter_priced", "schools",
     ]),
   };
   return { ...data, version: $security.sha256(JSON.stringify(canonical([FORM_REVISION, data]))) };

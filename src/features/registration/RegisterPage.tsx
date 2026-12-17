@@ -11,7 +11,7 @@ import { SignatureSection, TermsSection } from './components/TermsAndSignatureSe
 import { RegistrationSummarySidebar } from './components/RegistrationSummarySidebar';
 import { RegistrationStepBar } from './components/RegistrationSteps';
 import { StartPicker } from './components/ClientKindPicker';
-import { startChoices } from './startChoices';
+import { levelsOnStart, startChoices, type StartChoice } from './startChoices';
 import { WalkInDetailsSection } from './components/WalkInDetailsSection';
 import { MakeupLookSection } from './components/MakeupLookSection';
 import { PackageOptionsSection } from './components/PackageOptionsSection';
@@ -60,11 +60,30 @@ export const RegisterPage: React.FC = () => {
   // ① is one tap: a school level (or school) or walk-in. With only one choice there is nothing to ask.
   const choices = startChoices(form.availableKinds, form.levelKinds, form.levelsOnStart,
     { packages: form.catalogPackages, sessionTypes: form.sessionTypes.length });
-  const hasStart = choices.length > 1;
-  const chosen = form.clientKind === 'walkin' ? 'walkin'
-    : form.clientKind === 'school' ? (form.levelsOnStart ? `school:${form.levelKind}` : 'school') : '';
+  // Several schools today: ① asks the school first, then its level when its levels differ.
+  const levelCardsOf = (schoolId: string) => {
+    const kinds = form.levelKindsFor(schoolId);
+    const packages = form.packagesFor(schoolId);
+    return startChoices(['school'], kinds, levelsOnStart(kinds, packages), { packages, sessionTypes: 0 });
+  };
+  const askingLevel = form.schoolFirst && form.clientKind === 'school' && !!form.selectedOrgId
+    && levelCardsOf(form.selectedOrgId).length > 1;
+  const startCards: StartChoice[] = askingLevel ? choices.filter((choice) => choice.kind === 'school') : !form.schoolFirst ? choices : [
+    ...form.todaySchools.filter((org) => form.availableKinds.includes('school') && levelCardsOf(org.id).length > 0)
+      .map((org) => ({ id: `org:${org.id}`, kind: 'school' as const, level: '', school: org.id, title: org.name, hint: org.code || 'Graduation pictorial' })),
+    ...choices.filter((choice) => choice.kind === 'walkin'),
+  ];
+  const hasStart = form.schoolFirst || choices.length > 1;
+  let chosen = '';
+  if (form.clientKind === 'walkin') chosen = 'walkin';
+  else if (form.clientKind === 'school') {
+    if (form.schoolFirst && !askingLevel) chosen = `org:${form.selectedOrgId}`;
+    else chosen = form.levelsOnStart ? `school:${form.levelKind}` : 'school';
+  }
   // Only one card left (the others have nothing behind them): it is chosen for the client.
-  const only = choices.length === 1 ? choices[0] : null;
+  const only = !form.schoolFirst && choices.length === 1 ? choices[0] : null;
+  const todaySchool = form.todaySchools.length === 1 || askingLevel
+    ? form.todaySchools.find((org) => org.id === form.selectedOrgId)?.name : undefined;
   useEffect(() => {
     if (!only || only.id === chosen) return;
     if (only.kind !== form.clientKind) form.setClientKind(only.kind);
@@ -267,7 +286,19 @@ export const RegisterPage: React.FC = () => {
               {/* ① One tap: a school level (College, Senior High…) or walk-in; the packages for it come
                   next. The terms are agreed to on the last step, above the signature. */}
               {current === 'start' && (
-                <StartPicker choices={choices} value={chosen} errors={form.errors} onChoose={(choice) => {
+                <StartPicker choices={startCards} value={chosen} errors={form.errors}
+                  school={todaySchool} askSchool={form.schoolFirst && !askingLevel}
+                  onChangeSchool={askingLevel ? () => form.chooseSchool('') : undefined}
+                  onChoose={(choice) => {
+                  if (choice.school) {
+                    // One card for this school: nothing more to ask.
+                    const cards = levelCardsOf(choice.school);
+                    form.chooseSchool(choice.school, cards.length === 1 ? cards[0].level : '');
+                    form.showErrors({});
+                    if (cards.length > 1) return;
+                    goTo(index + 1);
+                    return;
+                  }
                   if (choice.kind !== form.clientKind) form.setClientKind(choice.kind);
                   if (choice.level) form.setLevelKind(choice.level);
                   form.showErrors({});

@@ -16,6 +16,8 @@ export interface RegistrationConfiguration {
   levels: Level[];
   /** The level kinds at the active schools (pb_hooks/studio_levels.js), named as most schools name them. */
   levelKinds?: LevelKind[];
+  /** Limited to today's school(s) (studio_settings.kiosk_schools). */
+  kioskSchools?: boolean;
   schoolCourses: SchoolCourse[];
   sessionTypes: SessionType[];
   packages: Package[];

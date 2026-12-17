@@ -99,6 +99,7 @@ export const AdminPage: React.FC = () => {
           {admin.activeTab === 'orgs' && admin.hasLoaded && (
             <AdminOrgsTab
               organizations={admin.organizations}
+              packages={admin.packages}
               levels={admin.levels}
               courses={admin.courses}
               schoolCourses={admin.schoolCourses}
@@ -125,6 +126,8 @@ export const AdminPage: React.FC = () => {
           {admin.activeTab === 'packages' && admin.hasLoaded && (
             <AdminPackagesTab
               levelKinds={levelKindsOf(admin.levels.filter((level) => admin.organizations.some((school) => school.id === level.organization && school.is_active !== false)))}
+              levels={admin.levels}
+              organizations={admin.organizations}
               staffAccounts={admin.staffAccounts}
               packages={admin.packages}
               addOns={admin.addOns}

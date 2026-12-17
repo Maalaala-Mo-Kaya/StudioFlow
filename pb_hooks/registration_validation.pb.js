@@ -66,6 +66,9 @@ onRecordCreateRequest((e) => {
       invalid("organization", "Select your school, campus, or organization.");
     } else if (!e.app.findRecordsByFilter("organizations", "id = {:school} && is_active = true", "", 1, 0, { school }).length) {
       invalid("organization", "The selected school is no longer available.");
+    } else if (!["admin", "cashier"].includes(e.auth?.getString("role") || "")
+      && require(__hooks + "/studio_kiosk_schools.js").limit(e.app)?.has(school) === false) {
+      invalid("organization", "The studio is taking another school's registrations right now. Please ask the staff.");
     }
     const levelRecord = level ? e.app.findRecordsByFilter("levels", "id = {:level} && organization = {:school}", "", 1, 0, { level, school })[0] : null;
     if (!level) {
@@ -126,6 +129,22 @@ onRecordCreateRequest((e) => {
   } else if (kind === "school" && record.getString("level") && !require(__hooks + "/studio_levels.js").offeredToLevel(e.app, pkg, record.getString("level"))) {
     const levels = require(__hooks + "/studio_levels.js");
     invalid("package", `This package is for ${levels.levelNames(e.app, levels.packageLevels(pkg))} clients only. Choose a package for your level.`);
+  }
+
+  // Packages and add-ons for some schools only (studio_school_offer.js). On All schools the kiosk
+  // offers none of them: the school is not known when the package is picked.
+  const schoolOffer = require(__hooks + "/studio_school_offer.js");
+  const guest = !["admin", "cashier"].includes(e.auth?.getString("role") || "");
+  const anySchool = guest && !require(__hooks + "/studio_kiosk_schools.js").limit(e.app);
+  const notOffered = (item, options) => (anySchool && schoolOffer.schoolsOf(item).length > 0)
+    || !schoolOffer.offered(e.app, item, kind, record.getString("organization"), options);
+  if (pkg && !errors.package && notOffered(pkg, { anyGeneral: anySchool })) {
+    invalid("package", "This package is not offered for your school right now. Choose another package.");
+  }
+  for (const sold of require(__hooks + "/studio_pricing.js").savedAddOns(record)) {
+    if (!sold?.id) continue;
+    const [addOn] = e.app.findRecordsByFilter("add_ons", "id = {:id}", "", 1, 0, { id: sold.id });
+    if (addOn && notOffered(addOn, { anyGeneral: true })) throw new BadRequestError(`"${addOn.getString("name")}" is not offered for this school right now.`);
   }
 
   // The client's picks from the package's option groups, checked against the package and saved

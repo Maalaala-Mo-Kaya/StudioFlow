@@ -34,6 +34,7 @@ export interface PackageBuilderData {
   client_kind: PackageKind;
   /** School level kinds it is for ([] = every level). */
   levels: string[];
+  schools: string[];
   revenue_category: RevenueCategory | '';
   /** The kiosk line under the price; empty shows "with <frame>". */
   tagline: string;
@@ -228,6 +229,7 @@ export function useAdminData() {
       requires_mua: data.requires_mua,
       client_kind: data.client_kind,
       levels: data.client_kind === 'walkin' ? [] : data.levels,
+      schools: data.client_kind === 'walkin' ? [] : data.schools,
       revenue_category: data.revenue_category,
       tagline: data.tagline.trim(),
       structure: data.structure,
@@ -487,12 +489,13 @@ export function useAdminData() {
   };
 
   // --- Organization & Course Mutations (T018, T019) ---
-  const handleUpdateOrg = async (id: string, name: string, code: string, askLook: boolean) => {
+  const handleUpdateOrg = async (id: string, name: string, code: string, askLook: boolean, ownOnly: boolean) => {
     try {
       await pb.collection('organizations').update(id, {
         name: name.trim(),
         code: code.trim().toUpperCase(),
         makeup_look_off: !askLook,
+        own_packages_only: ownOnly,
       });
       toast.success('Organization updated.');
       loadAllData();
@@ -593,7 +596,7 @@ export function useAdminData() {
   const handleAddAddOn = async (
     name: string, code: string, amount: number, requiresMua: boolean,
     clientKind: PackageKind, revenueCategory: RevenueCategory | '', defaultWhenNoMua: boolean, levels: string[] = [],
-    studioShare = 0, counterPriced = false,
+    studioShare = 0, counterPriced = false, schools: string[] = [],
   ) => {
     if (!name.trim()) return;
     try {
@@ -606,6 +609,8 @@ export function useAdminData() {
         revenue_category: revenueCategory,
         default_when_no_mua: defaultWhenNoMua,
         levels,
+
+        schools,
         studio_share: revenueCategory === 'mua' ? Number(studioShare) || 0 : 0,
         counter_priced: revenueCategory === 'studio' && counterPriced,
         is_active: true,
@@ -629,6 +634,7 @@ export function useAdminData() {
     levels: string[] = [],
     studioShare = 0,
     counterPriced = false,
+    schools: string[] = [],
   ) => {
     try {
       await pb.collection('add_ons').update(id, {
@@ -640,6 +646,8 @@ export function useAdminData() {
         revenue_category: revenueCategory,
         default_when_no_mua: defaultWhenNoMua,
         levels,
+
+        schools,
         studio_share: revenueCategory === 'mua' ? Number(studioShare) || 0 : 0,
         counter_priced: revenueCategory === 'studio' && counterPriced,
       });

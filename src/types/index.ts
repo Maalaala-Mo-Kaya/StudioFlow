@@ -55,6 +55,8 @@ export interface Organization {
   is_active?: boolean;
   /** Don't ask this school's students for a preferred makeup look. */
   makeup_look_off?: boolean;
+  /** The school gets only packages made for it, no general ones. */
+  own_packages_only?: boolean;
 }
 
 export interface Level {
@@ -125,6 +127,8 @@ export interface StudioSettings {
   mua_station_off?: boolean;
   /** School level kinds the kiosk does not take right now (utils/levelKinds.ts); empty = every level. */
   kiosk_levels_off?: string[] | null;
+  /** The school(s) being photographed now: the kiosk offers only them; no ids = every school. */
+  kiosk_schools?: { ids?: string[]; at?: string } | null;
 }
 
 export type RevenueCategory = 'studio' | 'mua';
@@ -332,6 +336,8 @@ export interface Package {
   client_kind?: ClientKind | 'both' | '';
   /** School level kinds it is for (utils/levelKinds.ts: 'college', 'shs'…); empty = every level. */
   levels?: string[] | null;
+  /** School ids it is made for (utils/schoolOffer.ts); empty = every school. */
+  schools?: string[] | null;
 }
 
 export interface AddOn {
@@ -352,6 +358,8 @@ export interface AddOn {
    * with levels is offered only to school clients of those levels, never to walk-in clients.
    */
   levels?: string[] | null;
+  /** School ids it is made for (utils/schoolOffer.ts); empty = every school. */
+  schools?: string[] | null;
   /** MUA add-ons: pesos of the price the studio keeps (the rest is the MUA team's); 0 = none. */
   studio_share?: number;
   /** The cashier types its price for each client (big frames of different kinds); catalog price 0. */

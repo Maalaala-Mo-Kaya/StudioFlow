@@ -40,7 +40,7 @@ onRecordCreateRequest((e) => {
       // Add-ons for some school levels only: the client's level decides which are offered (and the default).
       const levelKind = pricing.clientLevelKind(tx, e.record);
       const [defaultAddOn] = pricing.defaultAddOns(tx, clientKind, levelKind);
-      const addOns = pricing.priceAddOns(tx, selections, [], clientKind, levelKind)
+      const addOns = pricing.priceAddOns(tx, selections, [], clientKind, levelKind, { school: e.record.getString("organization") })
         .filter((item) => item.id !== defaultAddOn?.id);
       if (!e.auth && addOns.filter((item) => item.revenue_category === "mua" ||
         (item.revenue_category !== "studio" && workflow.serviceRequirement(tx.findRecordById("add_ons", item.id), "add_on"))).length > 1) {
@@ -118,12 +118,16 @@ onRecordUpdateRequest((e) => {
   if (addOnsSent) {
     let selections;
     try { selections = JSON.parse(e.record.getString("add_ons") || "null") ?? []; } catch (_) { throw new BadRequestError("Invalid add-on selection."); }
-    addOns = pricing.priceAddOns(e.app, selections, previousAddOns, clientKind, pricing.clientLevelKind(e.app, e.record), { anyLevel: !!muaFix });
+    addOns = pricing.priceAddOns(e.app, selections, previousAddOns, clientKind, pricing.clientLevelKind(e.app, e.record),
+      { anyLevel: !!muaFix, school: e.record.getString("organization") });
   }
   // The client's school level changed: an add-on made for another level (its price is for that level)
   // must be swapped first; the automatic add-on follows the new level below.
   const levelChanged = clientKind === "school" && e.record.getString("level") !== original.getString("level");
-  if (levelChanged) {
+  const school = e.record.getString("organization");
+  const schoolChanged = clientKind === "school" && school !== original.getString("organization");
+  const schoolOffer = require(__hooks + "/studio_school_offer.js");
+  if (levelChanged || schoolChanged) {
     const levelKind = pricing.clientLevelKind(e.app, e.record);
     const levels = require(__hooks + "/studio_levels.js");
     for (const item of addOns) {
@@ -133,6 +137,9 @@ onRecordUpdateRequest((e) => {
       if (!pricing.offeredTo(record, clientKind, levelKind)) {
         throw new BadRequestError(`"${item.name}" is for ${levels.levelNames(e.app, levels.packageLevels(record))} clients only. Swap it for the add-on of the client's new level.`);
       }
+      if (!schoolOffer.offered(e.app, record, clientKind, school, { anyGeneral: true })) {
+        throw new BadRequestError(`"${item.name}" is not offered to the client's new school. Remove or swap it first.`);
+      }
     }
     // The same for the package kept on an open order (a changed package is checked below; a released
     // or cancelled order keeps the package it was sold with).
@@ -140,6 +147,9 @@ onRecordUpdateRequest((e) => {
       ? e.app.findRecordById("packages", packageId) : null;
     if (keptPackage && !levels.offeredToLevel(e.app, keptPackage, e.record.getString("level"))) {
       throw new BadRequestError(`"${keptPackage.getString("name")}" is for ${levels.levelNames(e.app, levels.packageLevels(keptPackage))} clients only. Choose a package for the client's new level.`);
+    }
+    if (keptPackage && !schoolOffer.offered(e.app, keptPackage, clientKind, school)) {
+      throw new BadRequestError(`"${keptPackage.getString("name")}" is not offered to the client's new school. Choose another package.`);
     }
   }
   // Changed = a different set of add-ons or prices (resending the same list is not a change).
@@ -183,6 +193,10 @@ onRecordUpdateRequest((e) => {
     if (!levels.offeredToLevel(e.app, pkg, e.record.getString("level"))) {
       throw new BadRequestError(`"${pkg.getString("name")}" is for ${levels.levelNames(e.app, levels.packageLevels(pkg))} clients only. Choose a package for this client's level.`);
     }
+  }
+
+  if (pkg && !schoolOffer.offered(e.app, pkg, clientKind, school)) {
+    throw new BadRequestError(`"${pkg.getString("name")}" is not offered to this client's school. Choose another package.`);
   }
 
   // The automatic add-on follows the edited order (see studio_pricing.applyAutoAddOn), and the level.

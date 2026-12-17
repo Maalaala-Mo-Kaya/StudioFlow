@@ -10,12 +10,21 @@ export const StartPicker: React.FC<{
   value: string;
   onChoose: (choice: StartChoice) => void;
   errors: RegistrationErrors;
-}> = ({ choices, value, onChoose, errors }) => (
+  /** Today's school, when it is known. */
+  school?: string;
+  /** Several schools today: these cards ask which one. */
+  askSchool?: boolean;
+  onChangeSchool?: () => void;
+}> = ({ choices, value, onChoose, errors, school, askSchool, onChangeSchool }) => (
   <section aria-labelledby="sec-start" className="sm:py-2">
     <h2 id="sec-start" className="m-0 text-center text-xl sm:text-3xl font-black uppercase tracking-tight text-ink">
-      Who is <span className="text-gold">registering?</span>
+      {askSchool ? <>Which <span className="text-gold">school?</span></> : <>Who is <span className="text-gold">registering?</span></>}
     </h2>
-    <p className="mt-1 mb-4 sm:mt-2 sm:mb-6 text-center text-sm text-neutral-600">Tap one to see your packages.</p>
+    {school && <p className="m-0 mt-1 text-center text-sm font-black uppercase text-ink">{school}</p>}
+    <p className="mt-1 mb-4 sm:mt-2 sm:mb-6 text-center text-sm text-neutral-600">
+      {askSchool ? 'Tap yours to continue.' : 'Tap one to see your packages.'}
+      {onChangeSchool && <button type="button" onClick={onChangeSchool} className="ml-2 cursor-pointer font-bold underline">Change school</button>}
+    </p>
     <div {...validationProps('client_kind', errors.client_kind)} role="radiogroup" aria-labelledby="sec-start" tabIndex={-1}
       className={`mx-auto grid max-w-4xl gap-3 sm:gap-4 outline-none ${choices.length >= 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
       {choices.map((choice) => {
@@ -38,7 +47,7 @@ export const StartPicker: React.FC<{
             </span>
             <ArrowRight className="size-5 shrink-0 text-gold sm:hidden" aria-hidden="true" />
             <span className="mt-1 hidden sm:inline-flex items-center gap-1 text-[11px] font-black uppercase tracking-widest text-gold-soft group-hover:text-gold">
-              See packages <ArrowRight className="size-3.5" aria-hidden="true" />
+              {choice.school ? 'Continue' : 'See packages'} <ArrowRight className="size-3.5" aria-hidden="true" />
             </span>
           </button>
         );

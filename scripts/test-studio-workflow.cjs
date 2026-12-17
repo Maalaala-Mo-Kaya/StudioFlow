@@ -4102,6 +4102,62 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     await levelsOff([]);
     assert.ok((await registrationCatalog()).levelKinds.some((kind) => kind.key === 'shs'));
 
+    // Today's school(s): only those at the kiosk; an empty list is every school again.
+    const today = (ids) => send(records('studio_settings', settings.id), { method: 'PATCH', token: admin, body: { kiosk_schools: { ids } } });
+    const elsewhere = await create('organizations', { name: 'Elsewhere College', code: 'ELSE', is_active: true });
+    const stamped = (await today([elsewhere.id, elsewhere.id])).payload.kiosk_schools;
+    assert.deepEqual(stamped.ids, [elsewhere.id]);
+    assert.ok(stamped.at);
+    // A school with nothing to pick: no school at all, not every school.
+    let limited = await registrationCatalog();
+    assert.deepEqual([limited.kioskSchools, limited.organizations.length, limited.schoolEnabled], [true, 0, false]);
+    await today([school.id]);
+    limited = await registrationCatalog();
+    assert.deepEqual(limited.organizations.map((item) => item.id), [school.id]);
+    await register(standard);
+    await today([elsewhere.id]);
+    await register(standard, [], 400);
+    await register(standard, [], 200, {}, admin);
+    // Archiving the only school set keeps the kiosk limited.
+    await send(records('organizations', elsewhere.id), { method: 'PATCH', token: admin, body: { is_active: false } });
+    limited = await registrationCatalog();
+    assert.deepEqual([limited.kioskSchools, limited.organizations.length], [true, 0]);
+    assert.equal((await today([])).payload.kiosk_schools.at, '');
+    assert.equal((await registrationCatalog()).kioskSchools, false);
+    await register(standard);
+
+    // Packages and add-ons made for some schools only.
+    const other = await create('organizations', { name: 'Other School', code: 'OTHR', is_active: true });
+    const mine = await create('packages', { code: 'MINE-ONLY', name: 'Own school package', amount: 1000, is_active: true,
+      revenue_category: 'studio', schools: [school.id, school.id] });
+    const theirs = await create('packages', { code: 'THEIR-ONLY', name: 'Other school package', amount: 1000, is_active: true,
+      revenue_category: 'studio', schools: [other.id] });
+    const theirAddOn = await create('add_ons', { code: 'THEIR-ADD', name: 'Other school extra', amount: 20, is_active: true,
+      revenue_category: 'studio', schools: [other.id] });
+    assert.deepEqual(mine.schools, [school.id]);
+    await send(records('add_ons'), { method: 'POST', token: admin, status: 400, body: { code: 'DEF-SCH', name: 'Default for one school',
+      amount: 1, is_active: true, revenue_category: 'studio', default_when_no_mua: true, schools: [school.id] } });
+    const offeredIds = async () => (await registrationCatalog()).packages.map((item) => item.id);
+    // All schools: none of them at the kiosk; staff may still sell a school its own.
+    let ids = await offeredIds();
+    assert.ok(ids.includes(standard.id) && !ids.includes(mine.id) && !ids.includes(theirs.id));
+    await register(mine, [], 400);
+    await register(mine, [], 200, {}, admin);
+    await register(theirs, [], 400, {}, admin);
+    await today([school.id]);
+    ids = await offeredIds();
+    assert.ok(ids.includes(mine.id) && ids.includes(standard.id) && !ids.includes(theirs.id));
+    const own = await register(mine);
+    await register(theirs, [], 400);
+    await register(standard, [{ id: theirAddOn.id }], 400);
+    await send(records('registrations', own.id), { method: 'PATCH', token: admin, status: 400, body: { package: theirs.id } });
+    // A school with only its own packages takes no general one.
+    await send(records('organizations', school.id), { method: 'PATCH', token: admin, body: { own_packages_only: true } });
+    await register(standard, [], 400);
+    await register(mine);
+    await send(records('organizations', school.id), { method: 'PATCH', token: admin, body: { own_packages_only: false } });
+    await today([]);
+
     // Every level again: the restriction is cleared.
     assert.deepEqual((await send(records('packages', shsOnly.id), { method: 'PATCH', token: admin, body: { levels: [] } })).payload.levels, []);
     await register(shsOnly);

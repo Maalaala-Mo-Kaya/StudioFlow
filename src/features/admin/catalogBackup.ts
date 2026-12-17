@@ -10,6 +10,7 @@
 // base64 JSON in chunks ("b64:…", so spreadsheet apps never read a chunk as a formula).
 // Load this module with import(): it pulls in fflate.
 import { packageLevels } from '../../utils/levelKinds';
+import { schoolsOf } from '../../utils/schoolOffer';
 import { strFromU8, unzipSync } from 'fflate';
 import type PocketBase from 'pocketbase';
 import type { AddOn, CatalogItem, ItemPackage, Package, StaffUser } from '../../types';
@@ -34,6 +35,7 @@ export interface CatalogBackup {
     client_kind: string; revenue_category: string; requires_mua: boolean; photo_selection_limit: number; is_active: boolean;
     /** School level kinds (older backups have none: every level). */
     levels?: string[];
+    schools?: string[];
     structure: unknown; inclusions: unknown; freebies: unknown; option_groups: unknown;
   }[];
   add_ons: {
@@ -41,6 +43,7 @@ export interface CatalogBackup {
     requires_mua: boolean; default_when_no_mua: boolean; is_active: boolean;
     /** School level kinds it is for ([] = every level); missing in backups made before. */
     levels?: string[];
+    schools?: string[];
     /** MUA add-ons: the studio's share in pesos; missing in backups made before. */
     studio_share?: number;
     counter_priced?: boolean;
@@ -59,7 +62,7 @@ export function makeBackup(data: { items: CatalogItem[]; poses: ItemPackage[]; p
     poses: data.poses.map((p) => ({ id: p.id, name: p.name, items: (p.items || []).map((r) => ({ item: r.item, qty: Number(r.qty) || 1 })) })),
     packages: data.packages.map((p) => ({
       id: p.id, code: p.code, name: p.name, amount: Number(p.amount) || 0, description: p.description || '', tagline: p.tagline || '',
-      client_kind: p.client_kind || 'school', levels: packageLevels(p), revenue_category: p.revenue_category || '', requires_mua: !!p.requires_mua,
+      client_kind: p.client_kind || 'school', levels: packageLevels(p), schools: schoolsOf(p), revenue_category: p.revenue_category || '', requires_mua: !!p.requires_mua,
       photo_selection_limit: Number(p.photo_selection_limit) || 0, is_active: p.is_active !== false,
       structure: p.structure ?? null, inclusions: p.inclusions ?? [], freebies: p.freebies ?? [], option_groups: p.option_groups ?? [],
     })),
@@ -67,7 +70,7 @@ export function makeBackup(data: { items: CatalogItem[]; poses: ItemPackage[]; p
     add_ons: data.addOns.filter((a) => !a.catalog_item).map((a) => ({
       id: a.id, code: a.code || '', name: a.name, amount: Number(a.amount) || 0, client_kind: a.client_kind || 'both',
       revenue_category: a.revenue_category || '', requires_mua: !!a.requires_mua, default_when_no_mua: !!a.default_when_no_mua,
-      is_active: a.is_active !== false, levels: packageLevels(a), studio_share: Number(a.studio_share) || 0, counter_priced: !!a.counter_priced,
+      is_active: a.is_active !== false, levels: packageLevels(a), schools: schoolsOf(a), studio_share: Number(a.studio_share) || 0, counter_priced: !!a.counter_priced,
     })),
   };
 }
@@ -279,7 +282,7 @@ export async function restoreCatalog(pb: PocketBase, backup: CatalogBackup, upda
       : { inclusions: b.inclusions, freebies: b.freebies, option_groups: b.option_groups };
     await put('packages', 'Package', `${b.name} (${b.code})`, found, b.id, {
       code: b.code, name: b.name, amount: b.amount, description: b.description, tagline: b.tagline,
-      client_kind: b.client_kind, levels: b.levels ?? [], revenue_category: revenueOf(b, `${b.name} (package)`), requires_mua: b.requires_mua,
+      client_kind: b.client_kind, levels: b.levels ?? [], schools: b.schools ?? [], revenue_category: revenueOf(b, `${b.name} (package)`), requires_mua: b.requires_mua,
       photo_selection_limit: b.photo_selection_limit, is_active: b.is_active, ...contents,
     });
   }
@@ -290,7 +293,7 @@ export async function restoreCatalog(pb: PocketBase, backup: CatalogBackup, upda
       ?? addOns.find((r) => !r.catalog_item && (b.code ? key(r.code || '') === key(b.code) : key(r.name) === key(b.name)));
     await put('add_ons', 'Add-on', b.name, found, b.id, {
       code: b.code, name: b.name, amount: b.amount, client_kind: b.client_kind, revenue_category: revenueOf(b, `${b.name} (add-on)`),
-      requires_mua: b.requires_mua, default_when_no_mua: b.default_when_no_mua, is_active: b.is_active, levels: b.levels ?? [],
+      requires_mua: b.requires_mua, default_when_no_mua: b.default_when_no_mua, is_active: b.is_active, levels: b.levels ?? [], schools: b.schools ?? [],
       ...(b.studio_share === undefined ? {} : { studio_share: Number(b.studio_share) || 0 }),
       ...(b.counter_priced === undefined ? {} : { counter_priced: !!b.counter_priced }),
     });
