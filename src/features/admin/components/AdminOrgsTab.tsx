@@ -158,7 +158,10 @@ export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
     </button>
   );
   const tone = (school: Organization) => (school.is_active !== false ? 'bg-canvas' : 'bg-neutral-100 opacity-70');
-  const columns = 'xl:grid xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_5.5rem_17.5rem] xl:items-center xl:gap-3';
+  // The list on a wide screen is one grid its rows share: School and Levels each sit between two equal
+  // spacers, so each is a centred block with one left edge under its centred header.
+  const listGrid = 'xl:grid xl:grid-cols-[1fr_minmax(0,max-content)_1fr_1fr_minmax(0,max-content)_1fr_5.5rem_17.5rem] xl:gap-x-3';
+  const listRow = 'xl:col-span-full xl:grid-cols-subgrid xl:items-center';
 
   return (
     <div className="space-y-6 animate-enter font-mono text-xs">
@@ -207,16 +210,16 @@ export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
           <p className="m-0 border border-dashed border-line p-6 text-center font-sans text-neutral-600">No schools yet. Press New school.</p>
         )}
         {layout === 'list' && schoolPager.items.length > 0 && (
-          <div className="border-2 border-line">
-            <div aria-hidden="true" className={`${columns} hidden! xl:grid! border-b-2 border-line px-3 py-2 text-[10px] font-black uppercase tracking-wider text-neutral-600`}>
-              <span>School</span><span>Levels</span><span>Status</span><span />
+          <div className={`border-2 border-line ${listGrid}`}>
+            <div aria-hidden="true" className={`hidden xl:grid ${listRow} border-b-2 border-line px-3 py-2 text-center text-[10px] font-black uppercase tracking-wider text-neutral-600`}>
+              <span className="col-span-3">School</span><span className="col-span-3">Levels</span><span>Status</span><span />
             </div>
-            <ul className="m-0 list-none divide-y divide-line p-0">
+            <ul className={`m-0 list-none divide-y divide-line p-0 xl:grid ${listRow}`}>
               {schoolPager.items.map((school) => (
-                <li key={school.id} className={`flex flex-col gap-2 p-3 ${columns} ${tone(school)}`}>
-                  {nameOf(school)}
-                  {levelChips(school)}
-                  <span>{statusButton(school)}</span>
+                <li key={school.id} className={`flex flex-col gap-2 p-3 xl:grid ${listRow} ${tone(school)}`}>
+                  <div className="min-w-0 xl:col-start-2">{nameOf(school)}</div>
+                  <div className="min-w-0 xl:col-start-5">{levelChips(school)}</div>
+                  <span className="xl:col-start-7 xl:text-center">{statusButton(school)}</span>
                   <span className="flex flex-wrap items-center gap-2 xl:justify-end">
                     {setupButton(school, '')}
                     {recordButtons(school)}
