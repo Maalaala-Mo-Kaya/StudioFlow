@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Camera, ChevronRight, GraduationCap, Monitor } from 'lucide-react';
+import { Camera, GraduationCap, Monitor } from 'lucide-react';
 import { pb } from '../../../db/pocketbase';
 import { useWorkflowData } from '../../../hooks/useWorkflowData';
 import type { Level, Organization, StudioSettings } from '../../../types';
@@ -34,7 +34,6 @@ export function KioskClientsPanel({ settings, schoolEnabled, walkinEnabled, savi
       .catch((err: unknown) => console.error('Failed to load the school levels:', err));
     return () => { live = false; };
   }, [version]);
-  const [open, setOpen] = useState('');
 
   const save = async (changes: Record<string, unknown>, message: string) => {
     await onSave(changes, message);
@@ -77,7 +76,7 @@ export function KioskClientsPanel({ settings, schoolEnabled, walkinEnabled, savi
           <div className="text-sm font-black uppercase text-ink">{title}</div>
           <p className="m-0 text-[11px] text-neutral-600">
             {last ? 'The only type on, so it stays on.'
-              : school ? 'Students register through their school, level and course.' : 'Portraits and events, no school.'}
+              : school ? 'Students register through their school, level and course, grade or strand.' : 'Portraits and events, no school.'}
           </p>
         </div>
         <span className={`text-[11px] font-black uppercase ${state === 'Shown' ? 'text-emerald-700' : on ? 'text-red-600' : 'text-neutral-600'}`}>{state}</span>
@@ -118,17 +117,35 @@ export function KioskClientsPanel({ settings, schoolEnabled, walkinEnabled, savi
                     const on = !levelsOff.includes(kind.key);
                     const listed = (catalog?.levelKinds ?? []).some((item) => item.key === kind.key);
                     const state = !on ? 'Off' : !catalog ? '…'
-                      : !listed ? 'Hidden: no courses yet' : !packages ? 'No package for it' : 'Shown';
+                      : !listed ? 'Hidden: nothing added yet' : !packages ? 'No package for it' : 'Shown';
                     const last = on && onCount === 1;
-                    const expanded = open === kind.key;
+                    // Each school with this level, by code; its own wording only when it differs from the row's.
+                    const where = schools.map((school) => {
+                      const own = levels.filter((level) => level.organization === school.id);
+                      const other = own.map((level) => level.name.trim()).filter((name) => name.toLowerCase() !== kind.label.toLowerCase());
+                      return {
+                        id: school.id,
+                        code: school.code || school.name,
+                        other: other.join(', '),
+                        empty: on && !!catalog && !own.some((level) => openLevels.has(level.id)),
+                      };
+                      // With many schools the line stays short: the ones to look at come first.
+                    }).sort((a, b) => Number(b.empty) - Number(a.empty) || Number(!!b.other) - Number(!!a.other));
                     return (
                       <li key={kind.key} className="py-1.5">
                         <div className={cols}>
-                          <button type="button" aria-expanded={expanded} onClick={() => setOpen(expanded ? '' : kind.key)}
-                            className="flex min-h-9 min-w-0 cursor-pointer items-center gap-1.5 text-left text-xs font-black uppercase text-ink hover:text-gold">
-                            <ChevronRight className={`size-4 shrink-0 text-gold transition-transform ${expanded ? 'rotate-90' : ''}`} aria-hidden="true" />
-                            <span className="wrap-anywhere">{kind.label}</span>
-                          </button>
+                          <div className="min-w-0">
+                            <span className="block text-xs font-black uppercase text-ink wrap-anywhere">{kind.label}</span>
+                            <span className="block text-[11px] text-neutral-600 wrap-anywhere">
+                              {where.slice(0, 6).map((school, index) => (
+                                <span key={school.id}>
+                                  {index > 0 && ', '}{school.code}{school.other && ` (as “${school.other}”)`}
+                                  {school.empty && <span className="text-red-600"> · nothing added yet</span>}
+                                </span>
+                              ))}
+                              {where.length > 6 && ` and ${where.length - 6} more`}
+                            </span>
+                          </div>
                           <span className="order-3 text-[11px] text-neutral-600 sm:order-none">
                             {schools.length} <span className="sm:sr-only">school{schools.length === 1 ? '' : 's'}</span>
                           </span>
@@ -145,19 +162,6 @@ export function KioskClientsPanel({ settings, schoolEnabled, walkinEnabled, savi
                                 `${kind.label} ${value ? 'switched ON' : 'switched OFF'} at the kiosk.`)} />
                           </span>
                         </div>
-                        {expanded && (
-                          <ul className="m-0 mt-1 grid list-none gap-x-4 gap-y-0.5 pl-6 text-[11px] text-neutral-600 sm:grid-cols-2">
-                            {schools.map((school) => {
-                              const own = levels.filter((level) => level.organization === school.id);
-                              return (
-                                <li key={school.id}>
-                                  <b className="text-ink">{school.code || school.name}</b> calls it “{own.map((level) => level.name).join('”, “')}”
-                                  {on && catalog && !own.some((level) => openLevels.has(level.id)) && <span className="text-red-600"> · no courses yet</span>}
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        )}
                       </li>
                     );
                   })}
