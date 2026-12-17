@@ -214,14 +214,7 @@ export function SavedQrCodes() {
           <SavedPreview key={viewing.id} record={viewing} onEdit={() => { setSelected(''); setEditing(viewing); }} />
         </Modal>
       )}
-      {editing && (
-        // Only ✕ and Done close it: a stray click or Esc would lose what was typed.
-        <Modal title={`Edit ${qrTitle(editing.kind, editing.name)}`} subtitle={qrKindLabels[editing.kind]} icon={Pencil}
-          size="xl" dismissable={false} onClose={() => { setEditing(null); refresh(); }}
-          footer={<button type="button" className={stationButton} onClick={() => { setEditing(null); refresh(); }}>Done</button>}>
-          <QrEditor key={editing.id} record={editing} />
-        </Modal>
-      )}
+      {editing && <QrEditor key={editing.id} record={editing} onClose={() => { setEditing(null); refresh(); }} />}
       <ConfirmModal isOpen={!!deleting} title="Delete QR Code" confirmText="Delete" isDestructive
         message={deleting?.kind === 'wifi' ? 'Delete these saved network details? Existing Wi-Fi QR images will still contain the encoded credentials.'
           : 'Delete this QR code? Its printed StudioFlow link will stop working permanently.'}

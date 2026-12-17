@@ -73,7 +73,7 @@ async function exportImage({ title, image }: QrPreviewData, format: 'png' | 'svg
 }
 
 export function QrPreview({
-  preview, children, heading = 'QR Preview', empty = 'Generate a QR code to preview it here.', scanLine, side = false, bare = false,
+  preview, children, heading = 'QR Preview', empty = 'Generate a QR code to preview it here.', scanLine, side = false, bare = false, compact = false,
 }: {
   preview: QrPreviewData | null;
   children?: ReactNode;
@@ -85,6 +85,8 @@ export function QrPreview({
   side?: boolean;
   /** Inside a popup, which has its own frame and title: no card, heading or title of its own. */
   bare?: boolean;
+  /** With bare: a small code and short button names, for a popup that must not scroll. */
+  compact?: boolean;
 }) {
   const headingId = useId();
   const [printing, setPrinting] = useState<QrPreviewData | null>(null);
@@ -105,11 +107,12 @@ export function QrPreview({
     }
   }
 
+  const short = side || compact;
   const actions = (data: QrPreviewData) => (
-    <div className={side ? 'grid grid-cols-2 gap-2' : 'flex flex-wrap gap-2'}>
-      <button type="button" className={side ? `${stationButton} col-span-2` : stationButton} onClick={() => print(data)}><Printer size={15} /> {side ? 'Print' : 'Print QR Code'}</button>
-      <button type="button" className={side ? quiet : stationButton} aria-label="Download PNG" onClick={() => void download(data, 'png')}><Download size={15} /> {side ? 'PNG' : 'Download PNG'}</button>
-      <button type="button" className={side ? quiet : stationButton} aria-label="Download SVG" onClick={() => void download(data, 'svg')}><Download size={15} /> {side ? 'SVG' : 'Download SVG'}</button>
+    <div className={short ? 'grid grid-cols-2 gap-2' : 'flex flex-wrap gap-2'}>
+      <button type="button" className={short ? `${stationButton} col-span-2` : stationButton} onClick={() => print(data)}><Printer size={15} /> {short ? 'Print' : 'Print QR Code'}</button>
+      <button type="button" className={short ? quiet : stationButton} aria-label="Download PNG" onClick={() => void download(data, 'png')}><Download size={15} /> {short ? 'PNG' : 'Download PNG'}</button>
+      <button type="button" className={short ? quiet : stationButton} aria-label="Download SVG" onClick={() => void download(data, 'svg')}><Download size={15} /> {short ? 'SVG' : 'Download SVG'}</button>
     </div>
   );
 
@@ -134,11 +137,11 @@ export function QrPreview({
         </div>
       ) : preview ? (
         <>
-          <div className="bg-obsidian border border-line p-4 text-center">
+          <div className={`bg-obsidian border border-line text-center ${compact ? 'p-2' : 'p-4'}`}>
             {!bare && <h3 className="text-lg font-black text-gold break-words">{preview.title}</h3>}
             <p className="mt-1 text-sm text-ink break-words">{preview.detail}</p>
             {preview.security && <p className="text-xs text-gold-soft">{preview.security}</p>}
-            <QrGraphic image={preview.image} className="mx-auto mt-4 block w-full max-w-64" />
+            <QrGraphic image={preview.image} className={`mx-auto block w-full ${compact ? 'mt-2 max-w-48' : 'mt-4 max-w-64'}`} />
           </div>
           {actions(preview)}
           {downloadError && <p role="alert" className="text-sm text-red-600">{downloadError}</p>}
