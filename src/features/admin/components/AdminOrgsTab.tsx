@@ -212,7 +212,7 @@ export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
         {layout === 'list' && schoolPager.items.length > 0 && (
           <div className={`border-2 border-line ${listGrid}`}>
             <div aria-hidden="true" className={`hidden xl:grid ${listRow} border-b-2 border-line px-3 py-2 text-center text-[10px] font-black uppercase tracking-wider text-neutral-600`}>
-              <span className="col-span-3">School</span><span className="col-span-3">Levels</span><span>Status</span><span />
+              <span className="col-span-3">School</span><span className="col-span-3">Levels</span><span>Status</span><span>Actions</span>
             </div>
             <ul className={`m-0 list-none divide-y divide-line p-0 xl:grid ${listRow}`}>
               {schoolPager.items.map((school) => (
