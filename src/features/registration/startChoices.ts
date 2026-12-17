@@ -14,6 +14,12 @@ export interface StartChoice {
 const levelHint = (key: string) => key === 'college' ? 'Graduating college students.'
   : key === 'shs' ? 'Graduating Senior High School students.' : 'Graduation pictorial through your school.';
 
+/** The first step offers a card per school level when the levels have their own packages. */
+export function levelsOnStart(levelKinds: readonly LevelKind[], packages: readonly Package[]) {
+  return levelKinds.length > 1
+    && packages.some((pkg) => ['school', 'both'].includes(pkg.client_kind || 'school') && packageLevels(pkg).length > 0);
+}
+
 /**
  * The cards of the kiosk's first step: each school level when the levels have their own packages
  * (otherwise one School / Graduation card), then Walk-in, for the client types switched on. A card

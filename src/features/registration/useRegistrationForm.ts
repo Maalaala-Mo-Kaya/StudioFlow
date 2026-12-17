@@ -19,6 +19,7 @@ import { isMakeupArtistService, registrationAddOns } from './registrationAddOns'
 import { makeRegistrationQuote, recaptureSignature, reconcileRegistration, registrationTerms, termsKey } from './registrationRecovery';
 import { keepValidPicks, missingPicks, optionGroups, picksPayload, type OptionPicks } from '../../utils/packageOptions';
 import { levelKey, packageLevels } from '../../utils/levelKinds';
+import { levelsOnStart } from './startChoices';
 import { cleanSection, sectionProblem, sectionsFor } from '../../utils/sections';
 import {
   emailMax, emailPattern, mobilePattern, nameBadCharacters, nameLettersMessage, packageRequiredMessage, registrationFields, registrationNameLimit, validationProps,
@@ -110,10 +111,8 @@ export function useRegistrationForm() {
   // picks their level first (College, Senior High…) and sees only the packages for it; their school
   // and level choices later are limited to that level.
   const levelKinds = registrationCatalog?.levelKinds ?? [];
-  const schoolPackages = packages.filter((pkg) => ['school', 'both'].includes(pkg.client_kind || 'school'));
-  // The first step offers a card per school level when the levels have their own packages.
-  const levelsOnStart = levelKinds.length > 1 && schoolPackages.some((pkg) => packageLevels(pkg).length > 0);
-  const asksLevel = clientKind === 'school' && levelsOnStart;
+  const perLevelCards = levelsOnStart(levelKinds, packages);
+  const asksLevel = clientKind === 'school' && perLevelCards;
   const chosenLevelKind = levelKinds.some((kind) => kind.key === levelKind) ? levelKind : '';
   const clientLevel = clientKind !== 'school' ? '' : asksLevel ? chosenLevelKind : levelKinds.length === 1 ? levelKinds[0].key : '';
   const allLevels = registrationCatalog?.levels ?? [];
@@ -571,7 +570,7 @@ export function useRegistrationForm() {
     // School level asked before the packages
     levelKinds,
     asksLevel,
-    levelsOnStart,
+    levelsOnStart: perLevelCards,
     // Every active package (any client type), for the first step's cards.
     catalogPackages: packages,
     levelKind: chosenLevelKind,

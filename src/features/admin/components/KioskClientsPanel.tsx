@@ -1,0 +1,190 @@
+import { useEffect, useState } from 'react';
+import { Camera, ChevronRight, GraduationCap, Monitor } from 'lucide-react';
+import { pb } from '../../../db/pocketbase';
+import { useWorkflowData } from '../../../hooks/useWorkflowData';
+import type { Level, Organization, StudioSettings } from '../../../types';
+import { levelKey, levelKindsOf, packageLevels } from '../../../utils/levelKinds';
+import { availableKinds, type RegistrationConfiguration } from '../../registration/registrationDraft';
+import { levelsOnStart, startChoices } from '../../registration/startChoices';
+
+interface Props {
+  settings: StudioSettings;
+  schoolEnabled: boolean;
+  walkinEnabled: boolean;
+  saving: boolean;
+  onSave: (changes: Record<string, unknown>, message: string) => Promise<void>;
+}
+
+/**
+ * Who the kiosk takes: school clients (with their levels) and walk-ins. What it says is shown comes
+ * from the catalog the kiosk itself loads and the kiosk's own first-step rules, so the two agree.
+ */
+export function KioskClientsPanel({ settings, schoolEnabled, walkinEnabled, saving, onSave }: Readonly<Props>) {
+  const { data: catalog, error, refresh } =
+    useWorkflowData<RegistrationConfiguration>('/registration-catalog', 8_000, false, 'studioflow-registration-catalog');
+  // Every active school's levels, those off or without courses included (the catalog leaves them out).
+  const [schoolData, setSchoolData] = useState<{ levels: Level[]; schools: Organization[] } | null>(null);
+  const version = catalog?.version;
+  useEffect(() => {
+    let live = true;
+    void Promise.all([
+      pb.collection('levels').getFullList<Level>({ sort: 'order,name', requestKey: null }),
+      pb.collection('organizations').getFullList<Organization>({ filter: 'is_active = true', sort: 'name', requestKey: null }),
+    ]).then(([levels, schools]) => { if (live) setSchoolData({ levels, schools }); })
+      .catch((err: unknown) => console.error('Failed to load the school levels:', err));
+    return () => { live = false; };
+  }, [version]);
+  const [open, setOpen] = useState('');
+
+  const save = async (changes: Record<string, unknown>, message: string) => {
+    await onSave(changes, message);
+    await refresh();
+  };
+
+  const activeLevels = schoolData ? schoolData.levels.filter((level) => schoolData.schools.some((school) => school.id === level.organization)) : [];
+  const kinds = levelKindsOf(activeLevels);
+  const levelsOff = Array.isArray(settings.kiosk_levels_off) ? settings.kiosk_levels_off : [];
+  const onCount = kinds.filter((kind) => !levelsOff.includes(kind.key)).length;
+
+  const byLevel = catalog ? levelsOnStart(catalog.levelKinds ?? [], catalog.packages) : false;
+  const choices = catalog
+    ? startChoices(availableKinds(catalog), catalog.levelKinds ?? [], byLevel,
+      { packages: catalog.packages, sessionTypes: catalog.sessionTypes.length })
+    : [];
+  const schoolPackages = (catalog?.packages ?? []).filter((pkg) => ['school', 'both'].includes(pkg.client_kind || 'school'));
+  const openLevels = new Set((catalog?.levels ?? []).map((level) => level.id));
+
+  const summary = !catalog ? (error || 'Checking the kiosk…')
+    : !choices.length ? 'Nothing to choose: clients cannot register. Check the packages, courses and session types.'
+      : choices.length === 1 ? `Skips the first screen and goes straight to ${choices[0].title}.`
+        : `First screen shows: ${choices.map((choice) => choice.title).join(' · ')}`;
+
+  const typeState = (on: boolean, kind: 'school' | 'walkin', reason: string) =>
+    !on ? 'Hidden' : !catalog || choices.some((choice) => choice.kind === kind) ? 'Shown' : `Hidden: ${reason}`;
+
+  const typeRow = (kind: 'school' | 'walkin', on: boolean, other: boolean) => {
+    const school = kind === 'school';
+    const Icon = school ? GraduationCap : Camera;
+    const title = school ? 'School / Graduation' : 'Walk-in clients';
+    const state = typeState(on, kind, school ? 'no package or course yet' : 'needs a session type and a package');
+    const last = on && !other;
+    return (
+      <div className="flex flex-wrap items-center gap-3">
+        <span className={`flex size-9 shrink-0 items-center justify-center ${on ? 'bg-gold text-on-gold' : 'bg-obsidian text-gold'}`}>
+          <Icon className="size-5" aria-hidden="true" />
+        </span>
+        <div className="min-w-40 flex-1">
+          <div className="text-sm font-black uppercase text-ink">{title}</div>
+          <p className="m-0 text-[11px] text-neutral-600">
+            {last ? 'The only type on, so it stays on.'
+              : school ? 'Students register through their school, level and course.' : 'Portraits and events, no school.'}
+          </p>
+        </div>
+        <span className={`text-[11px] font-black uppercase ${state === 'Shown' ? 'text-emerald-700' : on ? 'text-red-600' : 'text-neutral-600'}`}>{state}</span>
+        <Toggle label={title} on={on} disabled={saving || last}
+          onChange={(value) => void save({ [school ? 'school_enabled' : 'walkin_enabled']: value },
+            `${title} ${value ? 'switched ON' : 'switched OFF'}.`)} />
+      </div>
+    );
+  };
+
+  const cols = 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:grid-cols-[minmax(0,1fr)_6rem_6rem_minmax(0,13rem)_auto]';
+
+  return (
+    <div className="bg-panel border-2 border-line shadow-lux flex flex-col gap-3 p-4 sm:p-6">
+      <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-ink m-0">Who Can Register at the Kiosk</h3>
+      <p role="status" className="m-0 flex items-center gap-2 border border-gold bg-gold-wash px-3 py-2 text-xs font-bold text-ink">
+        <Monitor className="size-4 shrink-0 text-gold" aria-hidden="true" /> {summary}
+      </p>
+
+      <div className="space-y-3 border-2 border-line bg-canvas p-3">
+        {typeRow('school', schoolEnabled, walkinEnabled)}
+        {schoolEnabled && (
+          <div className="border-t border-line pt-2 sm:pl-12">
+            {!schoolData && <p role="status" className="m-0 text-xs text-neutral-600">Loading the schools’ levels…</p>}
+            {schoolData && !kinds.length && (
+              <p className="m-0 text-xs text-neutral-600">No active school has levels yet. Add them in Schools &amp; Courses.</p>
+            )}
+            {kinds.length > 0 && (
+              <>
+                <div aria-hidden="true" className={`${cols} hidden! sm:grid! pb-1 text-[10px] font-black uppercase tracking-wider text-neutral-600`}>
+                  <span>Level</span><span>Schools</span><span>Packages</span><span>Kiosk</span><span className="w-11" />
+                </div>
+                <ul className="m-0 list-none divide-y divide-line p-0">
+                  {kinds.map((kind) => {
+                    const levels = activeLevels.filter((level) => levelKey(level.name) === kind.key);
+                    const schools = (schoolData?.schools ?? []).filter((school) => levels.some((level) => level.organization === school.id));
+                    const packages = schoolPackages.filter((pkg) => !packageLevels(pkg).length || packageLevels(pkg).includes(kind.key)).length;
+                    const on = !levelsOff.includes(kind.key);
+                    const listed = (catalog?.levelKinds ?? []).some((item) => item.key === kind.key);
+                    const state = !on ? 'Off' : !catalog ? '…'
+                      : !listed ? 'Hidden: no courses yet' : !packages ? 'No package for it' : 'Shown';
+                    const last = on && onCount === 1;
+                    const expanded = open === kind.key;
+                    return (
+                      <li key={kind.key} className="py-1.5">
+                        <div className={cols}>
+                          <button type="button" aria-expanded={expanded} onClick={() => setOpen(expanded ? '' : kind.key)}
+                            className="flex min-h-9 min-w-0 cursor-pointer items-center gap-1.5 text-left text-xs font-black uppercase text-ink hover:text-gold">
+                            <ChevronRight className={`size-4 shrink-0 text-gold transition-transform ${expanded ? 'rotate-90' : ''}`} aria-hidden="true" />
+                            <span className="wrap-anywhere">{kind.label}</span>
+                          </button>
+                          <span className="order-3 text-[11px] text-neutral-600 sm:order-none">
+                            {schools.length} <span className="sm:sr-only">school{schools.length === 1 ? '' : 's'}</span>
+                          </span>
+                          <span className="order-3 text-[11px] text-neutral-600 sm:order-none">
+                            {catalog && on && listed ? packages : '–'} <span className="sm:sr-only">packages</span>
+                          </span>
+                          <span className={`order-4 text-[11px] font-bold sm:order-none ${
+                            state === 'Shown' ? 'text-emerald-700' : on ? 'text-red-600' : 'text-neutral-600'}`}>{state}</span>
+                          <span className="order-2 flex sm:order-none">
+                            <Toggle label={kind.label} on={on} disabled={saving || last}
+                              title={last ? 'The only level on. To stop school registrations, switch School / Graduation off.' : undefined}
+                              onChange={(value) => void save(
+                                { kiosk_levels_off: value ? levelsOff.filter((item) => item !== kind.key) : [...new Set([...levelsOff, kind.key])] },
+                                `${kind.label} ${value ? 'switched ON' : 'switched OFF'} at the kiosk.`)} />
+                          </span>
+                        </div>
+                        {expanded && (
+                          <ul className="m-0 mt-1 grid list-none gap-x-4 gap-y-0.5 pl-6 text-[11px] text-neutral-600 sm:grid-cols-2">
+                            {schools.map((school) => {
+                              const own = levels.filter((level) => level.organization === school.id);
+                              return (
+                                <li key={school.id}>
+                                  <b className="text-ink">{school.code || school.name}</b> calls it “{own.map((level) => level.name).join('”, “')}”
+                                  {on && catalog && !own.some((level) => openLevels.has(level.id)) && <span className="text-red-600"> · no courses yet</span>}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="border-2 border-line bg-canvas p-3">{typeRow('walkin', walkinEnabled, schoolEnabled)}</div>
+
+      <p className="m-0 text-[11px] text-neutral-600">
+        Changes apply right away. A type or level that is off can still be registered at the counter.
+      </p>
+    </div>
+  );
+}
+
+export function Toggle({ label, on, disabled, title, onChange }: Readonly<{
+  label: string; on: boolean; disabled: boolean; title?: string; onChange: (value: boolean) => void;
+}>) {
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={label} title={title} disabled={disabled} onClick={() => onChange(!on)}
+      className={`relative h-6 w-11 shrink-0 cursor-pointer rounded-full border transition disabled:cursor-not-allowed disabled:opacity-50 ${
+        on ? 'border-emerald-700 bg-emerald-600' : 'border-neutral-400 bg-neutral-200'}`}>
+      <span aria-hidden="true" className={`absolute top-0.5 size-4.5 rounded-full bg-white shadow transition-all ${on ? 'left-5.5' : 'left-0.5'}`} />
+    </button>
+  );
+}
