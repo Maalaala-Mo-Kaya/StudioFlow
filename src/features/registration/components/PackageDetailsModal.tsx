@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Gift, ListChecks, Camera, Printer, Frame, ArrowLeftRight, Check, Eye, Columns3 } from 'lucide-react';
+import { X, Gift, ListChecks, Camera, Printer, Frame, ArrowLeftRight, Check, Eye } from 'lucide-react';
 import type { Gender, Package } from '../../../types';
 import { formatCurrency } from '../../../utils/formatters';
 import { OPTION_FOR_LABELS, keepValidPicks, type OptionPicks } from '../../../utils/packageOptions';
@@ -23,8 +23,6 @@ interface PackageDetailsModalProps {
   preview?: boolean;
   /** Photo URLs to show instead of the saved ones (the preview's unsaved photos). */
   photoUrls?: string[];
-  /** Opens Compare packages (when the client has more than one to choose from). */
-  onCompare?: () => void;
 }
 
 /** Wide enough to put the photos beside the title (the sm breakpoint). */
@@ -76,7 +74,6 @@ export const PackageDetailsModal: React.FC<PackageDetailsModalProps> = ({
   onPicksChange,
   preview = false,
   photoUrls,
-  onCompare,
 }) => {
   const wide = useWide();
   useEffect(() => {
@@ -299,12 +296,6 @@ export const PackageDetailsModal: React.FC<PackageDetailsModalProps> = ({
         <div className="p-3 sm:px-6 border-t-2 border-line flex items-center justify-between gap-3 bg-panel">
           <span className="text-lg sm:text-xl font-black text-gold-soft">{formatCurrency(pkg.amount, { exact: true })}</span>
           <div className="flex gap-2">
-            {onCompare && !preview && (
-              <button type="button" onClick={onCompare} aria-label="Compare packages"
-                className="btn-tactile min-h-[44px] px-3 flex items-center gap-1.5 bg-canvas text-gold-soft border border-gold font-bold uppercase cursor-pointer">
-                <Columns3 className="w-4 h-4" /><span className="hidden md:inline">Compare</span>
-              </button>
-            )}
             <button type="button" onClick={onClose}
               className="btn-tactile min-h-[44px] px-4 bg-canvas text-neutral-700 border border-neutral-400 font-bold uppercase cursor-pointer">
               Close

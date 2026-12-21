@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Info, ArrowRight, ArrowLeft, Check, Gift, ListChecks, Printer, Camera, Frame, Images, Columns3, Hand } from 'lucide-react';
+import { Info, ArrowRight, ArrowLeft, Check, Gift, ListChecks, Printer, Camera, Frame, Images, Hand } from 'lucide-react';
 import { type OptionPicks } from '../../../utils/packageOptions';
 import { parseInclusionTree, topLevelLabels } from '../../../utils/inclusions';
 import type { Package, AddOn, Gender } from '../../../types';
@@ -7,7 +7,6 @@ import { formatCurrency } from '../../../utils/formatters';
 import { COUNTER_PRICE_LABEL } from '../../../utils/counterPrice';
 import { packageSummary } from '../../../utils/packageSummary';
 import { PackageDetailsModal } from './PackageDetailsModal';
-import { PackageCompareModal } from './PackageCompareModal';
 import { validationProps, type RegistrationErrors } from '../registrationValidation';
 import { RegistrationFieldError } from './RegistrationFieldError';
 import { isMakeupArtistService } from '../registrationAddOns';
@@ -73,7 +72,6 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
   const makeupServiceGroup = useId();
   const trackId = useId();
   const [detailsId, setDetailsId] = useState<string | null>(null);
-  const [comparing, setComparing] = useState(false);
   const [navigation, setNavigation] = useState({ back: false, forward: false });
   const trackRef = useRef<HTMLDivElement>(null);
   const geometry = useRef<{ end: number; stops: number[] }>({ end: 0, stops: [] });
@@ -355,12 +353,6 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
         </h2>
         {packages.length > 0 && (
           <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 font-mono sm:w-auto">
-            {packages.length > 1 && (
-              <button type="button" onClick={() => setComparing(true)}
-                className="btn-tactile flex items-center gap-1.5 px-2.5 py-1.5 border border-gold text-gold-soft text-[10px] font-black uppercase tracking-wider cursor-pointer hover:bg-gold-wash">
-                <Columns3 className="w-3.5 h-3.5" /> Compare
-              </button>
-            )}
             <span className="text-xs font-black tabular-nums text-gold-soft">{packages.length} {packages.length === 1 ? 'package' : 'packages'}</span>
             {browsing && (
               <div role="group" aria-label="Package navigation" className="ml-auto flex items-center">
@@ -533,12 +525,7 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
         gender={gender}
         picks={optionPicks}
         onPicksChange={onOptionPicksChange}
-        onCompare={packages.length > 1 ? () => { setDetailsId(null); setComparing(true); } : undefined}
       />
-      {comparing && (
-        <PackageCompareModal cards={cards} selectedId={selectedPackageId} onSelect={onSelectPackage}
-          onDetails={(id) => { setComparing(false); setDetailsId(id); }} onClose={() => setComparing(false)} />
-      )}
     </section>
   );
 };
