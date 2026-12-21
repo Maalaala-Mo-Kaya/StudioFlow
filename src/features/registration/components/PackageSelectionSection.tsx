@@ -409,6 +409,12 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
           {emptyMessage ?? 'No Job Order Packages are currently available.'}
         </p>
       )}
+      {part === 'cards' && defaultAddOn && (
+        <p role="status" className="mt-1 border border-gold bg-gold-wash p-3 text-xs text-ink">
+          <b>{defaultAddOn.name} {formatCurrency(defaultAddOn.amount, { exact: true })}</b> is added automatically, so your total is the package price plus this.
+          Choose a Hair &amp; Makeup service later and it is taken off.
+        </p>
+      )}
 
       </>)}
 
