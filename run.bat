@@ -101,12 +101,13 @@ if not defined GATEWAY (
 
 :: Copies left running by an earlier start (its window closed with X, or run.bat started again):
 :: close them first, so there is one gateway and one owner sync, running this version's code.
-taskkill /fi "WINDOWTITLE eq StudioFlow Client Port 8090*" /t /f >nul 2>&1
-taskkill /fi "WINDOWTITLE eq StudioFlow Owner Sync*" /t /f >nul 2>&1
+powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and ($_.CommandLine -like '*--http=0.0.0.0:8090*' -or $_.CommandLine -like '*owner-sync.mjs*') } | ForEach-Object { taskkill /pid $_.ProcessId /t /f }" >nul 2>&1
 
+if not exist "%~dp0logs" mkdir "%~dp0logs"
 if defined GATEWAY (
-    echo Launching the client gateway on 0.0.0.0:8090 ^(separate window^)...
-    start "StudioFlow Client Port 8090" /min %GATEWAY% --http=0.0.0.0:8090 --upstream=http://127.0.0.1:8091 --publicDir="%~dp0pb_public_kiosk"
+    echo Launching the client gateway on 0.0.0.0:8090 ^(hidden, log: logs\gateway.log^)...
+    set "SF_CMD=%GATEWAY% --http=0.0.0.0:8090 --upstream=http://127.0.0.1:8091 --publicDir="%~dp0pb_public_kiosk" >> "%~dp0logs\gateway.log" 2>&1"
+    powershell -NoProfile -Command "Start-Process -WindowStyle Hidden -FilePath $env:ComSpec -ArgumentList ('/c \"' + $env:SF_CMD + '\"')"
 )
 
 :: Owner Online: when its settings exist, the owner sync sends the figures and Excel files to the
@@ -115,8 +116,9 @@ if defined GATEWAY (
 if exist "%~dp0scripts\owner-sync\owner-sync.config.json" (
     where node >nul 2>&1
     if not errorlevel 1 (
-        echo Launching the owner sync ^(separate window^)...
-        start "StudioFlow Owner Sync" /min /d "%~dp0" node "%~dp0scripts\owner-sync\owner-sync.mjs"
+        echo Launching the owner sync ^(hidden, log: logs\owner-sync.log^)...
+        set "SF_CMD=node "%~dp0scripts\owner-sync\owner-sync.mjs" >> "%~dp0logs\owner-sync.log" 2>&1"
+        powershell -NoProfile -Command "Start-Process -WindowStyle Hidden -WorkingDirectory '%~dp0' -FilePath $env:ComSpec -ArgumentList ('/c \"' + $env:SF_CMD + '\"')"
     )
 )
 
@@ -127,8 +129,7 @@ echo Launching PocketBase on 0.0.0.0:8091 ^(staff port^)...
 
 set "SERVER_RESULT=%ERRORLEVEL%"
 :: The staff server stopped: stop the client gateway and the owner sync with it.
-taskkill /fi "WINDOWTITLE eq StudioFlow Client Port 8090*" /t /f >nul 2>&1
-taskkill /fi "WINDOWTITLE eq StudioFlow Owner Sync*" /t /f >nul 2>&1
+powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and ($_.CommandLine -like '*--http=0.0.0.0:8090*' -or $_.CommandLine -like '*owner-sync.mjs*') } | ForEach-Object { taskkill /pid $_.ProcessId /t /f }" >nul 2>&1
 pause
 popd
 exit /b %SERVER_RESULT%
