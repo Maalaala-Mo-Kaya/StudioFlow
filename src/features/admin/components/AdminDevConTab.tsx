@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Database, Images, Lock, Palette, RefreshCw, Search, ShieldCheck, Trash2, UserX } from 'lucide-react';
+import { Modal } from '../../../components/common/Modal';
+import { AlertTriangle, Database, Hash, Images, Lock, Palette, RefreshCw, Search, ShieldCheck, Trash2, UserX } from 'lucide-react';
 import { pb } from '../../../db/pocketbase';
 import { useToast } from '../../../context/ToastContext';
 import { DataFeedback } from '../../../components/common/DataFeedback';
@@ -79,6 +80,46 @@ const keptLabels: Record<string, string> = {
   camera_stations: 'Cameras',
 };
 
+interface DevCardProps {
+  icon: React.ComponentType<{ className?: string }>;
+  title: string;
+  detail: string;
+  danger?: boolean;
+  on?: boolean; // a switch that is currently in its warning state
+  onOpen?: () => void;
+  toggle?: { checked: boolean; busy: boolean; disabled: boolean; onChange: () => void; label: string };
+}
+
+/** One DEV CON function: same-size card, a popup button or a switch at the bottom right. */
+const DevCard: React.FC<DevCardProps> = ({ icon: Icon, title, detail, danger, on, onOpen, toggle }) => (
+  <div className={`bg-panel border-2 shadow-lux p-5 min-h-[190px] flex flex-col ${danger ? 'border-red-600' : on ? 'border-amber-500' : 'border-line'}`}>
+    <div className="flex items-start gap-3 flex-1 min-w-0">
+      <Icon className={`w-5 h-5 shrink-0 mt-0.5 ${danger ? 'text-red-600' : 'text-gold'}`} />
+      <div className="min-w-0">
+        <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-ink m-0">{title}</h3>
+        <p className="text-[11px] text-neutral-600 mt-1 mb-0">{detail}</p>
+      </div>
+    </div>
+    <div className="flex items-center justify-end gap-3 pt-3">
+      {toggle ? (
+        <>
+          <span className="text-[10px] font-black uppercase tracking-wider text-neutral-600">{toggle.busy ? 'Saving…' : toggle.label}</span>
+          <button type="button" role="switch" aria-checked={toggle.checked} aria-label={title} disabled={toggle.disabled || toggle.busy}
+            onClick={toggle.onChange}
+            className={`relative w-12 h-7 rounded-full border-2 cursor-pointer transition-colors disabled:opacity-40 ${toggle.checked ? 'bg-gold border-gold' : 'bg-canvas border-neutral-400'}`}>
+            <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-obsidian transition-transform ${toggle.checked ? 'translate-x-5' : ''}`} />
+          </button>
+        </>
+      ) : (
+        <button type="button" onClick={onOpen}
+          className={`btn-tactile min-h-[40px] px-4 text-[10px] font-black uppercase tracking-wider cursor-pointer ${danger ? 'bg-red-600 text-white' : 'bg-obsidian text-gold'}`}>
+          Open
+        </button>
+      )}
+    </div>
+  </div>
+);
+
 /** Admin → DEV CON: delete every client record (test data) while keeping the studio's setup. */
 export const AdminDevConTab: React.FC = () => {
   const { toast } = useToast();
@@ -90,6 +131,7 @@ export const AdminDevConTab: React.FC = () => {
   const [photos, setPhotos] = useState(true);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<WipeResult | null>(null);
+  const [open, setOpen] = useState<'one' | 'numbers' | 'all' | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -116,6 +158,7 @@ export const AdminDevConTab: React.FC = () => {
     try {
       const done = await pb.send<WipeResult>(api + '/wipe-clients', { method: 'POST', body: { password, confirm: confirm.trim(), photos } });
       setResult(done);
+      setOpen(null);
       setPassword('');
       setConfirm('');
       toast.success(`Deleted ${done.deleted.registrations ?? 0} client records. Backup: ${done.backup}`);
@@ -238,62 +281,29 @@ export const AdminDevConTab: React.FC = () => {
 
   return (
     <div className="space-y-6 animate-enter">
-      <div className={`bg-panel border-2 shadow-lux p-6 ${overrideOn ? 'border-amber-500' : 'border-line'}`}>
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-start gap-3 min-w-0 flex-1">
-            <Images className="w-5 h-5 text-gold shrink-0 mt-0.5" />
-            <div className="min-w-0">
-              <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-ink m-0">Chooser Photo Limit Override</h3>
-              <p className="text-[11px] text-neutral-600 mt-1 mb-0">
-                While ON, the Photo Chooser can select as many photos as the client wants, for every client, ignoring the
-                package's photo selection limit. Switch it OFF to go back to the package limits.
-              </p>
-            </div>
-          </div>
-          <button type="button" role="switch" aria-checked={overrideOn} disabled={!summary || switching}
-            onClick={() => void setOverride(!overrideOn)}
-            className={`btn-tactile shrink-0 min-h-[44px] px-5 text-xs font-black uppercase tracking-wider cursor-pointer disabled:opacity-40 ${
-              overrideOn ? 'bg-amber-500 text-black' : 'bg-obsidian text-gold'}`}>
-            {switching ? 'Saving…' : overrideOn ? 'Override ON · tap to turn off' : 'Override OFF · tap to turn on'}
-          </button>
-        </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+        <DevCard icon={Images} title="Chooser Photo Limit Override" on={overrideOn}
+          detail="While ON, the Photo Chooser can select as many photos as the client wants, for every client, ignoring the package's limit."
+          toggle={{ checked: overrideOn, busy: switching, disabled: !summary, onChange: () => void setOverride(!overrideOn), label: overrideOn ? 'ON' : 'OFF' }} />
+        <DevCard icon={Palette} title="MUA Station" on={muaOff}
+          detail="While OFF, clients with makeup skip the MUA queue and go straight to the photographers. MUA money is unchanged; no artist is credited."
+          toggle={{ checked: !muaOff, busy: muaSwitching, disabled: !summary, onChange: () => void setMuaStation(!muaOff), label: muaOff ? 'OFF' : 'ON' }} />
+        <DevCard icon={UserX} title="Delete One Client" danger onOpen={() => setOpen('one')}
+          detail="Remove one job order (any status) with its payments, refunds and shot records. A backup is made first." />
+        <DevCard icon={Hash} title="Reuse Job Order Numbers" onOpen={() => setOpen('numbers')}
+          detail="Job order numbers of clients you deleted. Mark one to be taken by the next new job order." />
+        <DevCard icon={AlertTriangle} title="Delete All Client Records" danger onOpen={() => setOpen('all')}
+          detail="Clear every test client before going live. Setup is kept; numbering starts again." />
       </div>
 
-      <div className={`bg-panel border-2 shadow-lux p-6 ${muaOff ? 'border-amber-500' : 'border-line'}`}>
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-start gap-3 min-w-0 flex-1">
-            <Palette className="w-5 h-5 text-gold shrink-0 mt-0.5" />
-            <div className="min-w-0">
-              <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-ink m-0">MUA Station</h3>
-              <p className="text-[11px] text-neutral-600 mt-1 mb-0">
-                While OFF, clients whose order has makeup or grooming skip the MUA queue and go straight to the photographers
-                after paying. Turning it off also sends the clients waiting for an artist to the Photo Floor (anyone an artist
-                already started stays with that artist). The MUA money is unchanged: it stays on the order, the ledger and every
-                MUA total, but no artist is credited for it. MUA Payouts shows it in the shared MUA money total.
-              </p>
-            </div>
-          </div>
-          <button type="button" role="switch" aria-checked={!muaOff} disabled={!summary || muaSwitching}
-            onClick={() => void setMuaStation(!muaOff)}
-            className={`btn-tactile shrink-0 min-h-[44px] px-5 text-xs font-black uppercase tracking-wider cursor-pointer disabled:opacity-40 ${
-              muaOff ? 'bg-amber-500 text-black' : 'bg-obsidian text-gold'}`}>
-            {muaSwitching ? 'Saving…' : muaOff ? 'MUA station OFF · tap to turn on' : 'MUA station ON · tap to turn off'}
-          </button>
-        </div>
-      </div>
-
-      <div className="bg-panel border-2 border-red-600 shadow-lux p-6 space-y-4">
-        <div className="flex items-start gap-3">
-          <UserX className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
-          <div className="min-w-0">
-            <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-ink m-0">DEV CON · Delete One Client</h3>
-            <p className="text-[11px] text-neutral-600 mt-1 mb-0">
-              Removes a single client's job order (any status, released too) with their payments, refunds, signatures, makeup logs and shot records.
-              Use it for a test client or one made by mistake. A database backup is made first, the photo folder is moved aside, and
-              the job order number is kept out of use unless you choose to reuse it (next card). Not allowed while an MUA payout that still counts includes their makeup: void it first.
-            </p>
-          </div>
-        </div>
+      {open === 'one' && (
+      <Modal title="Delete One Client" icon={UserX} size="lg" onClose={() => setOpen(null)} busy={oneBusy}>
+      <div className="space-y-4">
+        <p className="text-[11px] text-neutral-600 m-0">
+          Removes a single client's job order (any status, released too) with their payments, refunds, signatures, makeup logs and shot records.
+          Use it for a test client or one made by mistake. A database backup is made first, the photo folder is moved aside, and
+          the job order number is kept out of use unless you choose to reuse it. Not allowed while an MUA payout that still counts includes their makeup: void it first.
+        </p>
         <form onSubmit={(event) => void searchClients(event)} className="flex gap-2">
           <input value={clientQuery} onChange={(event) => setClientQuery(event.target.value)} placeholder="Name or job order number"
             aria-label="Find a client" className={input} />
@@ -354,10 +364,13 @@ export const AdminDevConTab: React.FC = () => {
           </div>
         )}
       </div>
+      </Modal>
+      )}
 
-      <div className="bg-panel border-2 border-line shadow-lux p-6 space-y-3">
+      {open === 'numbers' && (
+      <Modal title="Reuse Deleted Job Order Numbers" icon={Hash} size="lg" onClose={() => setOpen(null)}>
+      <div className="space-y-3">
         <div className="min-w-0">
-          <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-ink m-0">DEV CON · Reuse Deleted Job Order Numbers</h3>
           <p className="text-[11px] text-neutral-600 mt-1 mb-0">
             Job order numbers of clients removed with Delete One Client. Mark one <b>Use again</b> and the next new job order takes it
             (the lowest marked number first), then numbering goes on as before. Paper that still carries the number, such as a job order or
@@ -383,12 +396,15 @@ export const AdminDevConTab: React.FC = () => {
             </ul>
           )}
       </div>
+      </Modal>
+      )}
 
-      <div className="bg-panel border-2 border-red-600 shadow-lux p-6">
+      {open === 'all' && (
+      <Modal title="Delete All Client Records" icon={AlertTriangle} size="xl" onClose={() => setOpen(null)} busy={busy}>
+      <div className="space-y-4">
+      <div>
         <div className="flex items-start gap-3 pb-3 border-b-2 border-line mb-4">
-          <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
           <div className="min-w-0">
-            <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-ink m-0">DEV CON · Delete All Client Records</h3>
             <p className="text-[11px] text-neutral-600 mt-1 mb-0">
               For clearing test registrations before the studio goes live. Deletes every client and what was recorded for them.
               The studio's setup is kept. Numbering starts again at Job Order 00001, receipt OR-000001 and queue #001.
@@ -434,7 +450,7 @@ export const AdminDevConTab: React.FC = () => {
         </p>
       </div>
 
-      <form onSubmit={wipe} className="bg-panel border-2 border-line shadow-lux p-6 space-y-4">
+      <form onSubmit={wipe} className="space-y-4">
         <label className="flex items-start gap-3 text-xs cursor-pointer">
           <input type="checkbox" checked={photos} onChange={(event) => setPhotos(event.target.checked)} className="mt-0.5 w-4 h-4 accent-red-600" />
           <span>
@@ -466,6 +482,9 @@ export const AdminDevConTab: React.FC = () => {
           {busy ? 'Backing up and deleting…' : `Delete all client records${summary ? ` (${clientTotal})` : ''}`}
         </button>
       </form>
+      </div>
+      </Modal>
+      )}
 
       {result && (
         <div className="bg-panel border-2 border-emerald-600 shadow-lux p-6 text-xs space-y-2">
