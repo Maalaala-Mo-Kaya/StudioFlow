@@ -18,6 +18,7 @@ import { ExportSelect, NewButton, ViewButton } from './CatalogToolbar';
 import { levelLabel, packageLevels, type LevelKind } from '../../../utils/levelKinds';
 import { levelMismatch, mismatchText, schoolNote, schoolsOf } from '../../../utils/schoolOffer';
 import { SchoolsField } from './SchoolPicker';
+import { NEW_PACKAGE_FOR } from './SchoolOfferModal';
 import { ListPager } from '../../../components/common/ListPager';
 import { usePagedList } from '../../../hooks/usePagedList';
 
@@ -111,7 +112,17 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
     search: (add, query) => `${add.name} ${add.code ?? ''}`.toLowerCase().includes(query),
   });
   /** The package open in the builder: a package, 'new', or none. */
-  const [building, setBuilding] = useState<Package | 'new' | null>(null);
+  // "New package for this school" from Schools & Courses: the builder opens at once with the school filled in.
+  const [preset] = useState<{ school: string; levels: string[] } | null>(() => {
+    try {
+      const raw = sessionStorage.getItem(NEW_PACKAGE_FOR);
+      sessionStorage.removeItem(NEW_PACKAGE_FOR);
+      const value = raw ? JSON.parse(raw) as { school?: unknown; levels?: unknown } : null;
+      return value && typeof value.school === 'string'
+        ? { school: value.school, levels: Array.isArray(value.levels) ? value.levels.filter((key): key is string => typeof key === 'string') : [] } : null;
+    } catch { return null; }
+  });
+  const [building, setBuilding] = useState<Package | 'new' | null>(preset ? 'new' : null);
   /** The package a new one is being copied from. */
   const [copying, setCopying] = useState<Package | null>(null);
 
@@ -314,7 +325,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
         <div className="space-y-4">
           {building && (
             <PackageBuilder key={building === 'new' ? `new-${copying?.id ?? ''}` : building.id} items={catalogItems} sets={itemPackages} packages={packages}
-              levelKinds={levelKinds} levels={levels} organizations={organizations} template={building === 'new' ? copying : null}
+              levelKinds={levelKinds} levels={levels} organizations={organizations} template={building === 'new' ? copying : null} preset={building === 'new' && !copying ? preset : null}
               pkg={building === 'new' ? null : building} onSave={onSavePackage} onSaveItem={onSaveCatalogItem} onSavePose={onSaveItemPackage}
               onClose={() => setBuilding(null)} />
           )}

@@ -37,6 +37,8 @@ interface PackageBuilderProps {
   onClose: () => void;
   /** Make a copy: a new package that starts as this one. */
   template?: Package | null;
+  /** A new package made from a school's page (Schools & Courses): its school, and level when it has one. */
+  preset?: { school: string; levels: string[] } | null;
   organizations: Organization[];
   /** The school level kinds in Schools & Courses, for "School levels". */
   levelKinds?: readonly LevelKind[];
@@ -394,7 +396,7 @@ function FreebieRow({ name, choice, onChoice, onRemove, onUp, onDown }: {
 }
 
 /** ③ Builds a package: its own poses (copied from saved poses or made here), frame, shots, exchanges and freebies. */
-export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, packages, pkg, template, organizations, onSave, onSaveItem, onSavePose, onClose, levelKinds = [], levels: schoolLevels = [] }) => {
+export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, packages, pkg, template, preset, organizations, onSave, onSaveItem, onSavePose, onClose, levelKinds = [], levels: schoolLevels = [] }) => {
   const { toast } = useToast();
   const titleList = useId();
   // A copy starts as the package it was made from, with no code and no photos of its own yet.
@@ -403,8 +405,8 @@ export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, pac
   const [name, setName] = useState(from?.name ?? '');
   const [amount, setAmount] = useState(from?.amount ?? 0);
   const [kind, setKind] = useState<PackageKind>((from?.client_kind || 'school') as PackageKind);
-  const [levels, setLevels] = useState<string[]>(() => packageLevels(from));
-  const [schools, setSchools] = useState<string[]>(() => (pkg ? schoolsOf(pkg) : []));
+  const [levels, setLevels] = useState<string[]>(() => (preset && !pkg ? preset.levels : packageLevels(from)));
+  const [schools, setSchools] = useState<string[]>(() => (pkg ? schoolsOf(pkg) : preset ? [preset.school] : []));
   const [revenue, setRevenue] = useState<RevenueCategory | ''>(from ? from.revenue_category || '' : 'studio');
   const [requiresMua, setRequiresMua] = useState(!!from?.requires_mua);
   const [photoLimit, setPhotoLimit] = useState(from?.photo_selection_limit ?? 0);

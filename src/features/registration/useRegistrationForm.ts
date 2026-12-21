@@ -610,6 +610,7 @@ export function useRegistrationForm() {
     // Chosen on the first step when several schools are on today: the school step keeps to it.
     organizations: schoolFirst && selectedOrgId ? schoolsForLevel.filter((school) => school.id === selectedOrgId) : schoolsForLevel,
     schoolFirst,
+    schoolsPicked,
     todaySchools: schoolsPicked ? organizations : [],
     levelKindsFor,
     /** The "which school?" card: a different school lets go of what was picked for the other. */

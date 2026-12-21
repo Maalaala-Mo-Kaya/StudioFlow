@@ -6,7 +6,7 @@ import type { Level, Organization, StudioSettings } from '../../../types';
 import { levelKey, levelKindsOf, packageLevels } from '../../../utils/levelKinds';
 import { availableKinds, type RegistrationConfiguration } from '../../registration/registrationDraft';
 import { levelsOnStart, startChoices } from '../../registration/startChoices';
-import { TodaySchools } from './TodaySchools';
+import { SchoolMode } from './SchoolMode';
 import { offeredToSchool } from '../../../utils/schoolOffer';
 
 interface Props {
@@ -42,7 +42,7 @@ export function KioskClientsPanel({ settings, schoolEnabled, walkinEnabled, savi
     await refresh();
   };
 
-  // With today's school(s) set, the levels below are theirs only.
+  // With School mode on, the levels below are those of its schools only.
   const todayIds = settings.kiosk_schools?.ids ?? [];
   const shownSchools = (schoolData?.schools ?? []).filter((school) => !todayIds.length || todayIds.includes(school.id));
   const activeLevels = schoolData ? schoolData.levels.filter((level) => shownSchools.some((school) => school.id === level.organization)) : [];
@@ -66,8 +66,9 @@ export function KioskClientsPanel({ settings, schoolEnabled, walkinEnabled, savi
       : choices.length === 1 ? `Skips the first screen and goes straight to ${choices[0].title}.`
         : `First screen shows: ${choices.map((choice) => choice.title).join(' · ')}`;
 
+  const modeHidesWalkin = !!catalog?.kioskSchools && !settings.kiosk_schools?.walkin;
   const typeState = (on: boolean, kind: 'school' | 'walkin', reason: string) =>
-    !on ? 'Hidden' : !catalog || choices.some((choice) => choice.kind === kind) ? 'Shown' : `Hidden: ${reason}`;
+    !on ? 'Hidden' : kind === 'walkin' && modeHidesWalkin ? 'Hidden by School mode' : !catalog || choices.some((choice) => choice.kind === kind) ? 'Shown' : `Hidden: ${reason}`;
 
   const typeRow = (kind: 'school' | 'walkin', on: boolean, other: boolean) => {
     const school = kind === 'school';
@@ -105,8 +106,9 @@ export function KioskClientsPanel({ settings, schoolEnabled, walkinEnabled, savi
       </p>
 
       {schoolEnabled && schoolData && (
-        <TodaySchools value={settings.kiosk_schools} schools={schoolData.schools} openSchoolIds={catalog ? catalog.organizations.map((school) => school.id) : null}
-          saving={saving} onSave={(ids, message) => save({ kiosk_schools: { ids } }, message)} />
+        <SchoolMode value={settings.kiosk_schools} schools={schoolData.schools} levels={schoolData.levels} walkinEnabled={walkinEnabled}
+          openSchoolIds={catalog ? catalog.organizations.map((school) => school.id) : null}
+          saving={saving} onSave={(next, message) => save({ kiosk_schools: next }, message)} />
       )}
 
       <div className="space-y-3 border-2 border-line bg-canvas p-3">
@@ -119,6 +121,11 @@ export function KioskClientsPanel({ settings, schoolEnabled, walkinEnabled, savi
             )}
             {kinds.length > 0 && (
               <>
+                {Object.keys(settings.kiosk_schools?.levels ?? {}).length > 0 && (
+                  <p className="m-0 mb-2 text-[11px] text-neutral-600">
+                    School mode chooses the levels for some schools, so these switches don’t change those schools. They still apply to the others.
+                  </p>
+                )}
                 <div aria-hidden="true" className={`${cols} hidden! sm:grid! pb-1 text-[10px] font-black uppercase tracking-wider text-neutral-600`}>
                   <span>Level</span><span>Schools</span><span>Packages</span><span>Kiosk</span><span className="w-11" />
                 </div>

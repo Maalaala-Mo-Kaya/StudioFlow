@@ -50,7 +50,7 @@ export function SchoolPickerModal({ title, subtitle, schools, value, allHint, hi
           {saving ? 'Saving…' : `${saveWord}: ${count}`}
         </button>
       </>}>
-      <div className="space-y-3 font-sans text-ink">
+      <div className="flex flex-col gap-3 font-sans text-ink">
         {typeof warning === 'string'
           ? <p className="m-0 border border-amber-400 bg-amber-50 p-2 text-[11px] text-amber-900">{warning}</p>
           : warning}
@@ -71,12 +71,12 @@ export function SchoolPickerModal({ title, subtitle, schools, value, allHint, hi
           {shown.map((school) => {
             const ticked = picked.includes(school.id);
             const note = noteFor?.(school.id) ?? '';
-            // A school the chosen level doesn't fit is greyed out; one already ticked can still be unticked.
-            const blocked = !!note && !ticked;
+            // A school the chosen level doesn't fit is dimmed and flagged, but can still be ticked.
+            const dim = !!note && !ticked;
             return (
               <li key={school.id}>
-                <button type="button" aria-pressed={ticked} disabled={blocked} onClick={() => toggle(school.id)}
-                  className={`${option(ticked)} ${blocked ? '!cursor-not-allowed !border-dashed opacity-60' : ''} ${note && ticked ? '!border-amber-500' : ''}`}>
+                <button type="button" aria-pressed={ticked} onClick={() => toggle(school.id)}
+                  className={`${option(ticked)} ${dim ? '!border-dashed opacity-70' : ''} ${note && ticked ? '!border-amber-500' : ''}`}>
                   {box(ticked)}
                   <span className="min-w-0 wrap-anywhere"><b className="block">{school.name}</b>
                     {school.code && <span className="font-mono text-[10px] uppercase text-neutral-600">{school.code}</span>}

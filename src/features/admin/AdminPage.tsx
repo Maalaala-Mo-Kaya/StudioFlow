@@ -98,6 +98,7 @@ export const AdminPage: React.FC = () => {
           {/* TAB 2: ORGANIZATIONS & COURSES (T018, T019) */}
           {admin.activeTab === 'orgs' && admin.hasLoaded && (
             <AdminOrgsTab
+              onOpenCatalog={() => admin.setActiveTab('packages')}
               organizations={admin.organizations}
               packages={admin.packages}
               levels={admin.levels}

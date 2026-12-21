@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertTriangle, Building, GraduationCap, LayoutGrid, List, Search } from 'lucide-react';
+import { AlertTriangle, Building, GraduationCap, LayoutGrid, List, Package as PackageIcon, Search } from 'lucide-react';
 import { RecordActionButton, recordActionGroup } from '../../../components/common/RecordActionButton';
 import { Modal } from '../../../components/common/Modal';
 import { ListPager } from '../../../components/common/ListPager';
@@ -11,6 +11,8 @@ import { schoolsOf } from '../../../utils/schoolOffer';
 import { ConfirmModal } from '../../../components/common/ConfirmModal';
 import { useToast } from '../../../context/ToastContext';
 import { SchoolCoursesModal } from './SchoolCoursesModal';
+import { NEW_PACKAGE_FOR, SchoolOfferModal } from './SchoolOfferModal';
+import { levelKindsOf } from '../../../utils/levelKinds';
 import { levelNoun } from '../../../utils/levelNoun';
 import { useStudioSettings } from '../../../hooks/useStudioSettings';
 
@@ -38,6 +40,8 @@ interface AdminOrgsTabProps {
   onRemoveCourse: (assignmentId: string) => Promise<void>;
   onRemoveLevel: (levelId: string) => Promise<void>;
   onSetSections: (assignmentId: string, sections: string[]) => Promise<void>;
+  /** Switches to Packages & Add-ons. */
+  onOpenCatalog: () => void;
 }
 
 /**
@@ -47,14 +51,16 @@ interface AdminOrgsTabProps {
 export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
   organizations, packages, levels, courses, schoolCourses, courseCatalogStatus,
   newOrgName, onNewOrgNameChange, newOrgCode, onNewOrgCodeChange,
-  onAddOrg, onUpdateOrg, onToggleOrgActive, onDeleteOrg, onAddCourse, onUpdateCourse, onRemoveCourse, onRemoveLevel, onSetSections, onAddLevel, onSetLevel,
+  onAddOrg, onUpdateOrg, onToggleOrgActive, onDeleteOrg, onAddCourse, onUpdateCourse, onRemoveCourse, onRemoveLevel, onSetSections, onAddLevel, onSetLevel, onOpenCatalog,
 }) => {
   const { toast } = useToast();
   const schoolPager = usePagedList(organizations, {
     search: (school, query) => `${school.name} ${school.code ?? ''}`.toLowerCase().includes(query),
   });
   const [openSchoolId, setOpenSchoolId] = useState<string | null>(null);
+  const [offerSchoolId, setOfferSchoolId] = useState<string | null>(null);
   const openSchool = organizations.find((school) => school.id === openSchoolId);
+  const offerSchool = organizations.find((school) => school.id === offerSchoolId);
   const todayIds = useStudioSettings().settings?.kiosk_schools?.ids ?? [];
 
   const [editingOrgId, setEditingOrgId] = useState<string | null>(null);
@@ -163,6 +169,10 @@ export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
   };
   const recordButtons = (school: Organization) => (
     <span className={recordActionGroup}>
+      <button type="button" onClick={() => setOfferSchoolId(school.id)} title={`Packages & add-ons for ${school.name}`}
+        className="btn-tactile inline-flex min-h-10 cursor-pointer items-center gap-1.5 border border-line px-3 text-[11px] font-black uppercase">
+        <PackageIcon className="size-4" aria-hidden="true" /> Packages
+      </button>
       <RecordActionButton variant="edit" recordName={school.name} onClick={() => startEditOrg(school)} />
       <RecordActionButton variant="delete" recordName={school.name} onClick={() => setDeleting(school)} />
     </span>
@@ -277,6 +287,17 @@ export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
           courseCatalogStatus={courseCatalogStatus} onAddCourse={onAddCourse} onUpdateCourse={onUpdateCourse}
           onRemoveCourse={onRemoveCourse} onRemoveLevel={onRemoveLevel}
           onAddLevel={onAddLevel} onSetLevel={onSetLevel} onSetSections={onSetSections} onClose={() => setOpenSchoolId(null)} />
+      )}
+
+      {offerSchool && (
+        <SchoolOfferModal school={offerSchool} levels={levels} onClose={() => setOfferSchoolId(null)}
+          onNewPackage={() => {
+            // Packages & Add-ons opens its builder with this school filled in (and the level, when it has only one).
+            const kinds = levelKindsOf(levels.filter((level) => level.organization === offerSchool.id));
+            try { sessionStorage.setItem(NEW_PACKAGE_FOR, JSON.stringify({ school: offerSchool.id, levels: kinds.length === 1 ? [kinds[0].key] : [] })); } catch { /* the builder just opens empty */ }
+            setOfferSchoolId(null);
+            onOpenCatalog();
+          }} />
       )}
 
       {adding && (

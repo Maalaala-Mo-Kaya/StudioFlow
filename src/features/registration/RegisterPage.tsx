@@ -438,6 +438,7 @@ export const RegisterPage: React.FC = () => {
                   section={form.section}
                   onSectionChange={form.setSection}
                   sectionChoices={form.sectionChoices}
+                  lockedSchool={form.schoolsPicked && form.organizations.length === 1}
                   errors={form.errors}
                 />
               ))}

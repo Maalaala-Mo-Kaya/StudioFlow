@@ -4126,6 +4126,30 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.equal((await registrationCatalog()).kioskSchools, false);
     await register(standard);
 
+    // School mode: levels per school and the Walk-in choice (an old { ids } record keeps every level).
+    const mode = (body) => send(records('studio_settings', settings.id), { method: 'PATCH', token: admin, body: { kiosk_schools: body } });
+    const keysOf = async () => (await registrationCatalog()).levelKinds.map((kind) => kind.key);
+    const walkinBefore = (await registrationCatalog()).walkinEnabled;
+    await mode({ ids: [school.id] });
+    assert.ok((await keysOf()).includes('college') && (await keysOf()).includes('shs'));
+    const only = (await mode({ ids: [school.id], levels: { [school.id]: ['Senior High', 'SHS'], nobody: ['college'] } })).payload.kiosk_schools;
+    assert.deepEqual([only.levels, only.walkin], [{ [school.id]: ['shs'] }, false]);
+    let kinds = await keysOf();
+    assert.ok(kinds.includes('shs') && !kinds.includes('college'));
+    assert.equal((await registrationCatalog()).walkinEnabled, false);
+    // The school's own level list wins over the global switches; a closed level is refused for guests only.
+    await levelsOff(['shs']);
+    assert.ok((await keysOf()).includes('shs'));
+    await levelsOff([]);
+    await register(shsOnly, [], 200, { level: shs.id, course: strand });
+    assert.match((await register(standard, [], 400)).data.level.message, /closed at the kiosk/);
+    await register(standard, [], 200, {}, admin);
+    assert.equal((await mode({ ids: [school.id], walkin: true })).payload.kiosk_schools.walkin, true);
+    assert.equal((await registrationCatalog()).walkinEnabled, walkinBefore);
+    assert.deepEqual((await mode({ ids: [] })).payload.kiosk_schools, { ids: [], at: '' });
+    kinds = await keysOf();
+    assert.ok(kinds.includes('college') && kinds.includes('shs'));
+
     // Packages and add-ons made for some schools only.
     const other = await create('organizations', { name: 'Other School', code: 'OTHR', is_active: true });
     const mine = await create('packages', { code: 'MINE-ONLY', name: 'Own school package', amount: 1000, is_active: true,

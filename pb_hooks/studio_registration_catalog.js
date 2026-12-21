@@ -1,5 +1,5 @@
 // Bump when the deployed public form's requirements or built-in terms change.
-const FORM_REVISION = 7; // 7: school-only packages and add-ons; 6: today's school(s); 5: levels with no course; 3: the section is required (picked from the course's sections when set); 4: add-ons priced at the counter
+const FORM_REVISION = 8; // 8: School mode (levels per school, Walk-in choice); 7: school-only packages and add-ons; 6: today's school(s); 5: levels with no course; 3: the section is required (picked from the course's sections when set); 4: add-ons priced at the counter
 const TOPIC = "studioflow-registration-catalog";
 const COLLECTIONS = ["packages", "add_ons", "organizations", "levels", "courses", "school_courses", "studio_settings", "session_types"];
 
@@ -33,7 +33,15 @@ function configuration(app) {
   // and schools left with no level on, are not offered.
   const levelRules = require(__hooks + "/studio_levels.js");
   const off = new Set(levelRules.levelsOff(app));
-  // Today's school(s) (studio_kiosk_schools.js): while set, only they are offered.
+  // School mode (studio_kiosk_schools.js): a school with its own level list takes just those kinds
+  // (the global switches don't apply to it); the others follow the global switches.
+  const schoolMode = require(__hooks + "/studio_kiosk_schools.js").mode(app);
+  const levelOpen = (level) => {
+    const key = levelRules.levelKey(level.name);
+    const own = schoolMode?.levels?.[level.organization];
+    return own ? own.includes(key) : !off.has(key);
+  };
+  // School mode: only its schools are offered.
   const allSchools = list("organizations", "is_active = true", "name,id")
     .map((record) => project(record, today ? ["name", "code", "is_active", "own_packages_only"] : ["name", "code", "is_active"]))
     .filter((school) => !today || today.has(school.id));
@@ -41,7 +49,7 @@ function configuration(app) {
   const levelsOn = list("levels", "", "order,name,id").map((record) => ({
     ...project(record, ["name", "organization", "no_course"]), sections: require(__hooks + "/studio_sections.js").listOf(record),
   }))
-    .filter((level) => activeSchools.has(level.organization) && !off.has(levelRules.levelKey(level.name)));
+    .filter((level) => activeSchools.has(level.organization) && levelOpen(level));
   const openLevels = new Set(levelsOn.map(({ id }) => id));
   const courses = new Map(list("courses", "", "name,id").map((record) => [record.id, project(record, ["name", "code"])]));
   const schoolCourses = list("school_courses", "", "course_id.name,id").map((record) => {
@@ -74,7 +82,8 @@ function configuration(app) {
     // Today's school has nothing to offer (archived, or no courses yet): no school card at all.
     schoolEnabled: (settings ? settings.getBool("school_enabled") : true) && (!today || organizations.length > 0),
     kioskSchools: !!today,
-    walkinEnabled: !!settings?.getBool("walkin_enabled"),
+    // School mode hides Walk-in unless the admin kept it on (studio_kiosk_schools.js walkinShown).
+    walkinEnabled: !!settings?.getBool("walkin_enabled") && (!schoolMode || schoolMode.walkin),
     walkinTerms: settings ? workflow.json(settings, "walkin_terms") : null,
     organizations,
     levels,

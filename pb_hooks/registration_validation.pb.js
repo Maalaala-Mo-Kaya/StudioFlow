@@ -50,7 +50,10 @@ onRecordCreateRequest((e) => {
   if (!["school", "walkin"].includes(kind)) throw new BadRequestError("Invalid client type.");
   record.set("client_kind", kind);
   const settings = e.app.findRecordsByFilter("studio_settings", "key = 'main'", "", 1, 0)[0];
-  const enabled = kind === "school" ? (settings ? settings.getBool("school_enabled") : true) : !!settings?.getBool("walkin_enabled");
+  // School mode hides Walk-in from guests unless the admin kept it on (staff at the counter are exempt).
+  const staffAuth = ["admin", "cashier"].includes(e.auth?.getString("role") || "");
+  const enabled = kind === "school" ? (settings ? settings.getBool("school_enabled") : true)
+    : !!settings?.getBool("walkin_enabled") && (staffAuth || require(__hooks + "/studio_kiosk_schools.js").walkinShown(e.app));
   if (!enabled) {
     throw new BadRequestError(kind === "school"
       ? "School registrations are closed right now. Please ask the staff."
@@ -78,8 +81,9 @@ onRecordCreateRequest((e) => {
     } else if (!["admin", "cashier"].includes(e.auth?.getString("role") || "")) {
       // The kiosk takes only the levels switched on (Admin → Client Types & Sessions); staff at the
       // counter may still register any level.
+      // School mode may set the levels per school (studio_kiosk_schools.js); otherwise the global switches apply.
       const levels = require(__hooks + "/studio_levels.js");
-      if (levels.levelsOff(e.app).includes(levels.levelKey(levelRecord.getString("name")))) {
+      if (!require(__hooks + "/studio_kiosk_schools.js").levelAllowed(e.app, school, levels.levelKey(levelRecord.getString("name")))) {
         invalid("level", `${levelRecord.getString("name")} registrations are closed at the kiosk right now. Please ask the staff.`);
       }
     }

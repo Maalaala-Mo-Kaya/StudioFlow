@@ -2,7 +2,7 @@
 // A school-only item is for school clients of those schools, never walk-in clients; a school with
 // own_packages_only gets no general package.
 
-import { levelKey } from './levelKinds';
+import { levelKey, packageLevels } from './levelKinds';
 import type { Level } from '../types';
 
 interface Offerable { schools?: unknown }
@@ -58,3 +58,15 @@ export function levelMismatch(
 export const mismatchText = (found: NonNullable<ReturnType<typeof levelMismatch>>, label: string, what: string) => (found.nobody
   ? `${found.names} ${found.count > 1 ? 'have' : 'has'} no ${label}, so no one would ever see this ${what}. Change the level or the schools, or add ${label} in Schools & Courses.`
   : `${found.names} ${found.count > 1 ? 'have' : 'has'} no ${label}: ${found.count > 1 ? 'their' : 'its'} students won’t see this ${what}.`);
+
+interface Sellable extends Offerable { client_kind?: string; levels?: unknown }
+
+const forLevel = (item: Sellable, key: string) => !packageLevels(item).length || packageLevels(item).includes(key);
+
+/** The active packages a school's students of this level kind can get (its own and, unless it takes only its own, the general ones). */
+export const packagesOfSchoolLevel = <T extends Sellable>(packages: readonly T[], school: OfferingSchool, key: string): T[] =>
+  packages.filter((pkg) => ['school', 'both'].includes(pkg.client_kind || 'school') && forLevel(pkg, key) && offeredToSchool(pkg, 'school', school, true));
+
+/** The same for add-ons (an add-on with no client type is for both). */
+export const addOnsOfSchoolLevel = <T extends Sellable>(addOns: readonly T[], school: OfferingSchool, key: string): T[] =>
+  addOns.filter((add) => ['school', 'both', ''].includes(add.client_kind || '') && forLevel(add, key) && offeredToSchool(add, 'school', school, false));

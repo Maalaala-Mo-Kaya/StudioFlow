@@ -59,6 +59,8 @@ interface ClientInfoSectionProps {
   part?: 'person' | 'school' | 'all';
   /** False when the gender is asked with the package options (an earlier kiosk step). */
   showGender?: boolean;
+  /** School mode (Admin → Client Types & Sessions): the studio chose the school (and its level, when it has one), so they are shown, not asked. */
+  lockedSchool?: boolean;
 }
 
 export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
@@ -92,7 +94,10 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
   showSchool = true,
   part = 'all',
   showGender = true,
+  lockedSchool = false,
 }) => {
+  const schoolLocked = lockedSchool && !!selectedOrgId && organizations.length === 1;
+  const levelLocked = schoolLocked && levels.length === 1 && !!selectedLevelId;
   const noun = levelName ? levelNoun(levelName) : 'course';
   return (
     <section aria-labelledby="sec-client-info">
@@ -187,6 +192,17 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
           <input value={studentId} onChange={(event) => onStudentIdChange(event.target.value)} maxLength={studentIdMax}
             className="block w-full mt-1.5 min-h-[48px] text-sm px-3.5 py-2.5 border border-neutral-400 bg-canvas focus:bg-panel font-bold" />
         </label>
+        {schoolLocked && (
+          <div className="order-first sm:col-span-2 flex items-center gap-3 border-2 border-gold bg-gold-wash px-4 py-3" data-testid="locked-school">
+            <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center bg-gold text-on-gold font-black">✓</span>
+            <div className="min-w-0">
+              <span className="block text-[10px] font-black uppercase tracking-wider text-neutral-600">Your school · set by the studio</span>
+              <span className="block text-base font-black text-ink wrap-anywhere">{organizations[0].name}</span>
+              {levelLocked && <span className="mt-1 inline-block border border-gold bg-panel px-2 py-0.5 text-[11px] font-black uppercase text-gold-soft">{levels[0].name}</span>}
+            </div>
+          </div>
+        )}
+        {!schoolLocked && (
         <div>
           <label htmlFor="registration-organization" className="block text-[11px] font-black text-ink uppercase tracking-wider mb-1.5">
             School / Campus / Organization <span className="text-red-600">*</span>
@@ -204,7 +220,8 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
           />
           <RegistrationFieldError field="organization" errors={errors} />
         </div>
-
+        )}
+        {!levelLocked && (
         <div>
           <label htmlFor="registration-level" className="block text-[11px] font-black text-ink uppercase tracking-wider mb-1.5">
             Department / Academic Level <span className="text-red-600">*</span>
@@ -231,6 +248,7 @@ export const ClientInfoSection: React.FC<ClientInfoSectionProps> = ({
           </select>
           <RegistrationFieldError field="level" errors={errors} />
         </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4">

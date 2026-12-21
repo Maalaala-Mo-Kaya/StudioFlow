@@ -128,7 +128,7 @@ export interface StudioSettings {
   /** School level kinds the kiosk does not take right now (utils/levelKinds.ts); empty = every level. */
   kiosk_levels_off?: string[] | null;
   /** The school(s) being photographed now: the kiosk offers only them; no ids = every school. */
-  kiosk_schools?: { ids?: string[]; at?: string } | null;
+  kiosk_schools?: { ids?: string[]; at?: string; levels?: Record<string, string[]>; walkin?: boolean } | null;
 }
 
 export type RevenueCategory = 'studio' | 'mua';

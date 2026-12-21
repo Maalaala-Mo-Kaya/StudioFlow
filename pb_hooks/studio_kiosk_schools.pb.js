@@ -1,9 +1,12 @@
 /// <reference path="../pb_data/types.d.ts" />
-// Saving today's school(s) (studio_kiosk_schools.js) cleans the list and stamps when it was set.
+// Saving School mode (studio_kiosk_schools.js) cleans it (schools, their levels, Walk-in) and stamps when it was set.
 onRecordUpdateRequest((e) => {
   if (Object.hasOwn(e.requestInfo().body || {}, "kiosk_schools")) {
-    const { ids } = require(__hooks + "/studio_kiosk_schools.js").read(e.record);
-    e.record.set("kiosk_schools", { ids, at: ids.length ? new Date().toISOString() : "" });
+    const { ids, levels, walkin } = require(__hooks + "/studio_kiosk_schools.js").read(e.record);
+    // Off (no schools): nothing else is kept.
+    e.record.set("kiosk_schools", ids.length
+      ? { ids, at: new Date().toISOString(), levels, walkin }
+      : { ids, at: "" });
   }
   e.next();
 }, "studio_settings");

@@ -7,6 +7,7 @@ routerUse((e) => {
   const path = e.request.url.path;
   const accepts = String(e.request.header.get("Accept-Encoding") || "").toLowerCase().includes("gzip");
   if (!accepts
+    || path.startsWith("/_/") // the dashboard is already gzipped by PocketBase; a second pass shows as garbage
     || path.startsWith("/api/realtime")
     || path.startsWith("/api/files/")
     || /\/image\//.test(path)
