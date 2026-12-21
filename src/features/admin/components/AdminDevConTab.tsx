@@ -106,13 +106,13 @@ const DevCard: React.FC<DevCardProps> = ({ icon: Icon, title, detail, danger, on
           <span className="text-[10px] font-black uppercase tracking-wider text-neutral-600">{toggle.busy ? 'Saving…' : toggle.label}</span>
           <button type="button" role="switch" aria-checked={toggle.checked} aria-label={title} disabled={toggle.disabled || toggle.busy}
             onClick={toggle.onChange}
-            className={`relative w-12 h-7 rounded-full border-2 cursor-pointer transition-colors disabled:opacity-40 ${toggle.checked ? 'bg-gold border-gold' : 'bg-canvas border-neutral-400'}`}>
-            <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-obsidian transition-transform ${toggle.checked ? 'translate-x-5' : ''}`} />
+            className={`relative w-12 h-7 rounded-full border-2 cursor-pointer transition-colors disabled:opacity-40 ${toggle.checked ? 'bg-gold border-gold' : 'bg-canvas border-neutral-500'}`}>
+            <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full transition-transform ${toggle.checked ? 'translate-x-5 bg-canvas' : 'bg-neutral-500'}`} />
           </button>
         </>
       ) : (
         <button type="button" onClick={onOpen}
-          className={`btn-tactile min-h-[40px] px-4 text-[10px] font-black uppercase tracking-wider cursor-pointer ${danger ? 'bg-red-600 text-white' : 'bg-obsidian text-gold'}`}>
+          className={`btn-tactile min-h-[40px] px-4 text-[10px] font-black uppercase tracking-wider cursor-pointer ${danger ? 'bg-red-600 text-white' : 'bg-gold text-on-gold'}`}>
           Open
         </button>
       )}
@@ -298,8 +298,8 @@ export const AdminDevConTab: React.FC = () => {
 
       {open === 'one' && (
       <Modal title="Delete One Client" icon={UserX} size="lg" onClose={() => setOpen(null)} busy={oneBusy}>
-      <div className="space-y-4">
-        <p className="text-[11px] text-neutral-600 m-0">
+      <div className="space-y-5 pt-2">
+        <p className="text-[11px] text-neutral-600 m-0 leading-relaxed">
           Removes a single client's job order (any status, released too) with their payments, refunds, signatures, makeup logs and shot records.
           Use it for a test client or one made by mistake. A database backup is made first, the photo folder is moved aside, and
           the job order number is kept out of use unless you choose to reuse it. Not allowed while an MUA payout that still counts includes their makeup: void it first.
@@ -308,7 +308,7 @@ export const AdminDevConTab: React.FC = () => {
           <input value={clientQuery} onChange={(event) => setClientQuery(event.target.value)} placeholder="Name or job order number"
             aria-label="Find a client" className={input} />
           <button type="submit" disabled={searching}
-            className="btn-tactile shrink-0 min-h-[42px] px-4 flex items-center gap-1.5 bg-obsidian text-gold text-[10px] font-black uppercase tracking-wider cursor-pointer disabled:opacity-40">
+            className="btn-tactile shrink-0 min-h-[42px] px-4 flex items-center gap-1.5 bg-gold text-on-gold text-[10px] font-black uppercase tracking-wider cursor-pointer disabled:opacity-40">
             <Search className="w-4 h-4" /> {searching ? 'Searching…' : 'Find'}
           </button>
         </form>
@@ -369,9 +369,9 @@ export const AdminDevConTab: React.FC = () => {
 
       {open === 'numbers' && (
       <Modal title="Reuse Deleted Job Order Numbers" icon={Hash} size="lg" onClose={() => setOpen(null)}>
-      <div className="space-y-3">
+      <div className="space-y-5 pt-2">
         <div className="min-w-0">
-          <p className="text-[11px] text-neutral-600 mt-1 mb-0">
+          <p className="text-[11px] text-neutral-600 m-0 leading-relaxed">
             Job order numbers of clients removed with Delete One Client. Mark one <b>Use again</b> and the next new job order takes it
             (the lowest marked number first), then numbering goes on as before. Paper that still carries the number, such as a job order or
             receipt printed for the deleted client, is theirs: only reuse a number whose paper is destroyed. The deletion stays in the Activity log.
@@ -388,7 +388,7 @@ export const AdminDevConTab: React.FC = () => {
                     {item.name || 'deleted client'} · deleted {item.deletedAt.slice(0, 10)}{item.deletedBy ? ` by ${item.deletedBy}` : ''}
                   </span>
                   <button type="button" disabled={numberBusy === item.number} onClick={() => void setReuse(item, !item.reuse)}
-                    className="btn-tactile shrink-0 min-h-[36px] px-4 text-[10px] font-black uppercase tracking-wider cursor-pointer disabled:opacity-40 bg-obsidian text-gold">
+                    className={`btn-tactile shrink-0 min-h-[36px] px-4 text-[10px] font-black uppercase tracking-wider cursor-pointer disabled:opacity-40 ${item.reuse ? 'border-2 border-gold text-gold' : 'bg-gold text-on-gold'}`}>
                     {item.reuse ? 'Waiting · take back' : 'Use again'}
                   </button>
                 </li>
@@ -401,7 +401,7 @@ export const AdminDevConTab: React.FC = () => {
 
       {open === 'all' && (
       <Modal title="Delete All Client Records" icon={AlertTriangle} size="xl" onClose={() => setOpen(null)} busy={busy}>
-      <div className="space-y-4">
+      <div className="space-y-4 pt-2">
       <div>
         <div className="flex items-start gap-3 pb-3 border-b-2 border-line mb-4">
           <div className="min-w-0">
