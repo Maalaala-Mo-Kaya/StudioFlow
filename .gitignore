@@ -68,3 +68,6 @@ pb_data_backup*/
 
 # Installers downloaded into the project folder
 *.msi
+
+# graphify output
+graphify-out/
