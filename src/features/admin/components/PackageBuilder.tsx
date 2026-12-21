@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   Plus, Minus, Trash2, ChevronUp, ChevronDown, Frame, Camera, Layers, ArrowLeftRight, Gift, Eye, Check, X, AlertTriangle,
-  Copy, BookmarkPlus, Printer, MonitorSmartphone, ClipboardList, ArrowLeft, ArrowRight, ImagePlus, Images, ChevronLeft, ChevronRight, Star, Loader2, ListChecks, Package as PackageIcon } from 'lucide-react';
+  Copy, BookmarkPlus, Printer, MonitorSmartphone, ClipboardList, ArrowLeft, ArrowRight, ImagePlus, Images, ChevronLeft, ChevronRight, Star, Loader2, ListChecks, Package as PackageIcon, Users } from 'lucide-react';
 import { Modal } from '../../../components/common/Modal';
 import type {
   CatalogItem, CatalogItemCategory, ExchangeOption, FreebieChoice, ItemPackage, Package, PackageExchange, PackageInclusionRef, PackagePick, PackagePose,
@@ -16,7 +16,7 @@ import {
 import { InclusionTreeView } from '../../../components/common/InclusionTreeView';
 import { PhotoLimitInput } from './PhotoLimitInput';
 import { ItemSelect } from './ItemPackagesPanel';
-import { MuaRequirementInput, PackageKindInput, PackageLevelsInput, RevenueInput } from './PackageFormInputs';
+import { MuaRequirementInput, PackageKindInput, PackageLevelsField, RevenueField } from './PackageFormInputs';
 import { levelLabel, packageLevels, type LevelKind } from '../../../utils/levelKinds';
 import { hasSomeLevel, levelMismatch, mismatchText, schoolsOf } from '../../../utils/schoolOffer';
 import { SchoolsField } from './SchoolPicker';
@@ -678,6 +678,7 @@ export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, pac
         <div className="space-y-3">
           {step === 'details' && (<>
           {/* Details */}
+          <Card icon={ClipboardList} title="Basics">
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-[1fr_1fr_2fr]">
             <label className="block">
               <span className="block text-[11px] font-black uppercase mb-1">Package code <span className="text-red-500">*</span></span>
@@ -695,27 +696,29 @@ export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, pac
                 className="w-full min-h-[42px] px-3 py-2 border border-neutral-400 bg-canvas font-semibold" />
             </label>
           </div>
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 lg:items-end">
-            <label className="block">
-              <span className="block text-[11px] font-black uppercase mb-1">Line under the price <span className="font-normal normal-case text-neutral-500">(optional)</span></span>
-              <input value={tagline} onChange={(e) => setTagline(e.target.value)} maxLength={120}
-                placeholder={autoTagline ? `Leave empty to show: ${autoTagline}` : 'e.g. with 10x12 PREMIUM frame'}
-                className="w-full min-h-[42px] px-3 py-2 border border-neutral-400 bg-canvas font-semibold placeholder:font-normal placeholder:italic placeholder:text-neutral-400" />
-            </label>
+          <label className="block">
+            <span className="block text-[11px] font-black uppercase mb-1">Line under the price <span className="font-normal normal-case text-neutral-500">(optional)</span></span>
+            <input value={tagline} onChange={(e) => setTagline(e.target.value)} maxLength={120}
+              placeholder={autoTagline ? `Leave empty to show: ${autoTagline}` : 'e.g. with 10x12 PREMIUM frame'}
+              className="w-full min-h-[42px] px-3 py-2 border border-neutral-400 bg-canvas font-semibold placeholder:font-normal placeholder:italic placeholder:text-neutral-400" />
+          </label>
+          </Card>
+          <Card icon={Users} title="Who can buy it &amp; where the money goes">
             <PackageKindInput value={kind} onChange={setKind} />
-          </div>
-          {kind !== 'walkin' && (
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,16rem)] lg:gap-5">
-              <PackageLevelsInput kinds={levelKinds} value={levels} onChange={setLevels} />
-              <SchoolsField what="package" schools={organizations} value={schools} onChange={setSchools}
-                noteFor={(id) => (hasSomeLevel(id, levels, schoolLevels) ? '' : `No ${levelLabel(levels, levelKinds)}`)} />
-              {mismatch && (
-                <p role="alert" className={`m-0 border px-2 py-1 font-sans text-[11px] lg:col-span-2 ${mismatch.nobody ? 'border-red-400 bg-red-50 text-red-800' : 'border-amber-400 bg-amber-50 text-amber-900'}`}>{mismatchNote}</p>
+            <div className="grid grid-cols-1 gap-3 border-t border-line pt-2 md:grid-cols-3">
+              {kind !== 'walkin' && <PackageLevelsField kinds={levelKinds} value={levels} onChange={setLevels} />}
+              {kind !== 'walkin' && (
+                <SchoolsField what="package" schools={organizations} value={schools} onChange={setSchools}
+                  noteFor={(id) => (hasSomeLevel(id, levels, schoolLevels) ? '' : `No ${levelLabel(levels, levelKinds)}`)} />
               )}
+              <RevenueField value={revenue} onChange={(value) => { setRevenue(value); if (value !== 'mua') setRequiresMua(false); }}>
+                <MuaRequirementInput checked={requiresMua} onChange={setRequiresMua} revenue={revenue} amount={amount} />
+              </RevenueField>
             </div>
-          )}
-          <RevenueInput value={revenue} onChange={(value) => { setRevenue(value); if (value !== 'mua') setRequiresMua(false); }} />
-          <MuaRequirementInput checked={requiresMua} onChange={setRequiresMua} revenue={revenue} amount={amount} />
+            {kind !== 'walkin' && mismatch && (
+              <p role="alert" className={`m-0 border px-2 py-1 font-sans text-[11px] ${mismatch.nobody ? 'border-red-400 bg-red-50 text-red-800' : 'border-amber-400 bg-amber-50 text-amber-900'}`}>{mismatchNote}</p>
+            )}
+          </Card>
 
           </>)}
           {step === 'photos' && (<>

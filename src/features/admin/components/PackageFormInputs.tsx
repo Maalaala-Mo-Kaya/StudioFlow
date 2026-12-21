@@ -1,14 +1,72 @@
 // Form controls shared by the package builder and the add-on forms.
-import React from 'react';
+import React, { useState } from 'react';
+import { Modal } from '../../../components/common/Modal';
 import type { RevenueCategory } from '../../../types';
 import { formatCurrency } from '../../../utils/formatters';
 import { revenueLabels } from '../packageLabels';
 import type { PackageKind } from '../useAdminData';
 import { levelLabel, type LevelKind } from '../../../utils/levelKinds';
 
+/**
+ * A form field shown as one line (label, what is chosen, a Change button); the choices open in a popup, so a
+ * long list (many levels or schools) never makes the form taller. Choices apply at once; Done closes.
+ */
+export function PopupField({ label, title, summary, invalid = false, required = false, children }: {
+  label: string; title: string; summary: React.ReactNode; invalid?: boolean; required?: boolean; children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <span className="block text-[11px] font-black uppercase mb-1">{label}{required && <span className="text-red-600"> *</span>}</span>
+      <div className={`flex min-h-[38px] items-center gap-2 border bg-canvas p-1 ${invalid ? 'border-red-500' : 'border-neutral-300'}`}>
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1 pl-1 text-[11px] font-bold text-ink">{summary}</span>
+        <button type="button" onClick={() => setOpen(true)}
+          className="btn-tactile min-h-[30px] shrink-0 cursor-pointer border border-line px-3 text-[10px] font-black uppercase">Change</button>
+      </div>
+      {open && (
+        <Modal title={title} size="md" onClose={() => setOpen(false)}
+          footer={<button type="button" onClick={() => setOpen(false)}
+            className="btn-tactile min-h-11 cursor-pointer bg-gold px-5 text-xs font-black uppercase text-on-gold">Done</button>}>
+          <div className="space-y-3 font-sans text-ink">{children}</div>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+const chip = 'border border-gold bg-gold-wash px-1.5 py-0.5 text-[10px] font-black uppercase text-gold-soft';
+
+/** School levels as a one-line field; the level buttons are in its popup. */
+export function PackageLevelsField({ kinds, value, onChange }: {
+  kinds: readonly LevelKind[]; value: readonly string[]; onChange: (value: string[]) => void;
+}) {
+  const label = (key: string) => kinds.find((kind) => kind.key === key)?.label ?? key;
+  return (
+    <PopupField label="School levels" title="School levels"
+      summary={value.length ? value.map((key) => <span key={key} className={chip}>{label(key)} only</span>) : 'Every level'}>
+      <PackageLevelsInput kinds={kinds} value={value} onChange={onChange} />
+    </PopupField>
+  );
+}
+
+/** Where the money goes as a one-line field (required); the Studio / MUA choice is in its popup. */
+export function RevenueField({ value, onChange, children }: {
+  value: RevenueCategory | ''; onChange: (value: RevenueCategory | '') => void; children?: React.ReactNode;
+}) {
+  return (
+    <PopupField label="Money goes to" title="Where the money goes" required invalid={!value}
+      summary={value ? <span className={chip}>{revenueLabels[value]}</span> : <span className="text-red-600">Choose Studio or MUA</span>}>
+      <RevenueInput bare value={value} onChange={onChange} />
+      {children}
+    </PopupField>
+  );
+}
+
 /** Where a package's or add-on's money goes: two clear buttons (Studio / MUA), like "Offered To". */
-export function RevenueInput({ value, onChange, addOn = false }: {
+export function RevenueInput({ value, onChange, addOn = false, bare = false }: {
   value: RevenueCategory | ''; onChange: (value: RevenueCategory | '') => void; addOn?: boolean;
+  /** Label only for screen readers, when a card title already says it. */
+  bare?: boolean;
 }) {
   const choices = [
     { id: 'studio' as const, title: `${revenueLabels.studio}${addOn ? ' · Studio Add-ons' : ''}`, hint: 'Prints, frames, shoot: the studio keeps it' },
@@ -16,7 +74,7 @@ export function RevenueInput({ value, onChange, addOn = false }: {
   ];
   return (
     <fieldset>
-      <legend className="block text-[11px] font-black uppercase mb-1">Money goes to <span className="text-red-600">*</span></legend>
+      <legend className={bare ? 'sr-only' : 'block text-[11px] font-black uppercase mb-1'}>Money goes to <span className="text-red-600">*</span></legend>
       <div role="radiogroup" aria-label="Money goes to" className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
         {choices.map((choice) => (
           <button key={choice.id} type="button" role="radio" aria-checked={value === choice.id} onClick={() => onChange(choice.id)}
@@ -192,7 +250,7 @@ export const PackageLevelsInput: React.FC<{
 
 export const PackageKindInput: React.FC<{ value: PackageKind; onChange: (value: PackageKind) => void }> = ({ value, onChange }) => (
   <fieldset>
-    <legend className="block text-[11px] font-black uppercase mb-1">Offered To</legend>
+    <legend className="block text-[11px] font-black uppercase mb-1">Offered to</legend>
     <div className="grid grid-cols-3 gap-1.5">
       {(['school', 'walkin', 'both'] as const).map((kind) => (
         <button key={kind} type="button" aria-pressed={value === kind} onClick={() => onChange(kind)}

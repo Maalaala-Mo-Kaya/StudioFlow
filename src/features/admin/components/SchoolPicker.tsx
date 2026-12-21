@@ -101,16 +101,18 @@ export function SchoolsField({ what, schools, value, onChange, noteFor }: Readon
   return (
     <div>
       <span className="block text-[11px] font-black uppercase mb-1">Which schools get this {what}?</span>
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="min-w-0 text-xs font-bold text-ink wrap-anywhere">
-          {!value.length ? 'Every school' : names.length ? `Only ${names.join(', ')}` : 'A removed school only (nobody sees it)'}
+      <div className="flex min-h-[38px] items-center gap-2 border border-neutral-300 bg-canvas p-1">
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1 pl-1">
+          {!value.length ? <span className="text-[11px] font-bold text-ink">Every school</span>
+            : names.length ? names.map((name) => <span key={name} className="border border-gold bg-gold-wash px-1.5 py-0.5 text-[10px] font-black uppercase text-gold-soft">{name}</span>)
+              : <span className="text-[11px] font-bold text-red-600">A removed school only (nobody sees it)</span>}
         </span>
         <button type="button" onClick={() => setOpen(true)}
-          className="btn-tactile min-h-9 cursor-pointer border border-line px-3 text-[11px] font-black uppercase">Choose schools</button>
+          className="btn-tactile min-h-[30px] shrink-0 cursor-pointer border border-line px-3 text-[10px] font-black uppercase">Choose schools</button>
       </div>
-      {value.length > 0 && (
-        <p className="m-0 mt-1 text-[10px] text-neutral-600">Shown at the kiosk only while one of these is today’s school. Not for walk-in clients.</p>
-      )}
+      <p className="m-0 mt-1 text-[11px] leading-snug text-neutral-500">
+        {value.length ? 'Kiosk shows it only while one of these is today’s school.' : `Every school can get this ${what}.`}
+      </p>
       {open && (
         <SchoolPickerModal title="Which schools?" subtitle={`Who gets this ${what}.`} schools={active} value={value} saveWord="Use" noteFor={noteFor}
           allHint={`Students of any school get this ${what}.`} hint={`Or tick the schools this ${what} is made for.`}
