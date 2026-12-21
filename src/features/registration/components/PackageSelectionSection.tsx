@@ -105,7 +105,7 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
         onClick={() => onSelectPackage(pkg.id)}
         // Hover: lifts 4px (the track's pt-3 leaves room, so the top border isn't clipped),
         // glows gold, and a gold bar sweeps across the top. The chosen card keeps the bar.
-        className={`group p-5 short:p-4 border-2 flex flex-col justify-between relative shrink-0 w-(--package-width) snap-start cursor-pointer
+        className={`group p-5 short:p-4 tight:p-3.5 border-2 flex flex-col justify-between relative shrink-0 w-(--package-width) snap-start cursor-pointer
           transition-[transform,border-color,box-shadow,background-color] duration-300 ease-out hover-any:-translate-y-1 motion-reduce:hover-any:translate-y-0
           before:absolute before:inset-x-0 before:top-0 before:h-1 before:bg-gold before:origin-left before:transition-transform before:duration-300 before:ease-out motion-reduce:before:transition-none ${
           // hover-any: (index.css) applies on every screen, unlike Tailwind's hover:. Touch screens also get
@@ -141,7 +141,7 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
           </h3>
 
           <div
-            className={`font-mono text-2xl short:text-xl font-black mb-0.5 ${
+            className={`font-mono text-2xl short:text-xl tight:text-xl font-black mb-0.5 ${
               isSelected ? 'text-gold' : 'text-ink'
             }`}
           >
@@ -156,7 +156,7 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
               type="button"
               aria-pressed={isSelected}
               onClick={(event) => { event.stopPropagation(); onSelectPackage(pkg.id); }}
-              className={`btn-tactile w-full min-h-14 short:min-h-11 px-3 flex items-center justify-center gap-2 border-2 text-sm short:text-xs font-black uppercase tracking-widest short:tracking-wider cursor-pointer ${
+              className={`btn-tactile w-full min-h-14 short:min-h-11 tight:min-h-11 px-3 flex items-center justify-center gap-2 border-2 text-sm short:text-xs tight:text-xs font-black uppercase tracking-widest short:tracking-wider tight:tracking-wider cursor-pointer ${
                 isSelected
                   ? 'bg-transparent text-gold border-gold'
                   : 'bg-gold text-on-gold border-gold shadow-lux-gold hover:bg-gold-bright'
@@ -184,7 +184,7 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
 
           {pkg.description && (
             <p
-              className={`text-xs mb-3 leading-relaxed line-clamp-2 short:hidden ${
+              className={`text-xs mb-3 leading-relaxed line-clamp-2 short:hidden tight:hidden ${
                 isSelected ? 'text-neutral-300' : 'text-neutral-600'
               }`}
             >
@@ -193,8 +193,8 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
           )}
 
           {listed.length > 0 && (
-            <div className={`border-t pt-3 mb-4 short:mb-2 short:pt-2 squat:hidden ${isSelected ? 'border-neutral-800' : 'border-neutral-200'}`}>
-              <ul className={`text-[11px] space-y-1.5 short:space-y-1 short:[&>li:nth-child(n+3)]:hidden ${isSelected ? 'text-neutral-300' : 'text-neutral-600'}`}>
+            <div className={`border-t pt-3 mb-4 short:mb-2 short:pt-2 tight:mb-2 tight:pt-2 squat:hidden ${isSelected ? 'border-neutral-800' : 'border-neutral-200'}`}>
+              <ul className={`text-[11px] space-y-1.5 short:space-y-1 short:[&>li:nth-child(n+3)]:hidden tight:[&>li:nth-child(n+3)]:hidden ${isSelected ? 'text-neutral-300' : 'text-neutral-600'}`}>
                 {listed.map((inc, i) => (
                   <li key={i} className="flex items-start gap-2">
                     <Check className="w-3.5 h-3.5 text-gold shrink-0 mt-0.5" />

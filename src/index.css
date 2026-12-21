@@ -10,6 +10,8 @@
    a 1366x768 one about 650 px. `short` (up to 1000 px) tightens the kiosk's masthead, step bar and cards; `squat`
    (up to 760 px) also leaves the card's list of inclusions to "View full package", so a package card fits one screen. */
 @custom-variant short (@media (min-width: 640px) and (max-height: 1000px));
+/* A phone shorter than ~860px (e.g. 360x800): the package card must fit above the bottom bar. */
+@custom-variant tight (@media (max-width: 639px) and (max-height: 860px));
 @custom-variant squat (@media (min-width: 640px) and (max-height: 760px));
 
 @layer components {
