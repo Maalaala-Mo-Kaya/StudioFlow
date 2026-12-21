@@ -16,9 +16,9 @@ import {
 import { InclusionTreeView } from '../../../components/common/InclusionTreeView';
 import { PhotoLimitInput } from './PhotoLimitInput';
 import { ItemSelect } from './ItemPackagesPanel';
-import { MuaRequirementInput, PackageKindInput, PackageLevelsField, RevenueField } from './PackageFormInputs';
+import { MuaRequirementInput, PackageKindInput, PackageLevelsField, RevenueField, offerCheck } from './PackageFormInputs';
 import { levelLabel, packageLevels, type LevelKind } from '../../../utils/levelKinds';
-import { hasSomeLevel, levelMismatch, mismatchText, schoolsOf } from '../../../utils/schoolOffer';
+import { levelMismatch, mismatchText, schoolsOf } from '../../../utils/schoolOffer';
 import { SchoolsField } from './SchoolPicker';
 import { PackageDetailsModal } from '../../registration/components/PackageDetailsModal';
 import { MAX_PACKAGE_PHOTOS, packagePhotoUrls, shrinkPhoto, type PhotoDraft } from '../../../utils/packagePhotos';
@@ -548,6 +548,7 @@ export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, pac
   // A level the chosen schools don't have.
   const mismatch = kind === 'walkin' ? null : levelMismatch(schools, levels, organizations, schoolLevels);
   const mismatchNote = mismatch ? mismatchText(mismatch, levelLabel(levels, levelKinds), 'package') : '';
+  const offer = offerCheck({ what: 'package', levelKinds, levels, schoolIds: schools, organizations, schoolLevels });
 
   // What still needs fixing, and on which step.
   const issues: { step: StepId; text: string }[] = [];
@@ -706,18 +707,19 @@ export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, pac
           <Card icon={Users} title="Who can buy it &amp; where the money goes">
             <PackageKindInput value={kind} onChange={setKind} />
             <div className="grid grid-cols-1 gap-3 border-t border-line pt-2 md:grid-cols-3">
-              {kind !== 'walkin' && <PackageLevelsField kinds={levelKinds} value={levels} onChange={setLevels} />}
+              {kind !== 'walkin' && (
+                <PackageLevelsField kinds={levelKinds} value={levels} onChange={setLevels}
+                  available={offer.available} schoolNames={offer.schoolNames} warning={offer.warning} />
+              )}
               {kind !== 'walkin' && (
                 <SchoolsField what="package" schools={organizations} value={schools} onChange={setSchools}
-                  noteFor={(id) => (hasSomeLevel(id, levels, schoolLevels) ? '' : `No ${levelLabel(levels, levelKinds)}`)} />
+                  noteFor={offer.noteFor} warning={offer.warning} />
               )}
               <RevenueField value={revenue} onChange={(value) => { setRevenue(value); if (value !== 'mua') setRequiresMua(false); }}>
                 <MuaRequirementInput checked={requiresMua} onChange={setRequiresMua} revenue={revenue} amount={amount} />
               </RevenueField>
             </div>
-            {kind !== 'walkin' && mismatch && (
-              <p role="alert" className={`m-0 border px-2 py-1 font-sans text-[11px] ${mismatch.nobody ? 'border-red-400 bg-red-50 text-red-800' : 'border-amber-400 bg-amber-50 text-amber-900'}`}>{mismatchNote}</p>
-            )}
+            {kind !== 'walkin' && offer.warning}
           </Card>
 
           </>)}

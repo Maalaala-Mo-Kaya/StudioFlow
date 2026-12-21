@@ -1,24 +1,30 @@
 // Form controls shared by the package builder and the add-on forms.
 import React, { useState } from 'react';
+import { AlertTriangle } from 'lucide-react';
 import { Modal } from '../../../components/common/Modal';
 import type { RevenueCategory } from '../../../types';
 import { formatCurrency } from '../../../utils/formatters';
 import { revenueLabels } from '../packageLabels';
 import type { PackageKind } from '../useAdminData';
 import { levelLabel, type LevelKind } from '../../../utils/levelKinds';
+import { hasSomeLevel, levelKeysOf, levelMismatch, mismatchText } from '../../../utils/schoolOffer';
+import type { Level, Organization } from '../../../types';
 
 /**
  * A form field shown as one line (label, what is chosen, a Change button); the choices open in a popup, so a
  * long list (many levels or schools) never makes the form taller. Choices apply at once; Done closes.
  */
-export function PopupField({ label, title, summary, invalid = false, required = false, children }: {
-  label: string; title: string; summary: React.ReactNode; invalid?: boolean; required?: boolean; children: React.ReactNode;
+export function PopupField({ label, title, summary, invalid = false, required = false, warning, children }: {
+  label: string; title: string; summary: React.ReactNode; invalid?: boolean; required?: boolean;
+  /** A problem with the choice: marks the field and is shown at the top of the popup too. */
+  warning?: React.ReactNode; children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   return (
     <div>
       <span className="block text-[11px] font-black uppercase mb-1">{label}{required && <span className="text-red-600"> *</span>}</span>
-      <div className={`flex min-h-[38px] items-center gap-2 border bg-canvas p-1 ${invalid ? 'border-red-500' : 'border-neutral-300'}`}>
+      <div className={`flex min-h-[38px] items-center gap-2 border bg-canvas p-1 ${invalid ? 'border-red-500' : warning ? 'border-amber-500' : 'border-neutral-300'}`}>
+        {warning && <AlertTriangle aria-label="Needs a look" className="ml-1 size-4 shrink-0 text-amber-600" />}
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1 pl-1 text-[11px] font-bold text-ink">{summary}</span>
         <button type="button" onClick={() => setOpen(true)}
           className="btn-tactile min-h-[30px] shrink-0 cursor-pointer border border-line px-3 text-[10px] font-black uppercase">Change</button>
@@ -27,7 +33,7 @@ export function PopupField({ label, title, summary, invalid = false, required = 
         <Modal title={title} size="md" onClose={() => setOpen(false)}
           footer={<button type="button" onClick={() => setOpen(false)}
             className="btn-tactile min-h-11 cursor-pointer bg-gold px-5 text-xs font-black uppercase text-on-gold">Done</button>}>
-          <div className="space-y-3 font-sans text-ink">{children}</div>
+          <div className="space-y-3 font-sans text-ink">{warning}{children}</div>
         </Modal>
       )}
     </div>
@@ -36,15 +42,53 @@ export function PopupField({ label, title, summary, invalid = false, required = 
 
 const chip = 'border border-gold bg-gold-wash px-1.5 py-0.5 text-[10px] font-black uppercase text-gold-soft';
 
+/**
+ * Plain-words alert for a level / school choice that can't work (see utils/schoolOffer.ts `levelMismatch`):
+ * red when nobody would ever see the item, amber when only some schools' students miss out.
+ */
+export function OfferWarning({ nobody, text, what }: { nobody: boolean; text: string; what: 'package' | 'add-on' }) {
+  return (
+    <div role="alert" className={`flex items-start gap-2 border-2 px-3 py-2 font-sans ${nobody ? 'border-red-500 bg-red-50 text-red-900' : 'border-amber-500 bg-amber-50 text-amber-900'}`}>
+      <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      <div className="min-w-0 text-[11px] leading-snug">
+        <b className="block text-xs">{nobody ? `No one will see this ${what}` : `Some students won’t see this ${what}`}</b>
+        {text}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Everything the School levels and Which schools fields need to agree with each other: levels the chosen
+ * schools lack are greyed out, schools lacking the chosen level are greyed out, and a plain-words warning
+ * when a chosen school can never match. One call per form (package builder, add-on edit).
+ */
+export function offerCheck(a: {
+  what: 'package' | 'add-on'; levelKinds: readonly LevelKind[]; levels: readonly string[]; schoolIds: readonly string[];
+  organizations: readonly Organization[]; schoolLevels: readonly Level[];
+}) {
+  const label = levelLabel(a.levels, a.levelKinds);
+  const found = levelMismatch(a.schoolIds, a.levels, a.organizations, a.schoolLevels);
+  const chosen = a.organizations.filter((school) => a.schoolIds.includes(school.id));
+  return {
+    available: levelKeysOf(a.schoolIds, a.schoolLevels),
+    schoolNames: chosen.map((school) => school.code || school.name).join(', '),
+    noteFor: (id: string) => (hasSomeLevel(id, a.levels, a.schoolLevels) ? '' : `Has no ${label} level`),
+    warning: found ? <OfferWarning nobody={found.nobody} what={a.what} text={mismatchText(found, label, a.what)} /> : null,
+    nobody: !!found?.nobody,
+  };
+}
+
 /** School levels as a one-line field; the level buttons are in its popup. */
-export function PackageLevelsField({ kinds, value, onChange }: {
+export function PackageLevelsField({ kinds, value, onChange, addOn = false, available = null, schoolNames = '', warning }: {
   kinds: readonly LevelKind[]; value: readonly string[]; onChange: (value: string[]) => void;
+  addOn?: boolean; available?: ReadonlySet<string> | null; schoolNames?: string; warning?: React.ReactNode;
 }) {
   const label = (key: string) => kinds.find((kind) => kind.key === key)?.label ?? key;
   return (
-    <PopupField label="School levels" title="School levels"
+    <PopupField label="School levels" title="School levels" warning={warning}
       summary={value.length ? value.map((key) => <span key={key} className={chip}>{label(key)} only</span>) : 'Every level'}>
-      <PackageLevelsInput kinds={kinds} value={value} onChange={onChange} />
+      <PackageLevelsInput addOn={addOn} kinds={kinds} value={value} onChange={onChange} available={available} schoolNames={schoolNames} />
     </PopupField>
   );
 }
@@ -212,10 +256,16 @@ export const PackageLevelsInput: React.FC<{
   kinds: readonly LevelKind[]; value: readonly string[]; onChange: (value: string[]) => void;
   /** An add-on: its price is for those levels, and it is never offered to walk-in clients then. */
   addOn?: boolean;
-}> = ({ kinds, value, onChange, addOn = false }) => {
+  /** Level kinds the chosen schools have (null = no school chosen, all open). Others are greyed out. */
+  available?: ReadonlySet<string> | null;
+  /** Names of the chosen schools, to say why a level is greyed out. */
+  schoolNames?: string;
+}> = ({ kinds, value, onChange, addOn = false, available = null, schoolNames = '' }) => {
   // Levels saved on the package that no school has any more stay visible, so they can be unticked.
   const shown = [...kinds, ...value.filter((key) => !kinds.some((kind) => kind.key === key)).map((key) => ({ key, label: key }))];
   const toggle = (key: string) => onChange(value.includes(key) ? value.filter((item) => item !== key) : [...value, key]);
+  const greyed = (key: string) => !!available && !available.has(key);
+  const anyGreyed = shown.some((kind) => greyed(kind.key));
   return (
     <fieldset>
       <legend className="block text-[11px] font-black uppercase mb-1">School levels</legend>
@@ -228,13 +278,26 @@ export const PackageLevelsInput: React.FC<{
               className={`btn-tactile min-h-[38px] px-3 border text-[10px] font-black uppercase cursor-pointer ${value.length === 0 ? 'bg-obsidian text-gold border-line' : 'bg-canvas text-neutral-600 border-neutral-300'}`}>
               Every level
             </button>
-            {shown.map((kind) => (
-              <button key={kind.key} type="button" aria-pressed={value.includes(kind.key)} onClick={() => toggle(kind.key)}
-                className={`btn-tactile min-h-[38px] px-3 border text-[10px] font-black uppercase cursor-pointer ${value.includes(kind.key) ? 'bg-obsidian text-gold border-line' : 'bg-canvas text-neutral-600 border-neutral-300'}`}>
-                {value.includes(kind.key) ? '✓ ' : ''}{kind.label} only
-              </button>
-            ))}
+            {shown.map((kind) => {
+              const on = value.includes(kind.key);
+              const off = greyed(kind.key);
+              // A greyed level can still be unticked, but not newly ticked.
+              return (
+                <button key={kind.key} type="button" aria-pressed={on} disabled={off && !on} onClick={() => toggle(kind.key)}
+                  title={off ? `${schoolNames || 'The chosen schools'} ${schoolNames.includes(',') ? 'have' : 'has'} no ${kind.label} level` : undefined}
+                  className={`btn-tactile min-h-[38px] px-3 border text-[10px] font-black uppercase ${
+                    off ? (on ? 'border-amber-500 bg-amber-50 text-amber-900 cursor-pointer' : 'border-dashed border-neutral-300 bg-canvas text-neutral-400 opacity-60 cursor-not-allowed')
+                      : `cursor-pointer ${on ? 'bg-obsidian text-gold border-line' : 'bg-canvas text-neutral-600 border-neutral-300'}`}`}>
+                  {on ? '✓ ' : ''}{kind.label} only
+                </button>
+              );
+            })}
           </div>
+          {anyGreyed && (
+            <p className="m-0 mt-1 text-[11px] leading-snug text-neutral-500">
+              Greyed levels: {schoolNames || 'the chosen schools'} {schoolNames.includes(',') ? 'don’t' : 'doesn’t'} have them. Untick a school to open them up.
+            </p>
+          )}
           <p className="m-0 mt-1 text-[11px] leading-snug text-neutral-500">
             {value.length === 0
               ? 'Shown to every school client. Pick a level to offer it to those students only.'

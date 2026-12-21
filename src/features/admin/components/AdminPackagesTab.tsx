@@ -9,14 +9,14 @@ import { Modal } from '../../../components/common/Modal';
 import { useToast } from '../../../context/ToastContext';
 import type { PackageBuilderData, PackageKind } from '../useAdminData';
 import { PACKAGE_KIND_LABELS, addOnKind } from '../packageLabels';
-import { DefaultAddOnInput, MuaRequirementInput, PackageKindInput, PackageLevelsInput, RevenueBadge, RevenueInput, StudioShareInput, CounterPricedInput } from './PackageFormInputs';
+import { DefaultAddOnInput, MuaRequirementInput, PackageKindInput, PackageLevelsField, RevenueBadge, offerCheck, RevenueInput, StudioShareInput, CounterPricedInput } from './PackageFormInputs';
 import { PackageBuilder } from './PackageBuilder';
 import { ItemPackagesPanel } from './ItemPackagesPanel';
 import { CatalogItemsPanel } from './CatalogItemsPanel';
 import { PackageCatalog } from './PackageCatalog';
 import { ExportSelect, NewButton, ViewButton } from './CatalogToolbar';
 import { levelLabel, packageLevels, type LevelKind } from '../../../utils/levelKinds';
-import { hasSomeLevel, levelMismatch, mismatchText, schoolNote, schoolsOf } from '../../../utils/schoolOffer';
+import { levelMismatch, mismatchText, schoolNote, schoolsOf } from '../../../utils/schoolOffer';
 import { SchoolsField } from './SchoolPicker';
 import { ListPager } from '../../../components/common/ListPager';
 import { usePagedList } from '../../../hooks/usePagedList';
@@ -193,6 +193,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
   const addonMismatch = editAddonKind === 'walkin' || editAddonDefault ? null
     : levelMismatch(editAddonSchools, editAddonLevels, organizations, levels);
   const addonMismatchNote = addonMismatch ? mismatchText(addonMismatch, levelLabel(editAddonLevels, levelKinds), 'add-on') : '';
+  const addonOffer = offerCheck({ what: 'add-on', levelKinds, levels: editAddonLevels, schoolIds: editAddonDefault ? [] : editAddonSchools, organizations, schoolLevels: levels });
 
   const handleSaveAddon = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -501,14 +502,17 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
                     </div>
                   </div>
                   <PackageKindInput value={editAddonKind} onChange={setEditAddonKind} />
-                  {editAddonKind !== 'walkin' && <PackageLevelsInput addOn kinds={levelKinds} value={editAddonLevels} onChange={setEditAddonLevels} />}
-                  {editAddonKind !== 'walkin' && !editAddonDefault && (
-                    <SchoolsField what="add-on" schools={organizations} value={editAddonSchools} onChange={setEditAddonSchools}
-                      noteFor={(id) => (hasSomeLevel(id, editAddonLevels, levels) ? '' : `No ${levelLabel(editAddonLevels, levelKinds)}`)} />
+                  {editAddonKind !== 'walkin' && (
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <PackageLevelsField addOn kinds={levelKinds} value={editAddonLevels} onChange={setEditAddonLevels}
+                        available={addonOffer.available} schoolNames={addonOffer.schoolNames} warning={addonOffer.warning} />
+                      {!editAddonDefault && (
+                        <SchoolsField what="add-on" schools={organizations} value={editAddonSchools} onChange={setEditAddonSchools}
+                          noteFor={addonOffer.noteFor} warning={addonOffer.warning} />
+                      )}
+                    </div>
                   )}
-                  {addonMismatch && (
-                    <p role="alert" className={`m-0 border px-2 py-1 font-sans text-[11px] ${addonMismatch.nobody ? 'border-red-400 bg-red-50 text-red-800' : 'border-amber-400 bg-amber-50 text-amber-900'}`}>{addonMismatchNote}</p>
-                  )}
+                  {addonMismatch && addonOffer.warning}
                   </div>
                   <div className="space-y-3 min-w-0">
                   <RevenueInput addOn value={editAddonRevenue} onChange={(value) => {

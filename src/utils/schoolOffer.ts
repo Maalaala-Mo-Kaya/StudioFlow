@@ -34,6 +34,12 @@ export function schoolNote(item: Offerable, schools: readonly { id: string; name
 export const hasSomeLevel = (school: string, keys: readonly string[], levels: readonly Level[]) =>
   !keys.length || levels.some((level) => level.organization === school && keys.includes(levelKey(level.name)));
 
+/** The level kinds the chosen schools have between them; null when no school is chosen (every level is open). */
+export function levelKeysOf(schoolIds: readonly string[], levels: readonly Level[]) {
+  if (!schoolIds.length) return null;
+  return new Set(levels.filter((level) => schoolIds.includes(level.organization)).map((level) => levelKey(level.name)));
+}
+
 /**
  * The chosen schools whose students could never get an item because they have none of its levels.
  * `nobody` when that is every chosen school. null when all of them have one.

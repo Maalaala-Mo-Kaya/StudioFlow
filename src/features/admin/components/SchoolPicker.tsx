@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Check, School, Search } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { AlertTriangle, Check, School, Search } from 'lucide-react';
 import { Modal } from '../../../components/common/Modal';
 import type { Organization } from '../../../types';
 import { hasEveryWord } from '../../../utils/wordSearch';
@@ -15,7 +15,7 @@ interface PickerProps {
   value: string[];
   allHint: string;
   hint: string;
-  warning?: string;
+  warning?: ReactNode;
   /** A caution shown on a school's row, e.g. "No College". */
   noteFor?: (id: string) => string;
   saving?: boolean;
@@ -51,7 +51,9 @@ export function SchoolPickerModal({ title, subtitle, schools, value, allHint, hi
         </button>
       </>}>
       <div className="space-y-3 font-sans text-ink">
-        {warning && <p className="m-0 border border-amber-400 bg-amber-50 p-2 text-[11px] text-amber-900">{warning}</p>}
+        {typeof warning === 'string'
+          ? <p className="m-0 border border-amber-400 bg-amber-50 p-2 text-[11px] text-amber-900">{warning}</p>
+          : warning}
         <button type="button" aria-pressed={!picked.length} onClick={() => setPicked([])} className={option(!picked.length)}>
           {box(!picked.length)}
           <span><b className="block uppercase">Every school</b><span className="text-[11px] text-neutral-600">{allHint}</span></span>
@@ -68,13 +70,17 @@ export function SchoolPickerModal({ title, subtitle, schools, value, allHint, hi
         <ul className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2">
           {shown.map((school) => {
             const ticked = picked.includes(school.id);
+            const note = noteFor?.(school.id) ?? '';
+            // A school the chosen level doesn't fit is greyed out; one already ticked can still be unticked.
+            const blocked = !!note && !ticked;
             return (
               <li key={school.id}>
-                <button type="button" aria-pressed={ticked} onClick={() => toggle(school.id)} className={option(ticked)}>
+                <button type="button" aria-pressed={ticked} disabled={blocked} onClick={() => toggle(school.id)}
+                  className={`${option(ticked)} ${blocked ? '!cursor-not-allowed !border-dashed opacity-60' : ''} ${note && ticked ? '!border-amber-500' : ''}`}>
                   {box(ticked)}
                   <span className="min-w-0 wrap-anywhere"><b className="block">{school.name}</b>
                     {school.code && <span className="font-mono text-[10px] uppercase text-neutral-600">{school.code}</span>}
-                    {noteFor?.(school.id) && <span className="block text-[10px] font-bold text-red-700">{noteFor(school.id)}</span>}</span>
+                    {note && <span className={`block text-[10px] font-bold ${ticked ? 'text-amber-700' : 'text-neutral-600'}`}>{note}</span>}</span>
                 </button>
               </li>
             );
@@ -87,13 +93,15 @@ export function SchoolPickerModal({ title, subtitle, schools, value, allHint, hi
 }
 
 /** "Which schools get this?" on a package or add-on: one line, chosen in the popup. */
-export function SchoolsField({ what, schools, value, onChange, noteFor }: Readonly<{
+export function SchoolsField({ what, schools, value, onChange, noteFor, warning }: Readonly<{
   what: 'package' | 'add-on';
   /** Every school; the popup offers the active ones. */
   schools: Organization[];
   value: string[];
   onChange: (ids: string[]) => void;
   noteFor?: (id: string) => string;
+  /** A problem with the choice (see OfferWarning): marks the field and shows at the top of the popup. */
+  warning?: ReactNode;
 }>) {
   const [open, setOpen] = useState(false);
   const active = schools.filter((school) => school.is_active !== false);
@@ -101,7 +109,8 @@ export function SchoolsField({ what, schools, value, onChange, noteFor }: Readon
   return (
     <div>
       <span className="block text-[11px] font-black uppercase mb-1">Which schools get this {what}?</span>
-      <div className="flex min-h-[38px] items-center gap-2 border border-neutral-300 bg-canvas p-1">
+      <div className={`flex min-h-[38px] items-center gap-2 border bg-canvas p-1 ${warning ? 'border-amber-500' : 'border-neutral-300'}`}>
+        {warning && <AlertTriangle aria-label="Needs a look" className="ml-1 size-4 shrink-0 text-amber-600" />}
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1 pl-1">
           {!value.length ? <span className="text-[11px] font-bold text-ink">Every school</span>
             : names.length ? names.map((name) => <span key={name} className="border border-gold bg-gold-wash px-1.5 py-0.5 text-[10px] font-black uppercase text-gold-soft">{name}</span>)
@@ -114,7 +123,7 @@ export function SchoolsField({ what, schools, value, onChange, noteFor }: Readon
         {value.length ? 'Kiosk shows it only while one of these is today’s school.' : `Every school can get this ${what}.`}
       </p>
       {open && (
-        <SchoolPickerModal title="Which schools?" subtitle={`Who gets this ${what}.`} schools={active} value={value} saveWord="Use" noteFor={noteFor}
+        <SchoolPickerModal title="Which schools?" subtitle={`Who gets this ${what}.`} schools={active} value={value} saveWord="Use" noteFor={noteFor} warning={warning}
           allHint={`Students of any school get this ${what}.`} hint={`Or tick the schools this ${what} is made for.`}
           onClose={() => setOpen(false)} onSave={(ids) => { onChange(ids); setOpen(false); }} />
       )}
