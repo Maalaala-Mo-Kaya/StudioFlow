@@ -7,9 +7,19 @@ function next(app, scope) {
   return value.last_number;
 }
 
+// DEV CON → Reuse job order numbers: a deleted client's number the admin marked reusable waits as a
+// 'reuse:<number>' row in studio_number_sequences (which the wipe and the handover reset also empty).
+// The next job order takes the lowest one; with none, the counter issues as always.
+function takeReusable(app) {
+  const rows = arrayOf(new DynamicModel({ last_number: 0 }));
+  app.db().newQuery(`DELETE FROM studio_number_sequences WHERE scope = (
+      SELECT scope FROM studio_number_sequences WHERE scope LIKE 'reuse:%' ORDER BY last_number LIMIT 1) RETURNING last_number`).all(rows);
+  return rows.length ? rows[0].last_number : 0;
+}
+
 function issueJobOrder(app, record) {
   if (record.getString("job_order_no")) return false;
-  record.set("job_order_no", String(next(app, "job_order")).padStart(5, "0"));
+  record.set("job_order_no", String(takeReusable(app) || next(app, "job_order")).padStart(5, "0"));
   return true;
 }
 

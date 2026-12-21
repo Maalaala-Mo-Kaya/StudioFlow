@@ -66,6 +66,22 @@ routerAdd("POST", "/api/studioflow/devcon/delete-client", (e) => {
   return e.json(200, devcon.deleteClient(e, body.id, { photos: body.photos === true }));
 }, $apis.requireAuth("users"));
 
+// Job order numbers of clients deleted above: list them, and mark one to be given to the next new job order.
+routerAdd("GET", "/api/studioflow/devcon/job-numbers", (e) => {
+  require(__hooks + "/studio_workflow.js").staff(e.app, e.auth, ["admin"]);
+  e.response.header().set("Cache-Control", "private, no-store");
+  return e.json(200, { items: require(__hooks + "/studio_devcon.js").deletedJobNumbers(e.app) });
+}, $apis.requireAuth("users"));
+
+routerAdd("POST", "/api/studioflow/devcon/job-numbers", (e) => {
+  const account = require(__hooks + "/studio_workflow.js").staff(e.app, e.auth, ["admin"]);
+  const body = e.requestInfo().body || {};
+  if (typeof body.reuse !== "boolean") throw new BadRequestError("Send reuse: true or false.");
+  const devcon = require(__hooks + "/studio_devcon.js");
+  const changed = devcon.reuseJobNumber(e.app, account, body.number, body.reuse);
+  return e.json(200, { item: changed, items: devcon.deletedJobNumbers(e.app) });
+}, $apis.requireAuth("users"));
+
 routerAdd("POST", "/api/studioflow/devcon/wipe-clients", (e) => {
   const devcon = require(__hooks + "/studio_devcon.js");
   const account = require(__hooks + "/studio_workflow.js").staff(e.app, e.auth, ["admin"]);

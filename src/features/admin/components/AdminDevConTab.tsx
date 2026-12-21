@@ -32,6 +32,14 @@ interface DevConClient {
   created: string;
 }
 
+interface DeletedJobNumber {
+  number: string;
+  name: string;
+  deletedAt: string;
+  deletedBy: string;
+  reuse: boolean;
+}
+
 interface DeleteClientResult {
   name: string;
   jobOrder: string;
@@ -160,11 +168,39 @@ export const AdminDevConTab: React.FC = () => {
       setOneConfirm('');
       setClients((current) => current && current.filter((item) => item.id !== picked.id));
       toast.success(`Deleted ${done.name}. Backup: ${done.backup}`);
+      setNumbersVersion((version) => version + 1);
       await load();
     } catch (err) {
       toast.error(errorText(err));
     } finally {
       setOneBusy(false);
+    }
+  };
+
+  // --- Job order numbers of deleted clients, to be used again ---
+  const [numbers, setNumbers] = useState<DeletedJobNumber[] | null>(null);
+  const [numberBusy, setNumberBusy] = useState('');
+  const [numbersVersion, setNumbersVersion] = useState(0);
+  useEffect(() => {
+    let stale = false;
+    pb.send<{ items: DeletedJobNumber[] }>(api + '/job-numbers', { method: 'GET' })
+      .then((found) => { if (!stale) setNumbers(found.items); })
+      .catch((err: unknown) => {
+        console.error('Failed to load the deleted job order numbers:', err);
+        if (!stale) setNumbers([]);
+      });
+    return () => { stale = true; };
+  }, [numbersVersion]);
+  const setReuse = async (item: DeletedJobNumber, reuse: boolean) => {
+    setNumberBusy(item.number);
+    try {
+      const done = await pb.send<{ items: DeletedJobNumber[] }>(api + '/job-numbers', { method: 'POST', body: { number: item.number, reuse } });
+      setNumbers(done.items);
+      toast.success(reuse ? `The next new job order gets ${item.number}.` : `${item.number} will stay unused.`);
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setNumberBusy('');
     }
   };
 
@@ -254,7 +290,7 @@ export const AdminDevConTab: React.FC = () => {
             <p className="text-[11px] text-neutral-600 mt-1 mb-0">
               Removes a single client's job order (any status, released too) with their payments, refunds, signatures, makeup logs and shot records.
               Use it for a test client or one made by mistake. A database backup is made first, the photo folder is moved aside, and
-              the job order number is not reused. Not allowed while an MUA payout that still counts includes their makeup: void it first.
+              the job order number is kept out of use unless you choose to reuse it (next card). Not allowed while an MUA payout that still counts includes their makeup: void it first.
             </p>
           </div>
         </div>
@@ -317,6 +353,35 @@ export const AdminDevConTab: React.FC = () => {
             {!!oneResult.fileErrors.length && <p className="m-0 text-red-700">Some signature files could not be removed: {oneResult.fileErrors.join('; ')}</p>}
           </div>
         )}
+      </div>
+
+      <div className="bg-panel border-2 border-line shadow-lux p-6 space-y-3">
+        <div className="min-w-0">
+          <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-ink m-0">DEV CON · Reuse Deleted Job Order Numbers</h3>
+          <p className="text-[11px] text-neutral-600 mt-1 mb-0">
+            Job order numbers of clients removed with Delete One Client. Mark one <b>Use again</b> and the next new job order takes it
+            (the lowest marked number first), then numbering goes on as before. Paper that still carries the number, such as a job order or
+            receipt printed for the deleted client, is theirs: only reuse a number whose paper is destroyed. The deletion stays in the Activity log.
+          </p>
+        </div>
+        {numbers === null ? <p className="m-0 text-xs text-neutral-600">Loading…</p> : numbers.length === 0
+          ? <p className="m-0 text-xs text-neutral-600">No deleted job order number is free to use again.</p>
+          : (
+            <ul className="m-0 p-0 list-none grid gap-1.5">
+              {numbers.map((item) => (
+                <li key={item.number} className={`border-2 px-3 py-1.5 text-xs flex flex-wrap items-center justify-between gap-2 ${item.reuse ? 'border-gold bg-gold-wash' : 'border-line bg-canvas'}`}>
+                  <span className="font-mono font-black text-ink">JO {item.number}</span>
+                  <span className="min-w-0 flex-1 text-neutral-600 truncate">
+                    {item.name || 'deleted client'} · deleted {item.deletedAt.slice(0, 10)}{item.deletedBy ? ` by ${item.deletedBy}` : ''}
+                  </span>
+                  <button type="button" disabled={numberBusy === item.number} onClick={() => void setReuse(item, !item.reuse)}
+                    className="btn-tactile shrink-0 min-h-[36px] px-4 text-[10px] font-black uppercase tracking-wider cursor-pointer disabled:opacity-40 bg-obsidian text-gold">
+                    {item.reuse ? 'Waiting · take back' : 'Use again'}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
       </div>
 
       <div className="bg-panel border-2 border-red-600 shadow-lux p-6">

@@ -60,7 +60,13 @@ function applyTotals(registration, totals) {
   registration.set("payment_status", settled <= 0 ? "unpaid" : totals.balance === 0 ? "fully_paid" : "downpayment");
 }
 
-/** Next number in a sequence such as OR-000123 or RF-000004. */
+/**
+ * Next number in a sequence such as OR-000123 or RF-000004. It only moves forward: a counter row in
+ * studio_number_sequences ('number:OR-') keeps what was issued, so a number is never given again when its
+ * record is later deleted (DEV CON → Delete one client). It is never below what the table holds either
+ * (the first use after an upgrade, a restored copy). Call it inside the transaction that saves the record:
+ * a save that fails takes its number back with it.
+ */
 function nextNumber(app, collection, field, prefix) {
   const last = new DynamicModel({ n: 0 });
   // A voided refund keeps its number: the next one never reuses it.
@@ -68,7 +74,11 @@ function nextNumber(app, collection, field, prefix) {
   app.db().newQuery(
     `SELECT COALESCE(MAX(CAST(SUBSTR(${field}, ${prefix.length + 1}) AS INTEGER)), 0) AS n FROM ${source} WHERE ${field} GLOB '${prefix}[0-9]*'`
   ).one(last);
-  return prefix + String(last.n + 1).padStart(6, "0");
+  const issued = new DynamicModel({ last_number: 0 });
+  app.db().newQuery(`INSERT INTO studio_number_sequences (scope, last_number) VALUES ({:scope}, {:next})
+    ON CONFLICT(scope) DO UPDATE SET last_number = MAX(last_number + 1, excluded.last_number) RETURNING last_number`)
+    .bind({ scope: "number:" + prefix, next: last.n + 1 }).one(issued);
+  return prefix + String(issued.last_number).padStart(6, "0");
 }
 
 /** The name recorded for who did something. */

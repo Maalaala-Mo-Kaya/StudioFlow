@@ -105,11 +105,7 @@ onRecordCreate((e) => {
       e.record.set("balance_before", remainingCentavos / 100);
       e.record.set("balance_after", (remainingCentavos - (status === "completed" ? amountCentavos : 0)) / 100);
       e.record.set("client_key", e.record.getString("client_key").trim());
-      const last = new DynamicModel({ n: 0 });
-      tx.db().newQuery(
-        "SELECT COALESCE(MAX(CAST(SUBSTR(receipt_no, 4) AS INTEGER)), 0) AS n FROM payments WHERE receipt_no GLOB 'OR-[0-9]*'"
-      ).one(last);
-      e.record.set("receipt_no", "OR-" + String(last.n + 1).padStart(6, "0"));
+      e.record.set("receipt_no", ledgerRules.nextNumber(tx, "payments", "receipt_no", "OR-"));
 
       e.next();
       const totals = ledgerRules.ledger(tx, reg);

@@ -238,4 +238,47 @@ function deleteClient(e, id, options) {
   return { name, jobOrder, deleted: counts, backup, photos, fileErrors: fileErrors.slice(0, 5) };
 }
 
-module.exports = { confirmPhrase, clientConfirmPhrase, summary, wipe, findClients, deleteClient };
+/**
+ * Job order numbers of clients deleted here (Delete one client), for the admin to hand out again. Read from
+ * admin_events, so only numbers that are not on a job order now, and no higher than the counter has
+ * reached (a wipe starts the counter over: its old numbers will be issued again by the counter itself).
+ * `reuse`: waiting for the next new job order (a 'reuse:<number>' row, see studio_numbering.js).
+ */
+function deletedJobNumbers(app) {
+  const rows = (sql, shape) => { const list = arrayOf(new DynamicModel(shape)); app.db().newQuery(sql).all(list); return list; };
+  const reached = rows("SELECT last_number AS n FROM studio_number_sequences WHERE scope = 'job_order'", { n: 0 })[0]?.n || 0;
+  const held = new Set(rows("SELECT job_order_no AS n FROM registrations WHERE job_order_no GLOB '[0-9]*'", { n: "" }).map((row) => Number(row.n)));
+  const waiting = new Set(rows("SELECT last_number AS n FROM studio_number_sequences WHERE scope LIKE 'reuse:%'", { n: 0 }).map((row) => row.n));
+  const found = new Map();
+  for (const event of app.findRecordsByFilter("admin_events", "kind = 'devcon_delete_client'", "-created", 0, 0)) {
+    const data = JSON.parse(event.getString("data") || "null");
+    const number = Number(data?.jobOrder);
+    if (!Number.isInteger(number) || number < 1 || number > reached || held.has(number) || found.has(number)) continue;
+    found.set(number, {
+      number: String(number).padStart(5, "0"), name: String(data.name || ""), deletedAt: event.getString("created"),
+      deletedBy: event.getString("by"), reuse: waiting.has(number),
+    });
+  }
+  return [...found.values()].sort((a, b) => a.number < b.number ? -1 : 1);
+}
+
+/** Marks one deleted job order number reusable (or takes it back). */
+function reuseJobNumber(app, account, rawNumber, reuse) {
+  const number = Number(rawNumber);
+  const item = Number.isInteger(number) && deletedJobNumbers(app).find((entry) => Number(entry.number) === number);
+  if (!item) throw new BadRequestError("That number is not a deleted client's job order number that can be used again.");
+  if (item.reuse === reuse) return item;
+  app.runInTransaction((tx) => {
+    const query = reuse
+      ? "INSERT OR IGNORE INTO studio_number_sequences (scope, last_number) VALUES ({:scope}, {:number})"
+      : "DELETE FROM studio_number_sequences WHERE scope = {:scope}";
+    tx.db().newQuery(query).bind({ scope: "reuse:" + item.number, number }).execute();
+  });
+  require(__hooks + "/studio_admin_events.js").record(app, account, "devcon_job_number",
+    "Job order " + item.number + (reuse ? " set to be used again (DEV CON)" : " taken off the reuse list (DEV CON)"),
+    reuse ? "The next new job order gets " + item.number + ". It was " + (item.name || "a deleted client") + "'s; any paper still carrying it is theirs." : "It stays unused.",
+    { jobOrder: item.number, reuse });
+  return { ...item, reuse };
+}
+
+module.exports = { confirmPhrase, clientConfirmPhrase, summary, wipe, findClients, deleteClient, deletedJobNumbers, reuseJobNumber };

@@ -5104,7 +5104,48 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     await send(records('registrations', victim.id), { token: admin, status: 404 });
     await send(devcon + '/delete-client', { token: admin, method: 'POST', status: 404, body: { id: victim.id, password: 'password123', confirm: onePhrase } });
 
-    const before = (await send(devcon + '/summary', { token: admin })).payload;
+    // The deleted job order number can be handed out again: listed for the admin only, taken by the next
+    // new job order, and once used it is a client's again (it leaves the list).
+    await send(devcon + '/job-numbers', { token: cashier, status: 403 });
+    await send(devcon + '/job-numbers', { token: cashier, method: 'POST', status: 403, body: { number: victim.jo, reuse: true } });
+    const listedNumbers = async () => (await send(devcon + '/job-numbers', { token: admin })).payload.items;
+    assert.deepEqual((await listedNumbers()).filter((item) => item.number === victim.jo).map((item) => item.reuse), [false]);
+    await send(devcon + '/job-numbers', { token: admin, method: 'POST', status: 400, body: { number: '99999', reuse: true } });
+    await send(devcon + '/job-numbers', { token: admin, method: 'POST', status: 400, body: { number: victim.jo } });
+    const setReuse = (reuse) => send(devcon + '/job-numbers', { token: admin, method: 'POST', body: { number: victim.jo, reuse } });
+    await setReuse(true);
+    await setReuse(false);
+    const skipped = await register(prepared);
+    await pay(skipped, 1000);
+    assert.notEqual((await registrations(skipped)).payload.job_order_no, victim.jo, 'Not marked: the counter keeps going.');
+    await setReuse(true);
+    assert.deepEqual((await listedNumbers()).filter((item) => item.number === victim.jo).map((item) => item.reuse), [true]);
+    const taker = await register(prepared);
+    await pay(taker, 1000);
+    assert.equal((await registrations(taker)).payload.job_order_no, victim.jo);
+    assert.deepEqual((await listedNumbers()).filter((item) => item.number === victim.jo), []);
+    const following = await register(prepared);
+    await pay(following, 1000);
+    assert.notEqual((await registrations(following)).payload.job_order_no, victim.jo, 'Used once, then numbering goes on.');
+
+    // Receipt (OR-) and refund (RF-) numbers only move forward: deleting the client who holds the newest
+    // ones does not give them to the next client.
+    const newest = await register(prepared);
+    const newestReceipt = (await pay(newest, 1000)).receipt_no;
+    await send(`${api}/registrations/${newest.id}/cancel`, { method: 'POST', token: admin, body: { reason: 'receipt number check' } });
+    const giveBackNewest = (client, clientKey) => send(api + '/refunds', { method: 'POST', token: admin, body: {
+      registrationId: client.id, amount: 1000, method: 'cash', reason: 'receipt number check', clientKey,
+    } }).then((r) => r.payload.refund_no);
+    const newestRefund = await giveBackNewest(newest, 'devcon-numbers-1');
+    await send(devcon + '/delete-client', { token: admin, method: 'POST', body: { id: newest.id, password: 'password123', confirm: onePhrase, photos: true } });
+    const afterNewest = await register(prepared);
+    const nextReceipt = (await pay(afterNewest, 1000)).receipt_no;
+    assert.ok(Number(nextReceipt.slice(3)) > Number(newestReceipt.slice(3)), `${nextReceipt} reuses ${newestReceipt}`);
+    await send(`${api}/registrations/${afterNewest.id}/cancel`, { method: 'POST', token: admin, body: { reason: 'receipt number check' } });
+    const nextRefund = await giveBackNewest(afterNewest, 'devcon-numbers-2');
+    assert.ok(Number(nextRefund.slice(3)) > Number(newestRefund.slice(3)), `${nextRefund} reuses ${newestRefund}`);
+
+    const before =(await send(devcon + '/summary', { token: admin })).payload;
     assert.ok(before.clients.registrations > 0 && before.clients.payments > 0);
     await send(devcon + '/wipe-clients', { token: cashier, method: 'POST', status: 403, body: { password: 'password123', confirm: phrase } });
     await send(devcon + '/wipe-clients', { token: admin, method: 'POST', status: 400, body: { password: 'wrong', confirm: phrase } });
