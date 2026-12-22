@@ -392,6 +392,77 @@ function queueMoves(app, id, auth, input) {
   recover(app, id);
 }
 
+// A name free in the job folder and both selection folders, so a retyped shot never meets another file.
+function freeName(root, folder, name) {
+  const groups = ["", ...Object.values(storage.photoDirectories(root, folder))];
+  const ext = $filepath.ext(name);
+  const stem = name.slice(0, name.length - ext.length);
+  for (let n = 1; n < 10000; n++) {
+    const candidate = n === 1 ? name : stem + "_" + n + ext;
+    if (groups.every((group) => !storage.statEntry(root, group ? group + "/" + candidate : candidate))) return candidate;
+  }
+  throw new Error("No free file name for " + name);
+}
+
+/**
+ * The Chooser overrides the shot type of one or several photos at once ("" removes the type): each is
+ * renamed in place (RAW twins keep their names, the type is not part of the shot key). Allowed on any
+ * photo still in the client's folders, picked or not; a picked photo keeps its pick and its note (the
+ * saved selection follows the new name). Photos already sent to edits are not touched.
+ */
+function retag(app, id, auth, ids, rawCode) {
+  const types = require(__hooks + "/studio_shot_types.js");
+  const code = types.checkCode(app, rawCode);
+  if (!Array.isArray(ids) || !ids.length || ids.length > 300) throw new BadRequestError("Choose between 1 and 300 photographs.");
+  recover(app, id);
+  workflow.withRegistration(app, id, (tx, record) => {
+    workflow.staff(tx, auth, ["admin", "chooser"]);
+    if (workflow.json(record, "photo_pending")) throw new ApiError(409, "Another photo transfer is running. Reopen this gallery to retry.");
+    if (require(__hooks + "/studio_edits.js").sending(record)) {
+      throw new ApiError(409, "This client's photos are being sent to edits. Try again in a moment.");
+    }
+    gallery(tx, record, (root, folder) => {
+      const wanted = new Set(ids.map(String));
+      const chosen = allPhotos(tx, record, root, folder).filter((photo) => wanted.has(photo.id));
+      if (chosen.length !== wanted.size) throw new ApiError(409, "The photographs changed. Reload the gallery and try again.");
+      if (chosen.some((photo) => photo.group === "sent")) {
+        throw new ApiError(409, "Photos already sent to edits can't be retyped here.");
+      }
+      const renames = new Map();
+      try {
+        for (const photo of chosen) {
+          if (types.tagOf(photo.name) === code) continue;
+          const dir = photo.path.slice(0, photo.path.length - photo.name.length);
+          const name = freeName(root, folder, types.tagged(photo.name, code));
+          try {
+            root.link(photo.path, dir + name);
+            root.remove(photo.path);
+          } catch (error) {
+            tx.logger().warn("Chooser shot type change failed", "registration", record.id, "error", String(error));
+            throw new ApiError(503, "The shot type could not be changed. Try again.");
+          }
+          renames.set(photo.path, dir + name);
+          require(__hooks + "/studio_shot_files.js").renamed(tx, record.id, photo.name, name);
+        }
+      } finally {
+        // What was renamed stays renamed even if a later photo failed: the saved pick and note follow.
+        if (renames.size) {
+          const picks = workflow.json(record, "photo_selection");
+          if (Array.isArray(picks)) record.set("photo_selection", picks.map((pick) => renames.has(pick[0]) ? [renames.get(pick[0]), ...pick.slice(1)] : pick));
+          const notes = workflow.json(record, "photo_notes");
+          if (Array.isArray(notes)) {
+            record.set("photo_notes", notes.map((item) => renames.has(item.path)
+              ? { ...item, path: renames.get(item.path), name: renames.get(item.path).split("/").pop() } : item));
+          }
+          tx.save(record);
+        }
+      }
+    });
+  });
+  require(__hooks + "/studio_station_events.js").notifyCamera(app);
+  return details(app, id);
+}
+
 function listItem(app, record) {
   const info = workflow.summary(app, record);
   if (workflow.json(record, "photo_pending")) return { ...info, availability: "recovering", ...describe(record) };
@@ -474,4 +545,4 @@ function photoCount(app, record) {
   }
 }
 
-module.exports = { canChoose, details, gallery, listItem, onFloor, photoCount, queueMoves, readInventory, recover, releaseOpen };
+module.exports = { canChoose, details, gallery, listItem, onFloor, photoCount, queueMoves, readInventory, recover, releaseOpen, retag };

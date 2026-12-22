@@ -2018,6 +2018,21 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     const typedSaved = await typedConfirm([pick('IMG_1 [SOLO CAP].jpg'), pick('IMG_3 [FAM].jpg')]);
     assert.deepEqual(typedSaved.photos.filter((photo) => photo.selected).map((photo) => photo.name).sort(),
       ['IMG_1 [SOLO CAP].jpg', 'IMG_3 [FAM].jpg'], 'The picks go to the selected folder with their type.');
+    // The Chooser overrides shot types: one photo or several at once; the picks stay picked.
+    const chooserRetag = (ids, code, token = chooser.token, status = 200) =>
+      send(`${api}/chooser/${typed.id}/retag`, { method: 'POST', token, status, body: { photos: ids, code } }).then((r) => r.payload);
+    const idOf = (gallery, name) => gallery.photos.find((photo) => photo.name === name)?.id;
+    await chooserRetag([idOf(typedSaved, 'IMG_3 [FAM].jpg')], 'FAM', cashier, 403);
+    await chooserRetag([idOf(typedSaved, 'IMG_3 [FAM].jpg')], 'NOPE', chooser.token, 400);
+    await chooserRetag([], 'FAM', chooser.token, 400);
+    let retyped = await chooserRetag([idOf(typedSaved, 'IMG_1 [SOLO CAP].jpg'), idOf(typedSaved, 'IMG_3 [FAM].jpg')], 'FAM');
+    assert.ok(retyped.photos.find((photo) => photo.name === 'IMG_1 [FAM].jpg')?.selected, 'A picked photo keeps its pick.');
+    assert.ok(retyped.photos.find((photo) => photo.name === 'IMG_3 [FAM].jpg')?.selected);
+    retyped = await chooserRetag([idOf(retyped, 'IMG_1 [FAM].jpg')], 'SOLO CAP');
+    assert.deepEqual(retyped.photos.filter((photo) => photo.selected).map((photo) => photo.name).sort(), ['IMG_1 [SOLO CAP].jpg', 'IMG_3 [FAM].jpg']);
+    retyped = await chooserRetag([idOf(retyped, 'IMG_3 [FAM].jpg')], '');
+    assert.ok(retyped.photos.some((photo) => photo.name === 'IMG_3.jpg' && photo.selected), 'An empty code removes the type.');
+    await chooserRetag([idOf(retyped, 'IMG_3.jpg')], 'FAM');
     await send(records('camera_stations', typedCam.id), { token: admin, method: 'DELETE', status: 204 });
   }
 
@@ -5251,7 +5266,7 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.equal(done.after.clients.expenses, 0);
     assert.equal(done.after.clients.cash_takes, 0);
     assert.ok((await readdir(join(data, 'backups'))).includes(done.backup));
-    assert.equal(done.photos.failed.length, 0);
+    assert.equal(done.photos.failed.length, 0, JSON.stringify(done.photos.failed));
     assert.deepEqual(await readdir(photos), []);
     assert.ok((await readdir(done.photos.movedTo)).length > 0);
     const db = new DatabaseSync(join(data, 'data.db'), { readOnly: true });

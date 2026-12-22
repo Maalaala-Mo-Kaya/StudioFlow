@@ -422,6 +422,10 @@ function PhotoGallery({ initial, close }: { initial: Gallery; close: () => void 
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
   const request = useRef<string | undefined>(undefined);
+  // Changing a photo's shot type: one photo (the menu under it) or several (Change shot types: mark photos, pick a type).
+  const [marking, setMarking] = useState(false);
+  const [marked, setMarked] = useState<Set<string>>(new Set());
+  const [retypeTo, setRetypeTo] = useState('');
   const path = `/chooser/${gallery.student.id}`;
   const live = useWorkflowData<Gallery>(path, 5_000, false, undefined, undefined, true);
   // Only new shots arrived (the client is still being shot): show them at once, keeping the picks and
@@ -441,6 +445,8 @@ function PhotoGallery({ initial, close }: { initial: Gallery; close: () => void 
   const overLimit = !!limit && selected.size > limit;
   const groups = groupPhotos(latest && latest.version === shown.version ? { ...shown, types: latest.types, packageTypes: latest.packageTypes } : shown);
   const typed = groups.some((group) => group.code);
+  const typeChoices = (latest?.types ?? shown.types ?? []).filter((type) => type.active);
+  const retypable = shown.photos.filter((photo) => !isSent(photo)).map((photo) => photo.id);
   const missing = missingTypes(groups, selected, limit);
   const savedNotes = notesOf(gallery);
   const noteCount = [...selected].filter((id) => notes[id]?.trim()).length;
@@ -496,6 +502,33 @@ function PhotoGallery({ initial, close }: { initial: Gallery; close: () => void 
     }
   }
 
+  /** The Chooser's override of the shot type (code '' = no type) of one or several photos. */
+  async function retag(ids: string[], code: string) {
+    if (!ids.length) return;
+    setBusy(true);
+    setError('');
+    setStatus('');
+    try {
+      const next = await pb.send<Gallery>(`${workflowApi}${path}/retag`, { method: 'POST', body: { photos: ids, code } });
+      setCurrent(next, true); // the picks and notes follow the renamed photos (matched by name)
+      setMarked(new Set());
+      setStatus(ids.length === 1 ? 'Shot type changed.' : `Shot type changed on ${ids.length} photos.`);
+    } catch (failure) {
+      setError(workflowError(failure));
+      if (failure instanceof ClientResponseError && failure.status === 409) setConflict(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function mark(ids: string[], on: boolean) {
+    setMarked((current) => {
+      const next = new Set(current);
+      for (const id of ids) { if (on) next.add(id); else next.delete(id); }
+      return next;
+    });
+  }
+
   function toggle(id: string) {
     setStatus('');
     request.current = undefined;
@@ -549,11 +582,35 @@ function PhotoGallery({ initial, close }: { initial: Gallery; close: () => void 
           )}
         </div>
         <div className="flex gap-2 flex-wrap">
+          {typeChoices.length > 0 && (
+            <button type="button" className={stationButton} aria-pressed={marking} disabled={busy}
+              onClick={() => { setMarking(!marking); setMarked(new Set()); }}>
+              {marking ? 'Done changing types' : 'Change shot types'}
+            </button>
+          )}
           <button type="button" className={stationButton} disabled={busy} onClick={() => void update(false)}>Reload gallery</button>
           <button type="button" className={stationButton} disabled={busy || stale || !selected.size || overLimit || missing.length > 0}
             onClick={() => void update(true)}>{busy ? 'Working…' : 'Confirm selection'}</button>
         </div>
       </div>
+      {marking && (
+        <div className="flex flex-wrap items-center gap-2 border-2 border-gold bg-gold-wash p-3 text-xs" role="region" aria-label="Change shot types">
+          <Tags className="size-4 text-gold" aria-hidden="true" />
+          <b className="uppercase">{marked.size} marked</b>
+          <button type="button" className={stationButton} disabled={busy} onClick={() => mark(retypable, true)}>Mark all</button>
+          <button type="button" className={stationButton} disabled={busy || !marked.size} onClick={() => setMarked(new Set())}>Clear</button>
+          <label className="flex items-center gap-1 font-bold uppercase">Set type
+            <select value={retypeTo} onChange={(event) => setRetypeTo(event.target.value)} disabled={busy}
+              className="min-h-10 border border-neutral-400 bg-canvas px-1.5 normal-case">
+              <option value="">No type</option>
+              {typeChoices.map((type) => <option key={type.id} value={type.code}>{type.name}</option>)}
+            </select>
+          </label>
+          <button type="button" className={stationButton} disabled={busy || stale || !marked.size}
+            onClick={() => void retag([...marked], retypeTo)}>Apply to {marked.size || ''} photo{marked.size === 1 ? '' : 's'}</button>
+          <span className="text-[11px] text-neutral-600">Tick the boxes on the photos (or Mark group), pick the type, Apply. Picks and notes stay.</span>
+        </div>
+      )}
       {typed && (
         <p role="status" className={`m-0 font-bold ${missing.length ? 'text-amber-700' : 'text-emerald-800'}`}>
           {missing.length
@@ -603,6 +660,12 @@ function PhotoGallery({ initial, close }: { initial: Gallery; close: () => void 
                 {group.code ? (group.inPackage ? ' · in the package' : ' · not in the package') : ''}
               </span>
               <span className="ml-auto flex items-center gap-2">
+                {marking && (
+                  <button type="button" disabled={busy} onClick={() => mark(group.photos.filter((photo) => !isSent(photo)).map((photo) => photo.id), true)}
+                    className="inline-flex min-h-8 items-center gap-1 border border-gold px-2 text-[10px] text-gold cursor-pointer">
+                    Mark group
+                  </button>
+                )}
                 <button type="button" onClick={() => setViewer({ code: group.code, index: null })}
                   title="All the photos of this group full screen, side by side"
                   className="inline-flex min-h-8 items-center gap-1 border border-gold px-2 text-[10px] text-gold cursor-pointer">
@@ -620,7 +683,9 @@ function PhotoGallery({ initial, close }: { initial: Gallery; close: () => void 
               {group.photos.map((photo, position) => (
                 <PhotoTile key={photo.id} photo={photo} path={path} checked={selected.has(photo.id)}
                   onToggle={() => toggle(photo.id)} disabled={busy || stale} onPreview={() => setViewer({ code: group.code, index: position })}
-                  note={notes[photo.id] ?? ''} onNote={(text) => editNote(photo.id, text)} />
+                  note={notes[photo.id] ?? ''} onNote={(text) => editNote(photo.id, text)}
+                  types={typeChoices} onRetag={(code) => void retag([photo.id], code)}
+                  marking={marking && !isSent(photo)} marked={marked.has(photo.id)} onMark={(on) => mark([photo.id], on)} />
               ))}
             </div>
           </section>
@@ -657,9 +722,10 @@ function ChosenThumb({ photo, path, onOpen }: { photo: Photo; path: string; onOp
   );
 }
 
-function PhotoTile({ photo, path, checked, disabled, onToggle, onPreview, note, onNote }: {
+function PhotoTile({ photo, path, checked, disabled, onToggle, onPreview, note, onNote, types, onRetag, marking, marked, onMark }: {
   photo: Photo; path: string; checked: boolean; disabled: boolean; onToggle: () => void; onPreview: () => void;
   note: string; onNote: (text: string) => void;
+  types: ShotType[]; onRetag: (code: string) => void; marking: boolean; marked: boolean; onMark: (on: boolean) => void;
 }) {
   const tile = useRef<HTMLElement>(null);
   const image = useAuthedImage(
@@ -686,11 +752,28 @@ function PhotoTile({ photo, path, checked, disabled, onToggle, onPreview, note, 
         )}
         {photo.group === '' && <span className="absolute bottom-1 right-1 bg-gold px-1 py-0.5 text-[9px] font-black uppercase text-on-gold">New</span>}
       </button>
+      {marking && (
+        <label className={`absolute top-1 right-1 z-10 flex items-center gap-1 border px-1.5 py-1 text-[10px] font-black uppercase cursor-pointer ${marked ? 'border-gold bg-gold text-on-gold' : 'border-line bg-panel text-ink'}`}>
+          <input type="checkbox" className="size-4 accent-gold" checked={marked} disabled={disabled} onChange={(event) => onMark(event.target.checked)} />
+          Type
+        </label>
+      )}
       <div className="flex items-center justify-between gap-1 p-1.5">
         <span className="truncate text-xs font-mono" title={photo.name}>{untagged(photo.name)}</span>
         <button type="button" title="Full screen, one by one" aria-label={`Preview ${photo.name}`} disabled={!url || failed}
           onClick={onPreview} className="shrink-0 p-2 disabled:opacity-30"><Maximize2 size={15} /></button>
       </div>
+      {types.length > 0 && !isSent(photo) && (
+        <label className="block px-1.5 pb-1.5">
+          <span className="sr-only">Shot type of {photo.name}</span>
+          <select value={photo.type ?? ''} disabled={disabled} onChange={(event) => onRetag(event.target.value)}
+            className="w-full min-h-9 border border-neutral-400 bg-canvas px-1 text-[11px] font-bold uppercase">
+            <option value="">No type</option>
+            {photo.type && !types.some((type) => type.code === photo.type) && <option value={photo.type}>{photo.type}</option>}
+            {types.map((type) => <option key={type.id} value={type.code}>{type.name}</option>)}
+          </select>
+        </label>
+      )}
       {checked && (
         <label className="block px-1.5 pb-1.5">
           <span className="flex items-center gap-1 text-[10px] font-bold uppercase text-neutral-600">

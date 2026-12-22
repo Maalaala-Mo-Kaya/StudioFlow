@@ -246,6 +246,14 @@ routerAdd("POST", "/api/studioflow/chooser/{id}/confirm", (e) => {
   return e.json(200, selection.details(e.app, id));
 }, $apis.requireAuth("users"));
 
+// The Chooser overrides the shot type of one or several photos: { photos: [id], code } ("" = no type).
+routerAdd("POST", "/api/studioflow/chooser/{id}/retag", (e) => {
+  const workflow = require(__hooks + "/studio_workflow.js");
+  workflow.staff(e.app, e.auth, ["admin", "chooser"]);
+  const body = e.requestInfo().body || {};
+  return e.json(200, require(__hooks + "/studio_photo_selection.js").retag(e.app, e.request.pathValue("id"), e.auth, body.photos, body.code));
+}, $apis.requireAuth("users"));
+
 routerAdd("GET", "/api/studioflow/chooser/{id}/image/{photo}", (e) => {
   const workflow = require(__hooks + "/studio_workflow.js");
   const selection = require(__hooks + "/studio_photo_selection.js");
