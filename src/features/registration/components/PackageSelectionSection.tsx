@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Info, ArrowRight, ArrowLeft, Check, Gift, ListChecks, Printer, Camera, Frame, Images, Hand } from 'lucide-react';
+import { Info, ArrowRight, ArrowLeft, Check, Gift, ListChecks, Printer, Camera, Frame, Images } from 'lucide-react';
 import { type OptionPicks } from '../../../utils/packageOptions';
 import { parseInclusionTree, topLevelLabels } from '../../../utils/inclusions';
 import type { Package, AddOn, Gender } from '../../../types';
@@ -162,7 +162,7 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
             >
               {isSelected
                 ? <><Check className="w-5 h-5 shrink-0" strokeWidth={3} aria-hidden="true" /> Chosen</>
-                : <><Hand className="w-5 h-5 shrink-0" aria-hidden="true" /> Choose this package</>}
+                : 'Select this package'}
             </button>
             {isSelected && (
               <p className="text-center text-[10px] font-bold uppercase tracking-wider text-neutral-300">
