@@ -395,7 +395,7 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
       { id: 'date', header: 'Date & Time', cell: (refund) => transactionDate.format(new Date(refund.created.replace(' ', 'T'))) },
       { id: 'number', header: 'Refund №', accessor: (refund) => refund.refund_no, cellClassName: 'font-bold' },
       { id: 'method', header: 'Method', accessor: (refund) => refund.method, cellClassName: 'uppercase' },
-      { id: 'amount', header: 'Amount', align: 'right', cellClassName: 'font-bold text-red-700',
+      { id: 'amount', header: 'Amount', align: 'right', cellClassName: 'whitespace-nowrap font-bold text-red-700',
         cell: (refund) => '−' + formatCurrency(refund.amount, { exact: true }) },
       { id: 'staff', header: 'Given by', accessor: (refund) => refund.refunded_by },
       { id: 'reason', header: 'Reason', accessor: (refund) => refund.reason, cellClassName: 'max-w-52 whitespace-normal' },
@@ -407,10 +407,10 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
         </button>
         {refund.signature && <span className="ml-1 text-[9px] font-bold uppercase text-emerald-700">✓ Signed</span>}
       </> },
-      { id: 'void', width: 70, header: '', cell: (refund) => (
+      { id: 'void', width: 96, header: '', cell: (refund) => (
         <button type="button" onClick={() => setVoidRefundTarget({ registration, refund })}
           title="Recorded by mistake: no money was given back"
-          className="inline-flex items-center gap-1 border border-red-600 text-red-700 bg-panel px-2 py-1 font-black uppercase cursor-pointer">
+          className="inline-flex items-center gap-1 whitespace-nowrap border border-red-600 text-red-700 bg-panel px-2 py-1 font-black uppercase cursor-pointer">
           <Ban className="size-3" /> Void
         </button>
       ) },
