@@ -344,18 +344,20 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
       className="scroll-mt-(--registration-scroll-offset) aria-invalid:outline-2 aria-invalid:outline-offset-8 aria-invalid:outline-red-600"
     >
       {part !== 'extras' && (<>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b-2 border-line pb-2.5">
+      <div className="mb-3 flex items-center justify-between gap-3 border-b-2 border-line pb-2.5">
+        <div className="min-w-0">
         <h2
           id="sec-packages"
           className="text-xs sm:text-sm font-black uppercase tracking-[0.15em] text-ink m-0"
         >
           {part === 'cards' ? 'Choose your package' : <>Job Order Package &amp; Add-Ons</>}
         </h2>
-        {packages.length > 0 && (
-          <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 font-mono sm:w-auto">
-            <span className="text-xs font-black tabular-nums text-gold-soft">{packages.length} {packages.length === 1 ? 'package' : 'packages'}</span>
-            {browsing && (
-              <div role="group" aria-label="Package navigation" className="ml-auto flex items-center">
+        {packages.length > 0 && <p className="m-0 mt-1 font-mono text-[11px] font-black tabular-nums text-gold-soft">{packages.length} {packages.length === 1 ? 'package' : 'packages'}</p>}
+        </div>
+        {packages.length > 0 && browsing && (
+          <div className="shrink-0 font-mono">
+            {(
+              <div role="group" aria-label="Package navigation" className="flex items-center">
                 {(['back', 'forward'] as const).map((direction) => {
                   const Icon = direction === 'back' ? ArrowLeft : ArrowRight;
                   return <button key={direction} type="button" aria-label={direction === 'back' ? 'Previous package' : 'Next package'}

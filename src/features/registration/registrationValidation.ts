@@ -12,7 +12,7 @@ export const genderOptions = [
   { value: 'female', label: 'Female' },
 ] as const;
 
-export const packageRequiredMessage = 'Please select a Job Order Package to continue.';
+export const packageRequiredMessage = 'Please select a package to continue.';
 
 // Keep in sync with pb_hooks/studio_photo_names.cjs.
 export const registrationNameLimit = 25;
