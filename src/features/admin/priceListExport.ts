@@ -51,7 +51,8 @@ interface AddOnRow { code: string; name: string; price: number; offered: string;
 function buildPriceList({ items, packages, addOns, levelKinds = [], schools = [] }: PriceListData) {
   // "School · College only · USC only"; walk-in records have no limits.
   const audience = (record: Package | AddOn, fallback: 'school' | 'both') => [offeredTo(record.client_kind, fallback),
-    packageLevels(record).length ? `${levelLabel(packageLevels(record), levelKinds)} only` : '', schoolNote(record, schools)].filter(Boolean).join(' · ');
+    packageLevels(record).length ? `${levelLabel(packageLevels(record), levelKinds)} only` : '', schoolNote(record, schools),
+    'gender' in record && (record.gender === 'male' || record.gender === 'female') ? `${record.gender === 'male' ? 'Male' : 'Female'} only` : ''].filter(Boolean).join(' · ');
   const itemRows: ItemRow[] = [...items]
     .sort((a, b) => KIND_ORDER.indexOf(a.category || 'other') - KIND_ORDER.indexOf(b.category || 'other') || byName(a, b))
     .map((item) => {

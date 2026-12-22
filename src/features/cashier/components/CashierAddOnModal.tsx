@@ -51,7 +51,7 @@ export const CashierAddOnModal: React.FC<{
 
   // Offered to this client (their type and school level: an add-on for some levels only is priced for
   // them), not already on the order, and not the automatic no-makeup add-on.
-  const choices = (catalog ?? []).filter((add) => addOnOfferedTo(add, kind, reg.expand?.level?.name)
+  const choices = (catalog ?? []).filter((add) => addOnOfferedTo(add, kind, reg.expand?.level?.name, reg.gender || '')
     && offeredToSchool(add, kind, reg.organization ? { id: reg.organization } : null, false)
     && !add.default_when_no_mua && !onOrder.some((item) => item.id === add.id));
   const chosen = choices.filter((add) => picked.includes(add.id));

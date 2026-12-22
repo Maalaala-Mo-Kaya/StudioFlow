@@ -4257,6 +4257,74 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     }
   });
 
+  await t.test('add-ons for one gender: MUA add-ons only, refused for the other gender, kept on both for Studio', async () => {
+    const forMen = await create('add_ons', { code: 'GRM-M', name: 'Grooming (men)', amount: 100, is_active: true,
+      revenue_category: 'mua', requires_mua: true, gender: 'male' });
+    const forWomen = await create('add_ons', { code: 'MU-F', name: 'Makeup (women)', amount: 200, is_active: true,
+      revenue_category: 'mua', requires_mua: true, gender: 'female' });
+    assert.equal(forMen.gender, 'male');
+    // A Studio add-on can't be limited: it is saved for both.
+    const studioExtra = await create('add_ons', { code: 'STU-G', name: 'Studio extra', amount: 10, is_active: true,
+      revenue_category: 'studio', gender: 'male' });
+    assert.equal(studioExtra.gender, 'both');
+    await send(records('add_ons'), { method: 'POST', token: admin, status: 400, body: { code: 'BAD-G', name: 'Bad gender',
+      amount: 1, is_active: true, revenue_category: 'mua', gender: 'other' } });
+    assert.equal((await registrationCatalog()).addOns.find((item) => item.id === forMen.id).gender, 'male');
+    // The server refuses the other gender's add-on (the register helper's client is male).
+    const wrong = await register(standard, [{ id: forWomen.id }], 400);
+    assert.match(wrong.message + JSON.stringify(wrong.data), /female clients only/);
+    const grooming = await register(standard, [{ id: forMen.id }], 200);
+    assert.ok(grooming.add_ons.some((item) => item.id === forMen.id));
+    // The counter and the admin may not add it either; changing the client's gender must swap it first.
+    await pay(grooming, grooming.total_amount);
+    await registrations(grooming, cashier, { add_ons: [...grooming.add_ons.map(({ id }) => ({ id })), { id: forWomen.id }] }, 400);
+    const changed = await registrations(grooming, admin, { gender: 'female' }, 400);
+    assert.match(changed.payload.message, /male clients only/);
+    const swapped = (await registrations(grooming, admin, { gender: 'female', add_ons: [{ id: forWomen.id }] })).payload;
+    assert.deepEqual(swapped.add_ons.filter((item) => !item.auto_applied).map((item) => item.id), [forWomen.id]);
+    // The MUA billing fix may charge the other gender's add-on to correct what was charged.
+    const fixed = (await registrations(swapped, admin, { add_ons: [{ id: forMen.id }], mua_billing_fix: true, mua_billing_reason: 'Wrong service charged' })).payload;
+    assert.ok(fixed.add_ons.some((item) => item.id === forMen.id));
+    // Left as they were for the other tests.
+    for (const item of [forMen, forWomen, studioExtra]) {
+      await send(records('add_ons', item.id), { method: 'PATCH', token: admin, body: { is_active: false } });
+    }
+  });
+
+  await t.test('automatic add-ons per gender: a male and a female one can both be on, a "both" one cannot join them', async () => {
+    const auto = (code, gender) => ({ code, name: 'Auto ' + code, amount: 50, is_active: true, revenue_category: 'studio', default_when_no_mua: true, gender });
+    const men = await create('add_ons', auto('AUTO-M', 'male'));
+    const women = await create('add_ons', auto('AUTO-F', 'female'));
+    assert.deepEqual([men.gender, women.gender], ['male', 'female']);
+    await send(records('add_ons'), { method: 'POST', token: admin, status: 400, body: auto('AUTO-B', 'both') });
+    for (const item of [men, women]) await send(records('add_ons', item.id), { method: 'PATCH', token: admin, body: { is_active: false, default_when_no_mua: false } });
+  });
+
+  await t.test('makeup included in a package: free for the client, its value carved out of the package price', async () => {
+    const groom = await create('add_ons', { code: 'INC-G', name: 'Included grooming', amount: 50, studio_share: 20, is_active: true,
+      revenue_category: 'mua', requires_mua: true, gender: 'male' });
+    const glam = await create('add_ons', { code: 'INC-F', name: 'Included makeup', amount: 150, studio_share: 30, is_active: true,
+      revenue_category: 'mua', requires_mua: true, gender: 'female' });
+    const free = await create('packages', { code: 'INC-PKG', name: 'Package with free makeup', amount: 3000, is_active: true,
+      revenue_category: 'studio', requires_mua: false, free_add_ons: [groom.id, glam.id] });
+    // Male takes it: the client pays the package price only; 50 of it is MUA money (20 studio share).
+    const taken = await register(free, [{ id: groom.id }]);
+    assert.equal(taken.total_amount, 3000);
+    const line = taken.add_ons.find((item) => item.id === groom.id);
+    assert.equal(line.included, true);
+    assert.equal(line.amount, 50);
+    assert.deepEqual([taken.revenue_terms.studio, taken.revenue_terms.mua], [295000, 5000]);
+    // Female takes it: 150 of the same price is MUA money, whatever the add-on's value.
+    const female = await register(free, [{ id: glam.id }], 200, { gender: 'female' });
+    assert.equal(female.total_amount, 3000);
+    assert.deepEqual([female.revenue_terms.studio, female.revenue_terms.mua], [285000, 15000]);
+    // A package that doesn't list the add-on charges it as before; only MUA add-ons can be listed.
+    await send(records('packages'), { method: 'POST', token: admin, status: 400, body: { code: 'INC-BAD', name: 'Bad free list', amount: 1, is_active: true, revenue_category: 'studio', free_add_ons: ['nope'] } });
+    assert.equal((await register(standard, [{ id: groom.id }])).total_amount, 1050);
+    for (const item of [groom, glam]) await send(records('add_ons', item.id), { method: 'PATCH', token: admin, body: { is_active: false } });
+    await send(records('packages', free.id), { method: 'PATCH', token: admin, body: { is_active: false } });
+  });
+
   await t.test('sections: a course\'s sections are set by the admin, required at registration, kept in capitals', async () => {
     const added = await send(api + '/school-courses', {
       method: 'POST', token: admin, body: { schoolId: school.id, levelId: level.id, name: 'Sections Test Course', code: 'SECTEST' }, status: 201,

@@ -15,5 +15,5 @@ export function getRegistrationAddOns(value: unknown): RegistrationAddOn[] {
 }
 
 export function sumAddOnAmounts(items: RegistrationAddOn[]) {
-  return items.reduce((total, item) => total + Math.round(item.amount * 100), 0) / 100;
+  return items.reduce((total, item) => total + (item.included ? 0 : Math.round(item.amount * 100)), 0) / 100;
 }

@@ -39,8 +39,9 @@ onRecordCreateRequest((e) => {
       const workflow = require(__hooks + "/studio_workflow.js");
       // Add-ons for some school levels only: the client's level decides which are offered (and the default).
       const levelKind = pricing.clientLevelKind(tx, e.record);
-      const [defaultAddOn] = pricing.defaultAddOns(tx, clientKind, levelKind);
-      const addOns = pricing.priceAddOns(tx, selections, [], clientKind, levelKind, { school: e.record.getString("organization") })
+      const gender = e.record.getString("gender");
+      const [defaultAddOn] = pricing.defaultAddOns(tx, clientKind, levelKind, gender);
+      const addOns = pricing.priceAddOns(tx, selections, [], clientKind, levelKind, { school: e.record.getString("organization"), gender })
         .filter((item) => item.id !== defaultAddOn?.id);
       if (!e.auth && addOns.filter((item) => item.revenue_category === "mua" ||
         (item.revenue_category !== "studio" && workflow.serviceRequirement(tx.findRecordById("add_ons", item.id), "add_on"))).length > 1) {
@@ -65,6 +66,7 @@ onRecordCreate((e) => {
   const pkg = packageId ? e.app.findRecordById("packages", packageId) : null;
   const base = pkg ? pkg.getFloat("amount") : 0;
   e.record.set("package_snapshot", pkg ? pricing.snapshotPackage(pkg) : null);
+  e.record.set("add_ons", pricing.markIncluded(pricing.savedAddOns(e.record), pkg ? pricing.snapshotPackage(pkg) : null));
   const total = pricing.cents(base) + pricing.addOnCents(pricing.savedAddOns(e.record)) + pricing.cents(e.record.getFloat("other_fees"));
   e.record.set("total_amount", total / 100);
   e.record.set("revenue_terms", require(__hooks + "/studio_revenue.js").terms(e.record, total));
@@ -119,7 +121,7 @@ onRecordUpdateRequest((e) => {
     let selections;
     try { selections = JSON.parse(e.record.getString("add_ons") || "null") ?? []; } catch (_) { throw new BadRequestError("Invalid add-on selection."); }
     addOns = pricing.priceAddOns(e.app, selections, previousAddOns, clientKind, pricing.clientLevelKind(e.app, e.record),
-      { anyLevel: !!muaFix, school: e.record.getString("organization") });
+      { anyLevel: !!muaFix, school: e.record.getString("organization"), gender: e.record.getString("gender") });
   }
   // The client's school level changed: an add-on made for another level (its price is for that level)
   // must be swapped first; the automatic add-on follows the new level below.
@@ -127,6 +129,18 @@ onRecordUpdateRequest((e) => {
   const school = e.record.getString("organization");
   const schoolChanged = clientKind === "school" && school !== original.getString("organization");
   const schoolOffer = require(__hooks + "/studio_school_offer.js");
+  // The client's gender changed: an MUA add-on made for the other gender must be swapped first.
+  const genderChanged = e.record.getString("gender") !== original.getString("gender");
+  if (genderChanged) {
+    for (const item of addOns) {
+      if (!item?.id || item.auto_applied) continue;
+      let record = null;
+      try { record = e.app.findRecordById("add_ons", item.id); } catch (_) { continue; }
+      if (!pricing.offeredTo(record, clientKind, undefined, e.record.getString("gender"))) {
+        throw new BadRequestError(`"${item.name}" is for ${record.getString("gender")} clients only. Swap it for the add-on of the client's new gender.`);
+      }
+    }
+  }
   if (levelChanged || schoolChanged) {
     const levelKind = pricing.clientLevelKind(e.app, e.record);
     const levels = require(__hooks + "/studio_levels.js");
@@ -200,7 +214,7 @@ onRecordUpdateRequest((e) => {
   }
 
   // The automatic add-on follows the edited order (see studio_pricing.applyAutoAddOn), and the level.
-  if (packageChanged || addOnsChanged || (levelChanged && !["released", "cancelled"].includes(status))) {
+  if (packageChanged || addOnsChanged || ((levelChanged || genderChanged) && !["released", "cancelled"].includes(status))) {
     e.record.set("add_ons", addOns);
     addOns = pricing.applyAutoAddOn(e.app, e.record, clientKind);
     addOnsChanged = key(addOns) !== key(previousAddOns);
@@ -211,6 +225,14 @@ onRecordUpdateRequest((e) => {
   const originalDiscount = require(__hooks + "/studio_workflow.js").json(original, "revenue_discount");
   const subtotal = cents(original.getFloat("total_amount")) + (originalDiscount?.studio || 0) + (originalDiscount?.mua || 0);
   let total = subtotal;
+  // Makeup included in the package follows the package (a new one, or the one sold).
+  const soldPackage = pkg ? pricing.snapshotPackage(pkg) : require(__hooks + "/studio_workflow.js").json(original, "package_snapshot");
+  const withIncluded = pricing.markIncluded(addOns, soldPackage);
+  if (key(withIncluded) !== key(addOns) || JSON.stringify(withIncluded) !== JSON.stringify(addOns)) {
+    addOns = withIncluded;
+    addOnsChanged = JSON.stringify(addOns) !== JSON.stringify(previousAddOns);
+    e.record.set("add_ons", addOns);
+  }
   if (pkg) {
     const base = pkg.getFloat("amount");
     e.record.set("package_snapshot", pricing.snapshotPackage(pkg));
@@ -380,6 +402,13 @@ const checkCatalogPrice = (e) => {
     else if (share > amount) throw new BadRequestError("The studio share can't be more than the add-on's price.");
     else e.record.set("studio_share", Math.round(share * 100) / 100);
   }
+  // Which clients an add-on is for: only an MUA add-on, or the automatic no-makeup add-on (a male and a
+  // female one), can be limited to one gender.
+  if (table === "add_ons" && e.record.collection().fields.getByName("gender")) {
+    const gender = e.record.getString("gender") || "both";
+    if (!["both", "male", "female"].includes(gender)) throw new BadRequestError("Gender must be Male, Female or Both.");
+    e.record.set("gender", e.record.getString("revenue_category") === "mua" || e.record.getBool("default_when_no_mua") ? gender : "both");
+  }
   // Priced by the cashier for each client (big frames of different kinds): a Studio add-on with no
   // catalog price, never the automatic no-makeup add-on and never a makeup service.
   if (table === "add_ons" && e.record.getBool("counter_priced")) {
@@ -418,8 +447,12 @@ onRecordValidate((e) => {
       if (!item.getBool("is_active") || !pricing.offeredTo(item, kind)) continue;
       // An add-on with levels is never a walk-in client's default.
       if (kind === "walkin" && mine.length) continue;
+      const genders = [item.getString("gender") || "both"];
       const clash = pricing.defaultAddOns(e.app, kind).find((other) => {
         if (other.id === item.id) return false;
+        // Two defaults for different genders don't meet.
+        const theirGender = other.getString("gender") || "both";
+        if (genders[0] !== "both" && theirGender !== "both" && genders[0] !== theirGender) return false;
         const theirs = levels.packageLevels(other);
         if (kind === "walkin" && theirs.length) return false;
         return (!mine.length && !theirs.length) || mine.some((key) => theirs.includes(key));

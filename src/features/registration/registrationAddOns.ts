@@ -13,9 +13,11 @@ export function registrationAddOns(
   const defaultAddOn = selectedPackage && !requiresMua
     ? offeredAddOns.filter((item) => item.default_when_no_mua).sort((a, b) => (b.levels?.length ?? 0) - (a.levels?.length ?? 0))[0]
     : undefined;
+  // Add-ons the package lists as free (packages.free_add_ons) are not added to the total (server: markIncluded).
+  const freeIds = selectedPackage?.free_add_ons ?? [];
   const totalAmount = selectedPackage
     ? [selectedPackage, ...selected, ...(defaultAddOn ? [defaultAddOn] : [])]
-      .reduce((total, item) => total + Math.round(item.amount * 100), 0) / 100
+      .reduce((total, item) => total + (item !== selectedPackage && freeIds.includes(item.id) && item.revenue_category === 'mua' ? 0 : Math.round(item.amount * 100)), 0) / 100
     : 0;
 
   return { manualAddOns, selected, requiresMua, defaultAddOn, totalAmount };

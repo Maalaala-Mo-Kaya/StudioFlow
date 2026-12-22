@@ -330,6 +330,8 @@ export interface Package {
   /** What the package is built from (the builder); the fields above are rendered from it. */
   structure?: PackageStructure | null;
   photo_selection_limit?: number;
+  /** Ids of the MUA add-ons that come free with the package (their value is carved out of the package price). */
+  free_add_ons?: string[];
   requires_mua?: boolean;
   is_active?: boolean;
   /** Which kiosk form offers it: school, walk-in, or both. Empty = school. */
@@ -360,6 +362,8 @@ export interface AddOn {
   levels?: string[] | null;
   /** School ids it is made for (utils/schoolOffer.ts); empty = every school. */
   schools?: string[] | null;
+  /** MUA add-ons only: the clients it is for; empty or 'both' = male and female (Studio add-ons are always both). */
+  gender?: Gender | 'both' | '';
   /** MUA add-ons: pesos of the price the studio keeps (the rest is the MUA team's); 0 = none. */
   studio_share?: number;
   /** The cashier types its price for each client (big frames of different kinds); catalog price 0. */
@@ -368,6 +372,8 @@ export interface AddOn {
 
 export interface RegistrationAddOn {
   auto_applied?: boolean;
+  /** Comes with the package (makeup included): `amount` is its value, not charged on top. */
+  included?: boolean;
   revenue_category?: RevenueCategory | '';
   /** The MUA add-on's studio share (pesos) when it was sold. */
   studio_share?: number;

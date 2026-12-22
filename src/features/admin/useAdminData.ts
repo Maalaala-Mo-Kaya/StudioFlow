@@ -31,6 +31,7 @@ export interface PackageBuilderData {
   amount: number;
   photo_selection_limit: number;
   requires_mua: boolean;
+  free_add_ons: string[];
   client_kind: PackageKind;
   /** School level kinds it is for ([] = every level). */
   levels: string[];
@@ -227,6 +228,7 @@ export function useAdminData() {
       amount: Number(data.amount),
       photo_selection_limit: Math.max(0, Math.floor(data.photo_selection_limit || 0)),
       requires_mua: data.requires_mua,
+      free_add_ons: data.free_add_ons,
       client_kind: data.client_kind,
       levels: data.client_kind === 'walkin' ? [] : data.levels,
       schools: data.client_kind === 'walkin' ? [] : data.schools,
@@ -596,7 +598,7 @@ export function useAdminData() {
   const handleAddAddOn = async (
     name: string, code: string, amount: number, requiresMua: boolean,
     clientKind: PackageKind, revenueCategory: RevenueCategory | '', defaultWhenNoMua: boolean, levels: string[] = [],
-    studioShare = 0, counterPriced = false, schools: string[] = [],
+    studioShare = 0, counterPriced = false, schools: string[] = [], gender: 'male' | 'female' | 'both' = 'both',
   ) => {
     if (!name.trim()) return;
     try {
@@ -611,6 +613,7 @@ export function useAdminData() {
         levels,
 
         schools,
+        gender: revenueCategory === 'mua' || defaultWhenNoMua ? gender : 'both',
         studio_share: revenueCategory === 'mua' ? Number(studioShare) || 0 : 0,
         counter_priced: revenueCategory === 'studio' && counterPriced,
         is_active: true,
@@ -635,6 +638,7 @@ export function useAdminData() {
     studioShare = 0,
     counterPriced = false,
     schools: string[] = [],
+    gender: 'male' | 'female' | 'both' = 'both',
   ) => {
     try {
       await pb.collection('add_ons').update(id, {
@@ -648,6 +652,7 @@ export function useAdminData() {
         levels,
 
         schools,
+        gender: revenueCategory === 'mua' || defaultWhenNoMua ? gender : 'both',
         studio_share: revenueCategory === 'mua' ? Number(studioShare) || 0 : 0,
         counter_priced: revenueCategory === 'studio' && counterPriced,
       });

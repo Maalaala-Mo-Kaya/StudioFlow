@@ -1,4 +1,4 @@
-const { addOnCents, cents, savedAddOns } = require(__hooks + "/studio_pricing.js");
+const { addOnCents, cents, includedCents, savedAddOns } = require(__hooks + "/studio_pricing.js");
 const { json } = require(__hooks + "/studio_workflow.js");
 const { actorName, assertDiscountChangeable, readReason } = require(__hooks + "/studio_ledger.js");
 
@@ -6,7 +6,8 @@ function terms(record, subtotal) {
   const packageLine = json(record, "package_snapshot");
   const addOns = savedAddOns(record);
   const fees = cents(record.getFloat("other_fees"));
-  const packageAmount = subtotal - addOnCents(addOns) - fees;
+  // Makeup included in the package is carved out of the package price into the MUA part.
+  const packageAmount = subtotal - addOnCents(addOns) - fees - includedCents(addOns);
   const result = { studio: fees, mua: 0, unallocated: 0 };
   for (const [category, amount] of [[packageLine?.revenue_category, packageAmount],
     ...addOns.map((item) => [item.revenue_category, cents(item.amount)])]) {

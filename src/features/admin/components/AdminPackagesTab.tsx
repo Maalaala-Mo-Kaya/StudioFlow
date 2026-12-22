@@ -9,7 +9,7 @@ import { Modal } from '../../../components/common/Modal';
 import { useToast } from '../../../context/ToastContext';
 import type { PackageBuilderData, PackageKind } from '../useAdminData';
 import { PACKAGE_KIND_LABELS, addOnKind } from '../packageLabels';
-import { DefaultAddOnInput, MuaRequirementInput, PackageKindInput, PackageLevelsField, RevenueBadge, offerCheck, RevenueInput, StudioShareInput, CounterPricedInput } from './PackageFormInputs';
+import { DefaultAddOnInput, MuaRequirementInput, PackageKindInput, PackageLevelsField, RevenueBadge, offerCheck, RevenueInput, StudioShareInput, CounterPricedInput, AddOnGenderInput } from './PackageFormInputs';
 import { PackageBuilder } from './PackageBuilder';
 import { ItemPackagesPanel } from './ItemPackagesPanel';
 import { CatalogItemsPanel } from './CatalogItemsPanel';
@@ -42,8 +42,8 @@ interface AdminPackagesTabProps {
   onDeleteCatalogItem: (id: string) => Promise<void>;
   onSaveItemPackage: (id: string | null, data: { name: string; items: ItemPackage['items'] }) => Promise<ItemPackage>;
   onDeleteItemPackage: (id: string) => Promise<void>;
-  onAddAddOn: (name: string, code: string, amount: number, requiresMua: boolean, clientKind: PackageKind, revenue: RevenueCategory | '', defaultWhenNoMua: boolean, levels: string[], studioShare: number, counterPriced: boolean, schools: string[]) => Promise<void>;
-  onUpdateAddOn: (id: string, name: string, code: string, amount: number, requiresMua: boolean, clientKind: PackageKind, revenue: RevenueCategory | '', defaultWhenNoMua: boolean, levels: string[], studioShare: number, counterPriced: boolean, schools: string[]) => Promise<void>;
+  onAddAddOn: (name: string, code: string, amount: number, requiresMua: boolean, clientKind: PackageKind, revenue: RevenueCategory | '', defaultWhenNoMua: boolean, levels: string[], studioShare: number, counterPriced: boolean, schools: string[], gender: 'male' | 'female' | 'both') => Promise<void>;
+  onUpdateAddOn: (id: string, name: string, code: string, amount: number, requiresMua: boolean, clientKind: PackageKind, revenue: RevenueCategory | '', defaultWhenNoMua: boolean, levels: string[], studioShare: number, counterPriced: boolean, schools: string[], gender: 'male' | 'female' | 'both') => Promise<void>;
   onToggleAddOnActive: (id: string, current: boolean) => Promise<void>;
   onDeleteAddOn: (id: string) => Promise<void>;
 }
@@ -94,6 +94,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
   const [addOnLevel, setAddOnLevel] = useState('');
   const [addOnRevenue, setAddOnRevenue] = useState<'' | RevenueCategory>('');
   const [addOnClient, setAddOnClient] = useState<'' | 'school' | 'walkin'>('');
+  const [addOnGender, setAddOnGender] = useState<'' | 'male' | 'female'>('');
   const soldAlone = addOns.filter((add) => !add.catalog_item);
   // Levels the schools have, plus any an add-on names that no school has any more.
   const addOnLevelChoices = [...levelKinds, ...[...new Set(soldAlone.flatMap((add) => packageLevels(add)))]
@@ -104,9 +105,10 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
     if (addOnLevel && addOnLevel !== 'every' && !keys.includes(addOnLevel)) return false;
     if (addOnRevenue && add.revenue_category !== addOnRevenue) return false;
     if (addOnClient && ![addOnClient, 'both'].includes(addOnKind(add))) return false;
+    if (addOnGender && ![addOnGender, 'both'].includes(add.gender || 'both')) return false;
     return true;
   });
-  const addOnFiltered = !!(addOnLevel || addOnRevenue || addOnClient);
+  const addOnFiltered = !!(addOnLevel || addOnRevenue || addOnClient || addOnGender);
   const tableRef = useAlignedBlocks();
   const addOnPager = usePagedList(filteredAddOns, {
     search: (add, query) => `${add.name} ${add.code ?? ''}`.toLowerCase().includes(query),
@@ -146,6 +148,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
   const [editAddonSchools, setEditAddonSchools] = useState<string[]>([]);
   const [editAddonShare, setEditAddonShare] = useState(0);
   const [editAddonCounter, setEditAddonCounter] = useState(false);
+  const [editAddonGender, setEditAddonGender] = useState<'male' | 'female' | 'both'>('both');
 
   // The tabs stay under the staff header while the page scrolls (its height differs by screen width).
   const [tabsTop, setTabsTop] = useState(0);
@@ -183,6 +186,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
     setEditAddonSchools(schoolsOf(add));
     setEditAddonShare(Number(add.studio_share) || 0);
     setEditAddonCounter(!!add.counter_priced);
+    setEditAddonGender(add.gender === 'male' || add.gender === 'female' ? add.gender : 'both');
   };
 
   const startNewAddon = () => {
@@ -198,6 +202,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
     setEditAddonSchools([]);
     setEditAddonShare(0);
     setEditAddonCounter(false);
+    setEditAddonGender('both');
   };
 
   // A level the chosen schools don't have (walk-in and the automatic add-on take no schools).
@@ -214,7 +219,8 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
     const fields = [editAddonName, editAddonCode, editAddonAmount,
       editAddonRequiresMua, editAddonKind, editAddonRevenue, editAddonDefault, editAddonKind === 'walkin' ? [] : editAddonLevels,
       editAddonRevenue === 'mua' ? editAddonShare : 0, editAddonRevenue === 'studio' && editAddonCounter,
-      editAddonKind === 'walkin' || editAddonDefault ? [] : editAddonSchools] as const;
+      editAddonKind === 'walkin' || editAddonDefault ? [] : editAddonSchools,
+      editAddonRevenue === 'mua' || editAddonDefault ? editAddonGender : 'both'] as const;
     setSavingAddon(true);
     try {
       if (isNew) await onAddAddOn(...fields);
@@ -263,6 +269,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
   // One add-on's parts, the same in the list and the cards.
   const addOnBadges = (add: AddOn) => <>
     {add.requires_mua && <span className="ml-2 inline-block border border-gold px-1.5 text-[9px] font-bold uppercase text-gold-soft">{add.revenue_category === 'mua' ? 'MUA service' : 'MUA queue'}</span>}
+    {(add.gender === 'male' || add.gender === 'female') && <span className="ml-2 inline-block border border-neutral-400 px-1.5 text-[9px] font-bold uppercase">{add.gender === 'male' ? 'Male only' : 'Female only'}</span>}
     {add.default_when_no_mua && <span title="Added automatically when the client has no makeup or grooming" className="ml-2 inline-block border border-gold bg-gold-wash px-1.5 text-[9px] font-bold uppercase text-gold-soft">Automatic</span>}
   </>;
   const addOnGoesTo = (add: AddOn) => (add.revenue_category ? (
@@ -324,7 +331,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
       {view === 'packages' && (
         <div className="space-y-4">
           {building && (
-            <PackageBuilder key={building === 'new' ? `new-${copying?.id ?? ''}` : building.id} items={catalogItems} sets={itemPackages} packages={packages}
+            <PackageBuilder key={building === 'new' ? `new-${copying?.id ?? ''}` : building.id} items={catalogItems} sets={itemPackages} packages={packages} addOns={addOns}
               levelKinds={levelKinds} levels={levels} organizations={organizations} template={building === 'new' ? copying : null} preset={building === 'new' && !copying ? preset : null}
               pkg={building === 'new' ? null : building} onSave={onSavePackage} onSaveItem={onSaveCatalogItem} onSavePose={onSaveItemPackage}
               onClose={() => setBuilding(null)} />
@@ -364,6 +371,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
                 ...addOnLevelChoices.map((kind) => [kind.key, `${kind.label} only`])]],
               ['Revenue type', addOnRevenue, setAddOnRevenue, [['', 'Studio and MUA'], ['studio', 'Studio revenue'], ['mua', 'Other payment — MUA']]],
               ['Client type', addOnClient, setAddOnClient, [['', 'School and walk-in'], ['school', 'For school clients'], ['walkin', 'For walk-in clients']]],
+              ['Gender', addOnGender, setAddOnGender, [['', 'Male and female'], ['male', 'For male clients'], ['female', 'For female clients']]],
             ] as const).map(([label, value, set, choices]) => (
               <select key={label} aria-label={label} value={value} onChange={(event) => (set as (next: string) => void)(event.target.value)}
                 className="min-h-[38px] max-w-[11rem] border border-line bg-canvas px-2 text-[11px] font-bold uppercase text-ink cursor-pointer">
@@ -378,7 +386,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
           <p className="m-0 flex flex-wrap items-center gap-2 text-[11px] text-neutral-600" aria-live="polite">
             {addOnFiltered || addOnPager.query ? `${addOnPager.matching} of ${soldAlone.length} add-ons` : `${soldAlone.length} add-ons`}
             {(addOnFiltered || !!addOnPager.query) && (
-              <button type="button" onClick={() => { setAddOnLevel(''); setAddOnRevenue(''); setAddOnClient(''); addOnPager.setQuery(''); }}
+              <button type="button" onClick={() => { setAddOnLevel(''); setAddOnRevenue(''); setAddOnClient(''); setAddOnGender(''); addOnPager.setQuery(''); }}
                 className="underline cursor-pointer">Clear</button>
             )}
           </p>
@@ -539,6 +547,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
                     setEditAddonDefault(checked);
                     if (checked) setEditAddonRequiresMua(false);
                   }} disabled={!editAddonRevenue} />
+                  <AddOnGenderInput value={editAddonGender} onChange={setEditAddonGender} revenue={editAddonRevenue} automatic={editAddonDefault} />
                   <StudioShareInput value={editAddonShare} onChange={setEditAddonShare} revenue={editAddonRevenue} amount={editAddonAmount} />
                   <CounterPricedInput checked={editAddonCounter} onChange={setEditAddonCounter} revenue={editAddonRevenue} />
                   </div>

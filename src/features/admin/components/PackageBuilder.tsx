@@ -5,7 +5,7 @@ import {
 import { Modal } from '../../../components/common/Modal';
 import type {
   CatalogItem, CatalogItemCategory, ExchangeOption, FreebieChoice, ItemPackage, Package, PackageExchange, PackageInclusionRef, PackagePick, PackagePose,
-  PackageStructure, PickChoice, PoseRow, RevenueCategory, Organization, Level } from '../../../types';
+  AddOn, PackageStructure, PickChoice, PoseRow, RevenueCategory, Organization, Level } from '../../../types';
 import type { PackageBuilderData, PackageKind } from '../useAdminData';
 import { useToast } from '../../../context/ToastContext';
 import { formatCurrency } from '../../../utils/formatters';
@@ -29,6 +29,8 @@ interface PackageBuilderProps {
   sets: ItemPackage[];
   /** Every package, for "Copy from package" and title suggestions. */
   packages: Package[];
+  /** Every add-on, for the free add-ons picker. */
+  addOns?: AddOn[];
   /** The package being edited, or null to create one. */
   pkg: Package | null;
   onSave: (id: string | null, data: PackageBuilderData) => Promise<void>;
@@ -244,6 +246,7 @@ const STEPS = [
   { id: 'shoot', label: 'Shoot & exchange', hint: 'Shots, exchanges', icon: Camera },
   { id: 'options', label: 'Options', hint: 'Client picks from a list', icon: ListChecks },
   { id: 'freebies', label: 'Freebies', hint: 'Free extras', icon: Gift },
+  { id: 'addons', label: 'Add-ons', hint: 'Free makeup', icon: Users },
 ] as const;
 type StepId = (typeof STEPS)[number]['id'];
 
@@ -396,7 +399,7 @@ function FreebieRow({ name, choice, onChoice, onRemove, onUp, onDown }: {
 }
 
 /** ③ Builds a package: its own poses (copied from saved poses or made here), frame, shots, exchanges and freebies. */
-export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, packages, pkg, template, preset, organizations, onSave, onSaveItem, onSavePose, onClose, levelKinds = [], levels: schoolLevels = [] }) => {
+export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, packages, addOns = [], pkg, template, preset, organizations, onSave, onSaveItem, onSavePose, onClose, levelKinds = [], levels: schoolLevels = [] }) => {
   const { toast } = useToast();
   const titleList = useId();
   // A copy starts as the package it was made from, with no code and no photos of its own yet.
@@ -409,6 +412,8 @@ export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, pac
   const [schools, setSchools] = useState<string[]>(() => (pkg ? schoolsOf(pkg) : preset ? [preset.school] : []));
   const [revenue, setRevenue] = useState<RevenueCategory | ''>(from ? from.revenue_category || '' : 'studio');
   const [requiresMua, setRequiresMua] = useState(!!from?.requires_mua);
+  const muaAddOns = addOns.filter((add) => add.revenue_category === 'mua' && add.is_active !== false);
+  const [freeAddOns, setFreeAddOns] = useState<string[]>(from?.free_add_ons ?? []);
   const [photoLimit, setPhotoLimit] = useState(from?.photo_selection_limit ?? 0);
   const catalog = makeCatalog(items, sets);
   const [structure, setStructure] = useState<PackageStructure>(() => (from?.structure ? readStructure(from.structure, catalog) : emptyStructure()));
@@ -586,7 +591,7 @@ export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, pac
     try {
       await onSave(pkg?.id ?? null, {
         code, name, amount, photo_selection_limit: structure.unlimited_shots ? photoLimit : 0,
-        requires_mua: requiresMua,
+        requires_mua: requiresMua, free_add_ons: freeAddOns,
         client_kind: kind, levels: kind === 'walkin' ? [] : levels, schools: kind === 'walkin' ? [] : schools, revenue_category: revenue, tagline, photos,
         structure: {
           ...structure,
@@ -996,6 +1001,20 @@ export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, pac
               ))}
             </Card>
           )}
+          </>)}
+          {step === 'addons' && (<>
+          <Card icon={Users} title="Free add-ons" hint="MUA add-ons (makeup, grooming) that come free with this package. The client is not charged: each add-on's price, and the studio's share of it, comes out of the package price.">
+            {muaAddOns.length === 0 && <span className="text-neutral-500 font-sans italic">No MUA add-ons yet. Add them in Packages &amp; Add-ons.</span>}
+            <div className="space-y-1.5">
+              {muaAddOns.map((add) => (
+                <label key={add.id} className="flex items-center gap-2 p-2 border border-neutral-300 bg-panel text-[11px] font-bold uppercase cursor-pointer">
+                  <input type="checkbox" className="size-4 accent-gold" checked={freeAddOns.includes(add.id)}
+                    onChange={(e) => setFreeAddOns(e.target.checked ? [...freeAddOns, add.id] : freeAddOns.filter((id) => id !== add.id))} />
+                  {add.name} · ₱{add.amount}{add.gender && add.gender !== 'both' ? ` · ${add.gender} only` : ''}{add.default_when_no_mua ? ' · automatic' : ''}
+                </label>
+              ))}
+            </div>
+          </Card>
           </>)}
 
           {/* Back / Next; the last step saves. */}

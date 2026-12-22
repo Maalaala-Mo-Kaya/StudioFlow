@@ -229,6 +229,7 @@ export function useRegistrationForm() {
   };
   const kindAddOns = clientKind
     ? addOnsList.filter((item) => [clientKind, 'both'].includes(item.client_kind || 'both') && forClientLevel(item)
+      && [gender, 'both'].includes(item.gender || 'both')
       && offeredToSchool(item, clientKind, schoolOf(selectedOrgId), false))
     : [];
   const selectedPackage = kindPackages.find((pkg) => pkg.id === selectedPackageId);

@@ -15,6 +15,7 @@ export function unpricedItems(reg: Pick<Registration, 'add_ons'>): RegistrationA
 }
 
 /** An add-on's name with the cashier's note ("Big frame (20x24 gold, wood)"). */
-export function addOnLabel(item: Pick<RegistrationAddOn, 'name' | 'detail'>): string {
-  return item.detail ? `${item.name} (${item.detail})` : item.name;
+export function addOnLabel(item: Pick<RegistrationAddOn, 'name' | 'detail' | 'included'>): string {
+  const name = item.included ? `${item.name} (free with package)` : item.name;
+  return item.detail ? `${name} (${item.detail})` : name;
 }

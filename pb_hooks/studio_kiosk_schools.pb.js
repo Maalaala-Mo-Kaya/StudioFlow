@@ -14,9 +14,11 @@ onRecordUpdateRequest((e) => {
 // Packages and add-ons for some schools only (studio_school_offer.js), cleaned on every admin save.
 onRecordCreateRequest((e) => {
   require(__hooks + "/studio_school_offer.js").cleanRecord(e.record);
+  if (e.record.collection().name === "packages") require(__hooks + "/studio_pricing.js").cleanFreeAddOns(e.app, e.record);
   e.next();
 }, "packages", "add_ons");
 onRecordUpdateRequest((e) => {
   require(__hooks + "/studio_school_offer.js").cleanRecord(e.record);
+  if (e.record.collection().name === "packages") require(__hooks + "/studio_pricing.js").cleanFreeAddOns(e.app, e.record);
   e.next();
 }, "packages", "add_ons");

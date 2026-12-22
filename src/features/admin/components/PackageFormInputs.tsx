@@ -311,6 +311,26 @@ export const PackageLevelsInput: React.FC<{
   );
 };
 
+/** Which clients an MUA add-on, or the automatic no-makeup add-on, is for. Other Studio add-ons are always for both. */
+export const AddOnGenderInput: React.FC<{ value: 'male' | 'female' | 'both'; onChange: (value: 'male' | 'female' | 'both') => void; revenue: RevenueCategory | ''; automatic?: boolean }> = ({ value, onChange, revenue, automatic }) => {
+  if (revenue !== 'mua' && !automatic) return null;
+  return (
+    <fieldset>
+      <legend className="block text-[11px] font-black uppercase mb-1">Gender</legend>
+      <div className="grid grid-cols-3 gap-1.5">
+        {(['male', 'female', 'both'] as const).map((option) => (
+          <button key={option} type="button" aria-pressed={value === option} onClick={() => onChange(option)}
+            className={`btn-tactile min-h-[38px] px-2 border text-[10px] font-black uppercase cursor-pointer ${
+              value === option ? 'bg-obsidian text-gold border-line' : 'bg-canvas text-neutral-600 border-neutral-300'
+            }`}>
+            {option === 'male' ? 'Male' : option === 'female' ? 'Female' : 'Both'}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+};
+
 export const PackageKindInput: React.FC<{ value: PackageKind; onChange: (value: PackageKind) => void }> = ({ value, onChange }) => (
   <fieldset>
     <legend className="block text-[11px] font-black uppercase mb-1">Offered to</legend>

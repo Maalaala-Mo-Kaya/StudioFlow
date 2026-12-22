@@ -17,7 +17,39 @@ function savedAddOns(record) {
 
 /** Sum of add-on prices, in centavos. */
 function addOnCents(items) {
-  return items.reduce((sum, item) => sum + cents(item?.amount), 0);
+  return items.reduce((sum, item) => sum + (item?.included ? 0 : cents(item?.amount)), 0);
+}
+
+/** Centavos of add-ons that come with the package (item.included): their value, not charged on top of it. */
+function includedCents(items) {
+  return items.reduce((sum, item) => sum + (item?.included ? cents(item.amount) : 0), 0);
+}
+
+/**
+ * A package lists add-ons that come free with it (packages.free_add_ons, ids of MUA add-ons). An order's
+ * line for one of them keeps its amount as the value (artist pay, studio share and exports read it); only
+ * the total skips it (addOnCents) and the package price carries it (studio_revenue.terms).
+ * Returns copies with `included` set or cleared to match the package.
+ */
+function markIncluded(items, packageLine) {
+  const free = Array.isArray(packageLine?.free_add_ons) ? packageLine.free_add_ons : [];
+  return items.map((item) => {
+    const { included, ...rest } = item || {};
+    return free.includes(item?.id) && item.revenue_category === "mua" ? { ...rest, included: true } : rest;
+  });
+}
+
+/** The free add-ons a package saves: unique ids of MUA add-ons that exist. */
+function cleanFreeAddOns(app, record) {
+  const ids = [...new Set(readList(record.getString("free_add_ons")).filter((id) => typeof id === "string" && id))].slice(0, 20);
+  for (const id of ids) {
+    let found = null;
+    try { found = app.findRecordById("add_ons", id); } catch (_) { /* gone */ }
+    if (!found || found.getString("revenue_category") !== "mua") {
+      throw new BadRequestError("Only MUA add-ons can come free with a package.");
+    }
+  }
+  record.set("free_add_ons", ids);
 }
 
 /**
@@ -25,10 +57,14 @@ function addOnCents(items) {
  * means both) and, when `levelKind` is given (a school client's level kind, studio_levels.levelKey), to
  * that level: an add-on with levels (add_ons.levels) is for school clients of those levels only.
  * `levelKind` undefined skips the level check (callers that don't know the client).
+ * `gender` ("male" | "female" | "" for a client with none): an add-on for one gender (add_ons.gender,
+ * MUA add-ons only) is offered to that gender; undefined skips the check.
  */
-function offeredTo(item, clientKind, levelKind) {
+function offeredTo(item, clientKind, levelKind, gender) {
   const kind = item.getString("client_kind") || "both";
   if (kind !== "both" && kind !== (clientKind || "school")) return false;
+  const forGender = item.getString("gender") || "both";
+  if (gender !== undefined && forGender !== "both" && forGender !== gender) return false;
   if (levelKind === undefined) return true;
   const levels = require(__hooks + "/studio_levels.js").packageLevels(item);
   if (!levels.length) return true;
@@ -45,10 +81,10 @@ function clientLevelKind(app, record) {
  * The automatic add-ons for clients without makeup, for this client type and level: one made for the
  * client's level first, then one for every level.
  */
-function defaultAddOns(app, clientKind, levelKind) {
+function defaultAddOns(app, clientKind, levelKind, gender) {
   const levels = require(__hooks + "/studio_levels.js");
   return app.findRecordsByFilter("add_ons", "is_active = true && default_when_no_mua = true", "", 0, 0)
-    .filter((item) => offeredTo(item, clientKind, levelKind))
+    .filter((item) => offeredTo(item, clientKind, levelKind, gender))
     .sort((a, b) => levels.packageLevels(b).length - levels.packageLevels(a).length);
 }
 
@@ -141,7 +177,7 @@ function packageInclusionTree(pkg) {
 function snapshotPackage(pkg) {
   return {
     id: pkg.id, code: pkg.getString("code"), name: pkg.getString("name"), amount: pkg.getFloat("amount"),
-    revenue_category: pkg.getString("revenue_category"),
+    revenue_category: pkg.getString("revenue_category"), free_add_ons: readList(pkg.getString("free_add_ons")).filter((id) => typeof id === "string"),
     inclusions: packageInclusionTree(pkg), freebies: packageInclusions(pkg, "freebies"),
     photo_selection_limit: pkg.getInt("photo_selection_limit"),
   };
@@ -153,9 +189,11 @@ function snapshotPackage(pkg) {
  * active catalog items offered to this type of client, and take today's price.
  * Unknown, inactive, repeated or wrong-client-type add-ons are refused.
  * `anyLevel` (the admin's MUA billing fix, studio_mua_fix.js): a school client may take an add-on made
- * for another school level (the same service at that level's price), to correct what was charged.
+ * for another school level (the same service at that level's price), to correct what was charged; it
+ * also lifts the gender limit. `gender` (the client's, "" when none) limits add-ons made for one gender;
+ * undefined skips that check.
  */
-function priceAddOns(app, selections, previous = [], clientKind = "school", levelKind = "", { anyLevel = false, school } = {}) {
+function priceAddOns(app, selections, previous = [], clientKind = "school", levelKind = "", { anyLevel = false, school, gender } = {}) {
   if (!Array.isArray(selections)) throw new BadRequestError("Invalid add-on selection.");
   const kept = new Map(previous.filter((item) => item?.id).map((item) => [item.id, item]));
   const legacy = previous.filter((item) => item && !item.id);
@@ -187,6 +225,10 @@ function priceAddOns(app, selections, previous = [], clientKind = "school", leve
       const levels = require(__hooks + "/studio_levels.js");
       throw new BadRequestError(`"${item.getString("name")}" is for ${levels.levelNames(app, levels.packageLevels(item))} clients only. Choose the add-on for this client's level.`);
     }
+    // An MUA add-on made for one gender (add_ons.gender).
+    if (!anyLevel && !offeredTo(item, clientKind, undefined, gender)) {
+      throw new BadRequestError(`"${item.getString("name")}" is for ${item.getString("gender") === "male" ? "male" : "female"} clients only.`);
+    }
     // An add-on made for some schools only (studio_school_offer.js); `school` undefined skips it.
     if (!anyLevel && school !== undefined
       && !require(__hooks + "/studio_school_offer.js").offered(app, item, clientKind, school, { anyGeneral: true })) {
@@ -206,7 +248,7 @@ function priceAddOns(app, selections, previous = [], clientKind = "school", leve
  */
 function applyAutoAddOn(app, record, clientKind) {
   const items = savedAddOns(record);
-  const [defaultAddOn] = defaultAddOns(app, clientKind, clientLevelKind(app, record));
+  const [defaultAddOn] = defaultAddOns(app, clientKind, clientLevelKind(app, record), record.getString("gender"));
   const isAuto = (item) => item?.auto_applied || (defaultAddOn && item?.id === defaultAddOn.id);
   const kept = items.filter((item) => !isAuto(item));
   record.set("add_ons", kept);
@@ -215,9 +257,12 @@ function applyAutoAddOn(app, record, clientKind) {
     // Already on the order: keep the price it was sold at.
     const sold = items.find((item) => item?.id === defaultAddOn.id && Number.isFinite(item.amount));
     kept.push(sold ? { ...sold, auto_applied: true } : { ...snapshotAddOn(defaultAddOn), auto_applied: true });
-    record.set("add_ons", kept);
   }
-  return kept;
+  let packageLine = null;
+  try { packageLine = JSON.parse(record.getString("package_snapshot") || "null"); } catch (_) { /* none */ }
+  const marked = markIncluded(kept, packageLine);
+  record.set("add_ons", marked);
+  return marked;
 }
 
-module.exports = { studioShareCents, addOnCents, applyAutoAddOn, cents, cleanInclusions, clientLevelKind, defaultAddOns, offeredTo, packageInclusions, packageInclusionTree, readList, priceAddOns, savedAddOns, snapshotAddOn, snapshotPackage };
+module.exports = { studioShareCents, addOnCents, includedCents, markIncluded, cleanFreeAddOns, applyAutoAddOn, cents, cleanInclusions, clientLevelKind, defaultAddOns, offeredTo, packageInclusions, packageInclusionTree, readList, priceAddOns, savedAddOns, snapshotAddOn, snapshotPackage };

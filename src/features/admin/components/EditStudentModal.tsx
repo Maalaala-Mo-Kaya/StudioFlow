@@ -155,15 +155,16 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   // price), to correct what was charged; otherwise only the client's own level's add-ons are offered.
   const addableAddOns = addOnCatalog.filter((item) => item.is_active
     && (fixing && !walkIn && isMuaItem(item) && ['school', 'both'].includes(item.client_kind || 'both')
-      ? true : addOnOfferedTo(item, walkIn ? 'walkin' : 'school', clientLevelName)
+      ? true : addOnOfferedTo(item, walkIn ? 'walkin' : 'school', clientLevelName, gender)
         && offeredToSchool(item, walkIn ? 'walkin' : 'school', organizations.find((org) => org.id === organizationId), false))
     && !addOns.some((selected) => selected.id === item.id));
   // "College only" for an add-on made for some school levels, named as this studio names them.
   const levelNote = (item: AddOn) => {
     const keys = packageLevels(item);
-    if (!keys.length) return '';
+    const forGender = item.gender === 'male' ? ' · Male only' : item.gender === 'female' ? ' · Female only' : '';
+    if (!keys.length) return forGender;
     const name = (key: string) => academics?.levels.find((level) => levelKey(level.name) === key)?.name ?? key;
-    return ` · ${keys.map(name).join(' / ')} only`;
+    return ` · ${keys.map(name).join(' / ')} only${forGender}`;
   };
   // Released orders are closed; cancelled ones owe nothing (Restore first). The server enforces both.
   const canEditAddOns = !isCancelled && (reg.status !== 'released' || fixing);
@@ -208,7 +209,7 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   // without makeup is added (order no longer brings makeup) or dropped (it does).
   // The client's level's own default wins over one for every level (as on the server).
   const defaultAddOn = addOnCatalog.filter((item) => item.is_active && item.default_when_no_mua
-    && addOnOfferedTo(item, clientKind, clientLevelName))
+    && addOnOfferedTo(item, clientKind, clientLevelName, gender))
     .sort((a, b) => packageLevels(b).length - packageLevels(a).length)[0];
   const isAuto = (item: RegistrationAddOn) => !!item.auto_applied || (!!defaultAddOn && item.id === defaultAddOn.id);
   const bringsMakeup = !!selectedPkg?.requires_mua
@@ -289,9 +290,11 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   // server refuses the change otherwise. The automatic add-on follows the level by itself.
   const schoolChanged = !walkIn && organizationId !== (reg.organization || '');
   const levelChanged = !walkIn && !!levelId && (levelId !== (reg.level || '') || schoolChanged);
-  const offLevel = levelChanged ? addOns.filter((item) => !isAuto(item)).flatMap((item) => {
+  const genderChanged = gender !== (reg.gender || '');
+  const offLevel = levelChanged || genderChanged ? addOns.filter((item) => !isAuto(item)).flatMap((item) => {
     const entry = addOnCatalog.find((catalogItem) => catalogItem.id === item.id);
-    return entry && (!addOnOfferedTo(entry, 'school', clientLevelName) || !forSchool(entry, false)) ? [item.name] : [];
+    return entry && (!addOnOfferedTo(entry, walkIn ? 'walkin' : 'school', clientLevelName, gender)
+      || (levelChanged && !forSchool(entry, false))) ? [item.name] : [];
   }) : [];
   if (levelChanged && selectedPkg && (!forLevel(selectedPkg) || (schoolChanged && !forSchool(selectedPkg, true))) && !['released', 'cancelled'].includes(reg.status)) {
     offLevel.unshift(`Package: ${selectedPkg.name}`);
@@ -840,8 +843,8 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
               )}
               {offLevel.length > 0 && (
                 <p role="alert" className="p-2 border border-gold bg-gold-wash text-[11px] leading-relaxed">
-                  {clientLevelName} is a new level or school for this client. Swap what was made for the old one before saving
-                  (remove it, then add the {clientLevelName} one): {offLevel.join(' · ')}.
+                  {levelChanged ? `${clientLevelName} is a new level or school for this client.` : 'The gender changed.'} Swap what was made
+                  for the old one before saving (remove it, then add the right one): {offLevel.join(' · ')}.
                 </p>
               )}
               {addOnsChanged && (

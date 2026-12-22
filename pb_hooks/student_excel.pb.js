@@ -135,6 +135,7 @@ routerAdd("GET", "/api/studioflow/student-excel", (e) => {
     // orders sold before shares existed, the catalog's share now.
     const shares = new Map();
     let addOnTotal = 0;
+    let includedTotal = 0; // makeup included in the package: carved out of the package price
     for (const item of Array.isArray(record.addOns) ? record.addOns : []) {
       if (typeof item?.name !== "string" || !Number.isFinite(item.amount)) continue;
       let id = item.id;
@@ -146,6 +147,7 @@ routerAdd("GET", "/api/studioflow/student-excel", (e) => {
       const quantity = Number.isInteger(item.quantity) && item.quantity > 0 ? item.quantity : 1;
       const amount = cents(item.amount) * quantity;
       addOnTotal += amount;
+      if (item.included) includedTotal += amount;
       charges.set(id, (charges.get(id) || 0) + amount);
       const catalogItem = addOnsById.get(id);
       const muaItem = (item.revenue_category || catalogItem?.category) === "mua";
@@ -162,7 +164,7 @@ routerAdd("GET", "/api/studioflow/student-excel", (e) => {
     const hasSnapshot = snapshot?.id === packageId;
     const discount = (record.discount?.studio || 0) + (record.discount?.mua || 0);
     const packageAmount = hasSnapshot && Number.isFinite(snapshot.amount)
-      ? cents(snapshot.amount)
+      ? cents(snapshot.amount) - includedTotal
       : record.due + discount - record.otherFees - addOnTotal;
     if (packageId && !packageColumns.has(packageId)) {
       packageColumns.set(packageId, pkg || {
