@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
+import { PageButtons } from './TablePagination';
 import { PAGE_SIZES, SMALL, usePagedList, type PagedList } from '../../hooks/usePagedList';
 
 /**
@@ -31,7 +32,6 @@ export function ListPager<T>({ pager, noun, className = '' }: { pager: PagedList
   if (matching <= SMALL && total <= SMALL && !query) return null;
   const first = matching ? (page - 1) * pageSize + 1 : 0;
   const last = Math.min(page * pageSize, matching);
-  const button = 'btn-tactile inline-flex min-h-9 items-center gap-1 border border-line px-2.5 text-[10px] font-black uppercase cursor-pointer disabled:cursor-default disabled:opacity-40';
   return (
     <nav aria-label={`Pages of ${noun}`} className={`flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 font-mono text-[11px] text-ink ${className}`}>
       <span role="status">
@@ -46,13 +46,7 @@ export function ListPager<T>({ pager, noun, className = '' }: { pager: PagedList
             {PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
           </select>
         </label>
-        <button type="button" className={button} disabled={page <= 1} onClick={() => pager.setPage(page - 1)}>
-          <ChevronLeft className="size-3.5" aria-hidden="true" /> Previous
-        </button>
-        <span className="min-w-12 text-center font-black">{page} / {pages}</span>
-        <button type="button" className={button} disabled={page >= pages} onClick={() => pager.setPage(page + 1)}>
-          Next <ChevronRight className="size-3.5" aria-hidden="true" />
-        </button>
+        <PageButtons page={page} pages={pages} onPage={pager.setPage} />
       </span>
     </nav>
   );

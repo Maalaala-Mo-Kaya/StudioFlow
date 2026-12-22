@@ -206,9 +206,7 @@ export function SavedQrCodes() {
           </article>
         );
       })}
-      {pageCount > 1 && <TablePagination label="Saved QR pages" pageLabel={`${currentPage} / ${pageCount}`}
-        previous={currentPage > 1 ? () => setPage(currentPage - 1) : undefined}
-        next={currentPage < pageCount ? () => setPage(currentPage + 1) : undefined} />}
+      {pageCount > 1 && <TablePagination label="Saved QR pages" page={currentPage} pages={pageCount} onPage={setPage} />}
       {viewing && (
         <Modal title={qrTitle(viewing.kind, viewing.name)} subtitle={qrKindLabels[viewing.kind]} icon={QrCode} size="md" onClose={() => setSelected('')}>
           <SavedPreview key={viewing.id} record={viewing} onEdit={() => { setSelected(''); setEditing(viewing); }} />

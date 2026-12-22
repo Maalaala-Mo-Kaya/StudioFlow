@@ -260,7 +260,7 @@ export const AdminRosterTab: React.FC<AdminRosterTabProps> = ({
             </div>
 
             <DataTable {...request} label="Master roster records" rows={orgMasterList} columns={rosterColumns}
-              getRowId={(item) => item.id} pagination={false} viewportClassName="max-h-[380px]"
+              getRowId={(item) => item.id} viewportClassName="max-h-[380px]"
               tableClassName="min-w-[410px]" headerClassName="uppercase" searching={Boolean(searchRoster.trim())}
               emptyMessage={selectedOrg ? `No roster entries found for ${selectedOrg.name}.` : 'No roster entries without a school.'}
               toolbar={<div className="relative p-2">

@@ -462,7 +462,6 @@ export const AdminProductionTab: React.FC<AdminProductionTabProps> = ({ request,
         visibleColumnIds={['select', 'job', 'stage', ...visibleColumns]}
         getRowId={(reg) => reg.id}
         defaultSort={{ column: 'job', direction: 'ascending' }}
-        pagination={false}
         viewportClassName="max-h-[640px]"
         headerClassName="font-mono uppercase tracking-wider"
         searching={Boolean(q)}

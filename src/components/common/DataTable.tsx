@@ -70,7 +70,7 @@ type DataTableProps<Row, Id extends string> = {
   headerClassName?: string;
 } & DataRequestState & ({ mode?: 'client'; totalItems?: never } | { mode: 'server'; totalItems: number });
 
-const defaultSizes = [10, 25, 50, 100];
+const defaultSizes = [10, 25, 50];
 const alignment = {
   left: 'text-left justify-start', center: 'text-center justify-center', right: 'text-right justify-end',
 };
@@ -287,10 +287,9 @@ export function DataTable<Row, Id extends string = string>({
       {/* A background refresh shows nothing (a line coming and going made the table jump); a failed one says so. */}
       {!blocked && error && <DataFeedback {...feedback} refreshing={false} className="border-t border-line px-3 py-2 text-center" />}
       {pagination !== false && (
-        <TablePagination label={`${label} pagination`} pageLabel={`${range.page} / ${range.totalPages}`}
+        <TablePagination label={`${label} pagination`} page={range.page} pages={range.totalPages}
           summary={loading || (error && !paged.length) ? undefined : `Showing ${range.start}–${range.end} of ${total}`}
-          previous={!loading && range.page > 1 ? () => changePage({ ...pageState, page: range.page - 1 }) : undefined}
-          next={!loading && range.page < range.totalPages ? () => changePage({ ...pageState, page: range.page + 1 }) : undefined}
+          onPage={loading ? undefined : (page) => changePage({ ...pageState, page })}
           controls={
             <label className="flex items-center gap-1 font-bold uppercase">
               Rows per page

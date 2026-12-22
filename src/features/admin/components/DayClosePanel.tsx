@@ -125,7 +125,7 @@ export const DayClosePanel: React.FC = () => {
       )}
       {valid && <DataTable label="Cashier day close" rows={rows} columns={columns} getRowId={(row) => `${row.day}|${row.cashierId}`}
         loading={loading} refreshing={refreshing} error={error} onRetry={refresh} loadingMessage="Loading the day closes…"
-        emptyMessage="No payments and no counts in this period." pagination={false} viewportClassName="min-h-44"
+        emptyMessage="No payments and no counts in this period." viewportClassName="min-h-44"
         headerClassName="uppercase" tableClassName="font-mono" onRowClick={setOpen} />}
       {open && <DayCloseDetails row={open} onClose={() => setOpen(null)} />}
     </section>

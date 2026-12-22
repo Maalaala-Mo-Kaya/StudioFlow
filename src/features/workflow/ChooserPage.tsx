@@ -370,9 +370,8 @@ export function ChooserPage({ embedded = false }: { embedded?: boolean }) {
               </Modal>
             );
           })()}
-          <TablePagination label="Photo Chooser pagination" pageLabel={`Page ${page}`}
-            previous={page > 1 ? () => setPages((current) => ({ ...current, [done]: page - 1 })) : undefined}
-            next={data?.hasMore ? () => setPages((current) => ({ ...current, [done]: page + 1 })) : undefined} />
+          <TablePagination label="Photo Chooser pagination" page={page} pages={data?.hasMore ? page + 1 : page}
+            onPage={(next) => setPages((current) => ({ ...current, [done]: next }))} />
         </StationTabs>
         </>)}
       </>}
