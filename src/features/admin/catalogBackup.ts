@@ -276,30 +276,42 @@ export async function restoreCatalog(pb: PocketBase, backup: CatalogBackup, upda
     await put('item_packages', 'Saved pose', b.name, found, b.id, { name: b.name, items: rows, is_active: true });
   }
 
+  // Packages are restored before add-ons, so their free add-ons are set afterwards (the server drops ids it can't find yet).
+  const freeLists: { id: string; name: string; list: string[] }[] = [];
   for (const b of backup.packages) {
     step('Packages');
     const found = packages.find((r) => r.id === b.id) ?? packages.find((r) => key(r.code) === key(b.code));
     const contents = b.structure
       ? { structure: remap(b.structure, itemIds) }
       : { inclusions: b.inclusions, freebies: b.freebies, option_groups: b.option_groups };
-    await put('packages', 'Package', `${b.name} (${b.code})`, found, b.id, {
+    const packageId = await put('packages', 'Package', `${b.name} (${b.code})`, found, b.id, {
       code: b.code, name: b.name, amount: b.amount, description: b.description, tagline: b.tagline,
-      client_kind: b.client_kind, levels: b.levels ?? [], schools: b.schools ?? [], revenue_category: revenueOf(b, `${b.name} (package)`), requires_mua: b.requires_mua, free_add_ons: b.free_add_ons ?? [],
+      client_kind: b.client_kind, levels: b.levels ?? [], schools: b.schools ?? [], revenue_category: revenueOf(b, `${b.name} (package)`), requires_mua: b.requires_mua,
       photo_selection_limit: b.photo_selection_limit, is_active: b.is_active, ...contents,
     });
+    if (packageId && b.free_add_ons?.length && (update || !found)) freeLists.push({ id: packageId, name: `${b.name} (${b.code})`, list: b.free_add_ons });
   }
 
+  const addOnIds = new Map<string, string>();
   for (const b of backup.add_ons) {
     step('Add-ons');
     const found = addOns.find((r) => r.id === b.id)
       ?? addOns.find((r) => !r.catalog_item && (b.code ? key(r.code || '') === key(b.code) : key(r.name) === key(b.name)));
-    await put('add_ons', 'Add-on', b.name, found, b.id, {
+    const addOnId = await put('add_ons', 'Add-on', b.name, found, b.id, {
       code: b.code, name: b.name, amount: b.amount, client_kind: b.client_kind, revenue_category: revenueOf(b, `${b.name} (add-on)`),
       requires_mua: b.requires_mua, default_when_no_mua: b.default_when_no_mua, is_active: b.is_active, levels: b.levels ?? [], schools: b.schools ?? [],
       ...(b.studio_share === undefined ? {} : { studio_share: Number(b.studio_share) || 0 }),
       ...(b.counter_priced === undefined ? {} : { counter_priced: !!b.counter_priced }),
       ...(b.gender === undefined ? {} : { gender: b.gender }),
     });
+    if (addOnId) addOnIds.set(b.id, addOnId);
+  }
+  for (const { id, name, list } of freeLists) {
+    try {
+      await pb.collection('packages').update(id, { free_add_ons: list.map((old) => addOnIds.get(old) ?? old) }, opts);
+    } catch (err) {
+      result.failed.push({ what: 'Free add-ons', name, message: message(err) });
+    }
   }
   return result;
 }

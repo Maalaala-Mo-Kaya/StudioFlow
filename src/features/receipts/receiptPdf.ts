@@ -5,7 +5,7 @@ import { STUDIO_INFO } from '../../constants/studio';
 import { pb } from '../../db/pocketbase';
 import { formatJobOrderNo, formatQueueNumber } from '../../utils/formatters';
 import {
-  jobOrderChangeRows, paymentRowsAt, ROOMY_PAYMENT_ROWS, TIGHT_PAYMENT_ROWS, signedPeso, lessDiscountLabel, orderDiscountCell, orderExtras, orderMuaExtras, orderPartsLine, receiptRevenueLine,
+  jobOrderChangeRows, paymentRowsAt, ROOMY_PAYMENT_ROWS, TIGHT_PAYMENT_ROWS, signedPeso, lessDiscountLabel, orderDiscountCell, orderExtras, orderMuaExtras, orderPartsLine, hasFreeAddOn, receiptRevenueLine,
   changesLabel, isCounted, isComplimentarySettlement, jobOrderMarks, paymentAdditions, paymentDiscount, soldPackagePrice, loadReceiptData, loadRefundSignature, methodLabel, paymentTypeLabel, peso, receiptDate, receiptLabel, refundAcknowledgment, refundFigures, signatureUrl, statusLabel,
   visiblePayments, profileCells, profileLine,
   type ReceiptData, type ReceiptPaper, type RefundSlipData,
@@ -230,6 +230,7 @@ function drawJobOrderHalf(doc: jsPDF, data: ReceiptData, copy: 'customer' | 'stu
   // MUA charges get their own section below the Studio ones: the studio collects them and pays the MUA team.
   // Many items: the first layout that leaves room for everything below (tighter lines, then three columns).
   const muaExtras = orderMuaExtras(reg);
+  const hideSplit = isCustomer && hasFreeAddOn(reg);
   const layouts = [
     { cols: 2, lineH: 0.13, size: 8, signGap: 0.34, partsOnTitle: false, gap: 0.2, bare: false },
     { cols: 2, lineH: 0.115, size: 7.5, signGap: 0.32, partsOnTitle: true, gap: 0.2, bare: false },
@@ -259,10 +260,10 @@ function drawJobOrderHalf(doc: jsPDF, data: ReceiptData, copy: 'customer' | 'stu
   box(doc, x, cy, w, addOnsH);
   const columnW = (w - 0.12 - layout.gap * (layout.cols - 1)) / layout.cols;
   const amountsIn = layout.bare ? ' · AMOUNTS IN PESOS' : '';
-  const drawItems = (items: [string, number][], itemsTop: number) => items.forEach(([label, amount], index) => {
+  const drawItems = (items: [string, number, boolean?][], itemsTop: number) => items.forEach(([label, amount, free], index) => {
     const colX = x + 0.06 + (index % layout.cols) * (columnW + layout.gap);
     const lineY = itemsTop + Math.floor(index / layout.cols) * layout.lineH;
-    const price = layout.bare ? peso(amount, false) : php(amount);
+    const price = free ? 'FREE' : layout.bare ? peso(amount, false) : php(amount);
     doc.setFont('courier', 'bold');
     doc.setFontSize(layout.size);
     const room = columnW - doc.getTextWidth(price) - 0.08;
@@ -285,7 +286,7 @@ function drawJobOrderHalf(doc: jsPDF, data: ReceiptData, copy: 'customer' | 'stu
     drawItems(muaExtras, my + 0.2);
     // The Studio / MUA line: under the MUA lines, or on the section's title line when space is short.
     const partsY = layout.partsOnTitle ? my + 0.095 : my + 0.2 + (rowsIn(muaExtras.length, layout.cols) - 1) * layout.lineH + 0.12;
-    put(doc, orderPartsLine(reg, false), right - 0.06, partsY, { size: 6.5, bold: true, mono: true, align: 'right' });
+    if (!hideSplit) put(doc, orderPartsLine(reg, false), right - 0.06, partsY, { size: 6.5, bold: true, mono: true, align: 'right' });
   }
   y = cy + addOnsH + 0.07;
 
@@ -357,7 +358,7 @@ function drawJobOrderHalf(doc: jsPDF, data: ReceiptData, copy: 'customer' | 'stu
     }
   }
   // Studio / MUA split: under the payment table (it used to sit on the Add-ons box's bottom border).
-  put(doc, receiptRevenueLine(data, undefined, false), x + 0.05, ty + 0.11, { size: 5.5, color: GREY, width: tableW - 0.1 });
+  if (!hideSplit) put(doc, receiptRevenueLine(data, undefined, false), x + 0.05, ty + 0.11, { size: 5.5, color: GREY, width: tableW - 0.1 });
 
   // Totals
   const bx = right - totalsW;
@@ -540,7 +541,7 @@ function drawReceiptSlip(doc: jsPDF, data: ReceiptData, payment: PaymentRecord, 
   y += 0.08;
   box(doc, x, y, w, 0.17, after <= 0 && status !== 'VOIDED' ? 2 : 1);
   put(doc, status === 'VOIDED' ? 'VOIDED · NOT COUNTED' : after <= 0 ? 'FULLY SETTLED' : 'BALANCE DUE BEFORE RELEASE', mid, y + 0.118, { size: 7.5, bold: true, align: 'center' });
-  const parts = orderPartsLine(reg, false);
+  const parts = isCustomer && hasFreeAddOn(reg) ? '' : orderPartsLine(reg, false);
   if (parts) {
     // Orders with MUA charges: both copies show the Studio / MUA parts of the order and of this payment.
     put(doc, `Job order: ${parts}`, x, y + 0.28, { size: 5.5, bold: true, width: w });

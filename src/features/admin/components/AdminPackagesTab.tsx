@@ -336,7 +336,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
               pkg={building === 'new' ? null : building} onSave={onSavePackage} onSaveItem={onSaveCatalogItem} onSavePose={onSaveItemPackage}
               onClose={() => setBuilding(null)} />
           )}
-          <PackageCatalog packages={packages} organizations={organizations} onCreate={() => { setCopying(null); setBuilding('new'); }}
+          <PackageCatalog packages={packages} organizations={organizations} addOns={addOns} onCreate={() => { setCopying(null); setBuilding('new'); }}
             onCopy={(pkg) => { setCopying(pkg); setBuilding('new'); }}
             exportControl={<ExportSelect exporting={!!exporting} onExport={(format) => void exportPriceList(format)} />}
             editingId={building && building !== 'new' ? building.id : null}

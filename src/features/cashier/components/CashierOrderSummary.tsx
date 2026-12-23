@@ -54,7 +54,7 @@ export function CashierOrderSummary({
                 {isMua(item) && <span className="font-bold text-gold-soft"> · MUA</span>}
               </span>
               <span className={`shrink-0 font-bold ${item.counter_priced && !item.priced ? 'text-amber-700' : ''}`}>
-                {item.counter_priced && !item.priced ? (twoColumns ? 'No price' : COUNTER_PRICE_LABEL) : `+${formatCurrency(item.amount, { exact: true })}`}
+                {item.included ? 'Free' : item.counter_priced && !item.priced ? (twoColumns ? 'No price' : COUNTER_PRICE_LABEL) : `+${formatCurrency(item.amount, { exact: true })}`}
               </span>
             </li>
           ))}

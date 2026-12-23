@@ -227,11 +227,12 @@ export function useRegistrationForm() {
     if (!keys.length) return true;
     return clientKind === 'school' && !!addOnLevel && keys.includes(addOnLevel);
   };
-  const kindAddOns = clientKind
+  // Offered to this client's type, level and school whatever their gender (the package popup lists them for both).
+  const kindAddOnsAnyGender = clientKind
     ? addOnsList.filter((item) => [clientKind, 'both'].includes(item.client_kind || 'both') && forClientLevel(item)
-      && [gender, 'both'].includes(item.gender || 'both')
       && offeredToSchool(item, clientKind, schoolOf(selectedOrgId), false))
     : [];
+  const kindAddOns = kindAddOnsAnyGender.filter((item) => [gender, 'both'].includes(item.gender || 'both'));
   const selectedPackage = kindPackages.find((pkg) => pkg.id === selectedPackageId);
   const { manualAddOns, selected, defaultAddOn, requiresMua: asksLook, totalAmount } =
     registrationAddOns(selectedPackage, kindAddOns, selectedAddOns);
@@ -632,6 +633,8 @@ export function useRegistrationForm() {
     courses,
     packages: kindPackages,
     addOnsList: manualAddOns,
+    offeredAddOns: kindAddOns,
+    offeredAnyGender: kindAddOnsAnyGender,
     defaultAddOn,
     catalogError,
     refreshCatalog,

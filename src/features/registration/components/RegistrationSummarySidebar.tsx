@@ -3,6 +3,7 @@ import React from 'react';
 import { ShoppingBag, Check, ShieldCheck } from 'lucide-react';
 import { JobOrderBreakdown } from '../../../components/common/JobOrderBreakdown';
 import type { Package, AddOn, Organization, Course } from '../../../types';
+import { isFreeAddOn } from '../registrationAddOns';
 import { formatCurrency } from '../../../utils/formatters';
 
 interface RegistrationSummarySidebarProps {
@@ -58,8 +59,10 @@ export const RegistrationSummarySidebar: React.FC<RegistrationSummarySidebarProp
   const selectedCourse = courses.find((c) => c.id === selectedCourseId);
   const selectedPkg = packages.find((p) => p.id === selectedPackageId);
 
-  const activeAddOns = addOnsList.filter((a) => selectedAddOns.includes(a.id)).map((item) => ({ ...item, auto_applied: false }));
-  if (defaultAddOn) activeAddOns.push({ ...defaultAddOn, auto_applied: true });
+  // Add-ons the package lists as free (packages.free_add_ons) show as FREE, not added to the total.
+  const isFree = (item: AddOn) => isFreeAddOn(selectedPkg, item);
+  const activeAddOns = addOnsList.filter((a) => selectedAddOns.includes(a.id)).map((item) => ({ ...item, auto_applied: false, included: isFree(item) }));
+  if (defaultAddOn) activeAddOns.push({ ...defaultAddOn, auto_applied: true, included: isFree(defaultAddOn) });
 
   const remainingBalance = totalAmount - amountDueNow;
 

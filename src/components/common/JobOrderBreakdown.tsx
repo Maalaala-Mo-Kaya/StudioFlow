@@ -9,7 +9,7 @@ interface PurchaseLine {
 
 /** `counter_priced` without `priced`: the cashier sets its price (shown instead of ₱0). `detail`: the cashier's note. */
 type AddOnLine = PurchaseLine & {
-  auto_applied?: boolean; revenue_category?: string; requires_mua?: boolean; counter_priced?: boolean; priced?: boolean; detail?: string;
+  auto_applied?: boolean; included?: boolean; revenue_category?: string; requires_mua?: boolean; counter_priced?: boolean; priced?: boolean; detail?: string;
 };
 
 interface JobOrderBreakdownProps {
@@ -60,14 +60,14 @@ export function JobOrderBreakdown({
         )}
       </div>
       {([
-        ['Add-ons · MUA (make-up artist)', 'Added on top of the package price.', addOns.filter(isMuaLine)],
+        ['Add-ons · MUA (make-up artist)', addOns.some((item) => item.included) ? 'Free items come with your package; the rest are added on top of its price.' : 'Added on top of the package price.', addOns.filter(isMuaLine)],
         ['Add-ons · Studio', 'Prints, frames and other studio products.', addOns.filter((item) => !isMuaLine(item))],
       ] as const).map(([title, note, lines]) => lines.length > 0 && (
         <div key={title} className="space-y-1.5">
           <div className="flex items-baseline justify-between gap-2">
             <p className="font-mono text-[9px] font-bold uppercase tracking-widest text-neutral-400">{title} ({lines.length})</p>
             <span className="shrink-0 font-mono text-[10px] font-black text-gold-soft">
-              +{formatCurrency(lines.reduce((sum, item) => sum + item.amount, 0), { exact: true })}
+              +{formatCurrency(lines.reduce((sum, item) => sum + (item.included ? 0 : item.amount), 0), { exact: true })}
             </span>
           </div>
           <p className="text-[10px] text-neutral-400">{note}</p>
@@ -80,7 +80,7 @@ export function JobOrderBreakdown({
                     {item.name}{item.detail && <span className="text-neutral-400"> ({item.detail})</span>}{item.auto_applied && <span className="text-gold-soft"> · Automatic</span>}
                   </span>
                 </div>
-                <span className="shrink-0 font-black text-gold-soft">{item.counter_priced && !item.priced ? 'Price at the cashier' : `+${formatCurrency(item.amount, { exact: true })}`}</span>
+                <span className="shrink-0 font-black text-gold-soft">{item.included ? 'FREE' : item.counter_priced && !item.priced ? 'Price at the cashier' : `+${formatCurrency(item.amount, { exact: true })}`}</span>
               </li>
             ))}
           </ul>

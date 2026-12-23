@@ -21,7 +21,7 @@ import { availableChoices, chosenOptionLines, requiredPicks, type OptionPicks } 
 import { formatCurrency } from '../../utils/formatters';
 import { readsByName } from '../../utils/levelNoun';
 import { COUNTER_PRICE_LABEL } from '../../utils/counterPrice';
-import { isMakeupArtistService } from './registrationAddOns';
+import { isFreeAddOn, isMakeupArtistService } from './registrationAddOns';
 import { ConfirmModal } from '../../components/common/ConfirmModal';
 import { KioskIdleGuard } from './components/KioskIdleGuard';
 import type { RegistrationStepId as StepId } from './registrationDraft';
@@ -183,7 +183,9 @@ export const RegisterPage: React.FC = () => {
   const chosenAddOns = [...addOns, ...(form.defaultAddOn ? [form.defaultAddOn] : [])];
   const muaAddOns = chosenAddOns.filter(isMakeupArtistService);
   const studioAddOns = chosenAddOns.filter((addon) => !isMakeupArtistService(addon));
-  const addOnLine = (list: typeof chosenAddOns) => list.map((addon) => `${addon.name} (${addon.counter_priced ? COUNTER_PRICE_LABEL.toLowerCase() : `+${formatCurrency(addon.amount)}`})`).join(' · ');
+  const pickedPackage = form.packages.find((pkg) => pkg.id === form.selectedPackageId);
+  const hasFree = chosenAddOns.some((addon) => isFreeAddOn(pickedPackage, addon));
+  const addOnLine = (list: typeof chosenAddOns) => list.map((addon) => `${addon.name} (${isFreeAddOn(pickedPackage, addon) ? 'free with your package' : addon.counter_priced ? COUNTER_PRICE_LABEL.toLowerCase() : `+${formatCurrency(addon.amount)}`})`).join(' · ');
   const isLast = index === stepIds.length - 1;
   const showSummary = form.studioLoaded && !closed && current !== 'start';
 
@@ -314,6 +316,8 @@ export const RegisterPage: React.FC = () => {
                   selectedPackageId={form.selectedPackageId}
                   onSelectPackage={form.setSelectedPackageId}
                   addOnsList={form.addOnsList}
+                  offeredAddOns={form.offeredAddOns}
+                  offeredAnyGender={form.offeredAnyGender}
                   defaultAddOn={form.defaultAddOn}
                   selectedAddOns={form.selectedAddOns}
                   onToggleAddOn={form.toggleAddOn}
@@ -452,6 +456,8 @@ export const RegisterPage: React.FC = () => {
                   selectedPackageId={form.selectedPackageId}
                   onSelectPackage={form.setSelectedPackageId}
                   addOnsList={form.addOnsList}
+                  offeredAddOns={form.offeredAddOns}
+                  offeredAnyGender={form.offeredAnyGender}
                   defaultAddOn={form.defaultAddOn}
                   selectedAddOns={form.selectedAddOns}
                   onToggleAddOn={form.toggleAddOn}
@@ -482,7 +488,7 @@ export const RegisterPage: React.FC = () => {
                       ['school', labels.school, form.isWalkIn
                         ? [form.selectedSession?.name, form.eventDate, form.eventVenue, form.clientOrg].filter(Boolean).join(' · ') || '—'
                         : [school?.name, level?.name, readsByName(level?.name) ? course?.name : course?.code || course?.name, form.section, form.studentId && `ID ${form.studentId}`].filter(Boolean).join(' · ') || '—'],
-                      ['extras', 'Add-ons · MUA (on top of the package price)', addOnLine(muaAddOns) || 'None'],
+                      ['extras', hasFree ? 'Add-ons · MUA' : 'Add-ons · MUA (on top of the package price)', addOnLine(muaAddOns) || 'None'],
                       ['extras', 'Add-ons · Studio', addOnLine(studioAddOns) || 'None'],
                       ['extras', 'Payment', form.paymentType === 'downpayment'
                         ? `Downpayment ${formatCurrency(typedDownpayment, { exact: true })} now · ${formatCurrency(Math.max(0, form.totalAmount - typedDownpayment), { exact: true })} later`

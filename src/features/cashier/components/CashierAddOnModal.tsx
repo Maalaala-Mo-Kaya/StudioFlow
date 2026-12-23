@@ -58,12 +58,16 @@ export const CashierAddOnModal: React.FC<{
   // A discount given as a rate grows with the Studio add-ons added (refitDiscount, as on the server).
   const credit = discountCents(reg);
   const terms = revenueTerms(reg);
+  // An add-on the order's package lists as free is not charged: its value moves from the package into the MUA part.
+  const freeIds = reg.package_snapshot?.free_add_ons ?? [];
+  const isFree = (add: AddOn) => freeIds.includes(add.id) && add.revenue_category === 'mua';
+  const freeValue = chosen.filter(isFree).reduce((sum, add) => sum + toCentavos(add.amount), 0);
   const addedOf = (category: 'studio' | 'mua' | '') => chosen.filter((add) => (['studio', 'mua'].includes(add.revenue_category ?? '') ? add.revenue_category : '') === category)
-    .reduce((sum, add) => sum + toCentavos(add.amount), 0);
+    .reduce((sum, add) => sum + toCentavos(add.amount), 0) - (category === 'studio' ? freeValue : 0);
   const creditAfter = reg.revenue_discount && chosen.length ? refitDiscount(reg.revenue_discount, {
     studio: terms.studio + credit + addedOf('studio'), mua: terms.mua + addedOf('mua'), unallocated: terms.unallocated + addedOf(''),
   }, retakeFeeCents(reg)) : credit;
-  const extra = chosen.reduce((sum, add) => sum + (add.amount || 0), 0) - (creditAfter - credit) / 100;
+  const extra = chosen.reduce((sum, add) => sum + (isFree(add) ? 0 : add.amount || 0), 0) - (creditAfter - credit) / 100;
   const toggle = (id: string) => setPicked((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]));
 
   const save = async () => {
@@ -131,7 +135,7 @@ export const CashierAddOnModal: React.FC<{
                         {blocked && <span className="block font-sans text-[10px] text-neutral-500">Photos are done: makeup can&apos;t be added now.</span>}
                       </span>
                     </span>
-                    <span className="font-black text-gold-soft shrink-0">{add.counter_priced ? 'Price next' : formatCurrency(add.amount, { exact: true })}</span>
+                    <span className="font-black text-gold-soft shrink-0">{isFree(add) ? 'Free' : add.counter_priced ? 'Price next' : formatCurrency(add.amount, { exact: true })}</span>
                   </label>
                 </li>
               );

@@ -4315,6 +4315,29 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     for (const item of [men, women]) await send(records('add_ons', item.id), { method: 'PATCH', token: admin, body: { is_active: false, default_when_no_mua: false } });
   });
 
+  await t.test('free add-ons with School mode: free for the chosen school, an add-on of another school stays out', async () => {
+    const mode = (body) => send(records('studio_settings', settings.id), { method: 'PATCH', token: admin, body: { kiosk_schools: body } });
+    const otherSchool = await create('organizations', { name: 'Elsewhere Academy', code: 'ELSW', is_active: true });
+    const mine = await create('add_ons', { code: 'SM-F', name: 'School makeup', amount: 50, studio_share: 20, is_active: true, revenue_category: 'mua', requires_mua: true });
+    const theirs = await create('add_ons', { code: 'SM-X', name: 'Elsewhere makeup', amount: 60, studio_share: 20, is_active: true, revenue_category: 'mua', requires_mua: true, schools: [otherSchool.id] });
+    const pkg = await create('packages', { code: 'SM-PKG', name: 'School mode free makeup', amount: 2000, is_active: true, revenue_category: 'studio', free_add_ons: [mine.id, theirs.id] });
+    await mode({ ids: [school.id] });
+    try {
+      const catalog = await registrationCatalog();
+      assert.ok(catalog.addOns.some((item) => item.id === mine.id));
+      assert.ok(!catalog.addOns.some((item) => item.id === theirs.id), 'The other school\'s add-on is not offered.');
+      assert.ok(catalog.packages.find((item) => item.id === pkg.id).free_add_ons.includes(mine.id), 'The kiosk sees which add-ons are free.');
+      const order = await register(pkg, [{ id: mine.id }]);
+      assert.equal(order.total_amount, 2000);
+      assert.deepEqual([order.revenue_terms.studio, order.revenue_terms.mua], [195000, 5000]);
+      await register(pkg, [{ id: theirs.id }], 400);
+    } finally {
+      await mode({ ids: [] });
+      for (const item of [mine, theirs]) await send(records('add_ons', item.id), { method: 'PATCH', token: admin, body: { is_active: false } });
+      await send(records('packages', pkg.id), { method: 'PATCH', token: admin, body: { is_active: false } });
+    }
+  });
+
   await t.test('makeup included in a package: free for the client, its value carved out of the package price', async () => {
     const groom = await create('add_ons', { code: 'INC-G', name: 'Included grooming', amount: 50, studio_share: 20, is_active: true,
       revenue_category: 'mua', requires_mua: true, gender: 'male' });
@@ -4333,8 +4356,17 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     const female = await register(free, [{ id: glam.id }], 200, { gender: 'female' });
     assert.equal(female.total_amount, 3000);
     assert.deepEqual([female.revenue_terms.studio, female.revenue_terms.mua], [285000, 15000]);
-    // A package that doesn't list the add-on charges it as before; only MUA add-ons can be listed.
-    await send(records('packages'), { method: 'POST', token: admin, status: 400, body: { code: 'INC-BAD', name: 'Bad free list', amount: 1, is_active: true, revenue_category: 'studio', free_add_ons: ['nope'] } });
+    // Only existing MUA add-ons stay on the list (a stale id is dropped), and the price must cover the value.
+    const dropped = await create('packages', { code: 'INC-DROP', name: 'Stale free list', amount: 500, is_active: false, revenue_category: 'studio', free_add_ons: ['nope', groom.id] });
+    assert.deepEqual(dropped.free_add_ons, [groom.id]);
+    await send(records('packages'), { method: 'POST', token: admin, status: 400, body: { code: 'INC-LOW', name: 'Too cheap', amount: 100, is_active: false, revenue_category: 'studio', free_add_ons: [glam.id] } });
+    // The counter adds the free add-on later: still free, the total does not move.
+    const later = await register(free, []);
+    assert.equal(later.total_amount, 3000);
+    const added = await registrations(later, cashier, { add_ons: [...later.add_ons.map(({ id }) => ({ id })), { id: groom.id }] });
+    assert.equal(added.payload.total_amount, 3000);
+    assert.equal(added.payload.add_ons.find((item) => item.id === groom.id)?.included, true);
+    // A package that doesn't list the add-on charges it as before.
     assert.equal((await register(standard, [{ id: groom.id }])).total_amount, 1050);
     for (const item of [groom, glam]) await send(records('add_ons', item.id), { method: 'PATCH', token: admin, body: { is_active: false } });
     await send(records('packages', free.id), { method: 'PATCH', token: admin, body: { is_active: false } });

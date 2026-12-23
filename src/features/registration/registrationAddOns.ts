@@ -1,5 +1,9 @@
 import type { AddOn, Package } from '../../types';
 
+/** An add-on the package lists as free (packages.free_add_ons): shown as FREE, not added to the total (server: markIncluded). */
+export const isFreeAddOn = (pkg: Pick<Package, 'free_add_ons'> | undefined, item: Pick<AddOn, 'id' | 'revenue_category'>) =>
+  !!pkg?.free_add_ons?.includes(item.id) && item.revenue_category === 'mua';
+
 export const isMakeupArtistService = (item: AddOn) => item.revenue_category === 'mua' || !!item.requires_mua;
 
 /** The registration catalog supplies effective MUA requirements for new orders. */
@@ -14,10 +18,9 @@ export function registrationAddOns(
     ? offeredAddOns.filter((item) => item.default_when_no_mua).sort((a, b) => (b.levels?.length ?? 0) - (a.levels?.length ?? 0))[0]
     : undefined;
   // Add-ons the package lists as free (packages.free_add_ons) are not added to the total (server: markIncluded).
-  const freeIds = selectedPackage?.free_add_ons ?? [];
   const totalAmount = selectedPackage
     ? [selectedPackage, ...selected, ...(defaultAddOn ? [defaultAddOn] : [])]
-      .reduce((total, item) => total + (item !== selectedPackage && freeIds.includes(item.id) && item.revenue_category === 'mua' ? 0 : Math.round(item.amount * 100)), 0) / 100
+      .reduce((total, item) => total + (item !== selectedPackage && isFreeAddOn(selectedPackage, item as AddOn) ? 0 : Math.round(item.amount * 100)), 0) / 100
     : 0;
 
   return { manualAddOns, selected, requiresMua, defaultAddOn, totalAmount };

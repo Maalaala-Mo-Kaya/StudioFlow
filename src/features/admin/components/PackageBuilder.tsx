@@ -1086,6 +1086,7 @@ export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, pac
       </div>
       {previewing && (
         <PackageDetailsModal pkg={draft} isSelected={false} onSelect={() => {}} onClose={() => setPreviewing(false)} preview
+          freeServices={muaAddOns.filter((add) => freeAddOns.includes(add.id)).map((add) => ({ name: add.name, gender: add.gender || 'both' }))}
           photoUrls={photos.map((photo) => (photo.kind === 'saved' ? photo.fullUrl : photo.url))} />
       )}
     </div>

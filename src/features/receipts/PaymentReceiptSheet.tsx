@@ -1,5 +1,5 @@
 import React from 'react';
-import { orderPartsLine, changesLabel, paymentAdditions, paymentDiscount, receiptRevenueLine } from './receiptData';
+import { orderPartsLine, hasFreeAddOn, changesLabel, paymentAdditions, paymentDiscount, receiptRevenueLine } from './receiptData';
 import type { PaymentRecord } from '../../types';
 import { STUDIO_INFO } from '../../constants/studio';
 import { formatJobOrderNo, formatQueueNumber } from '../../utils/formatters';
@@ -49,7 +49,7 @@ const ReceiptSlip: React.FC<{ data: ReceiptData; payment: PaymentRecord; copy: '
   const method = methodLabel(payment.payment_method) + (payment.remarks ? ` · ${payment.remarks}` : '');
   // Items added to the order since the previous payment: what this payment is for.
   const additions = paymentAdditions(data, payment);
-  const parts = orderPartsLine(reg);
+  const parts = isCustomer && hasFreeAddOn(reg) ? '' : orderPartsLine(reg);
 
   return (
     <section

@@ -9,7 +9,7 @@ import { packageSummary } from '../../../utils/packageSummary';
 import { PackageDetailsModal } from './PackageDetailsModal';
 import { validationProps, type RegistrationErrors } from '../registrationValidation';
 import { RegistrationFieldError } from './RegistrationFieldError';
-import { isMakeupArtistService } from '../registrationAddOns';
+import { isFreeAddOn, isMakeupArtistService } from '../registrationAddOns';
 
 const preferredPackageWidth = 320;
 const packagePeekWidth = 32;
@@ -22,6 +22,10 @@ interface PackageSelectionSectionProps {
   selectedPackageId: string | null;
   onSelectPackage: (id: string) => void;
   addOnsList: AddOn[];
+  /** Every add-on offered to this client, the automatic ones too (to tell which packages give free makeup). */
+  offeredAddOns?: AddOn[];
+  /** The same, whatever the client's gender: the package popup and cards list every free add-on and who gets it. */
+  offeredAnyGender?: AddOn[];
   defaultAddOn?: AddOn;
   selectedAddOns: string[];
   onToggleAddOn: (id: string) => void;
@@ -51,6 +55,8 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
   selectedPackageId,
   onSelectPackage,
   addOnsList,
+  offeredAddOns,
+  offeredAnyGender,
   defaultAddOn,
   selectedAddOns,
   onToggleAddOn,
@@ -79,6 +85,10 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
   const viewingPackage = packages.find((pkg) => pkg.id === detailsId) ?? null;
   // Add-ons the chosen package gives free: shown as FREE, not added to the total.
   const freeIds = packages.find((pkg) => pkg.id === selectedPackageId)?.free_add_ons ?? [];
+  // The MUA add-ons (makeup, grooming, the automatic one) a package gives free, among those offered to this client.
+  const offered = offeredAddOns ?? addOnsList;
+  const freeFor = (pkg: Package | null | undefined) => offered.filter((item) => isFreeAddOn(pkg ?? undefined, item));
+  const freeAnyGender = (pkg: Package | null | undefined) => (offeredAnyGender ?? offered).filter((item) => isFreeAddOn(pkg ?? undefined, item));
 
   const cards = useMemo(() => part === 'extras' ? [] : packages.map((pkg) => {
     const summary = packageSummary(pkg);
@@ -94,6 +104,7 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
   const packageCards = useMemo(() => cards.map(({ pkg, summary, photoCount, listed, remainingCount }) => {
     const isSelected = selectedPackageId === pkg.id;
     const freebieCount = summary.freebies.length;
+    const freeMakeup = freeAnyGender(pkg).length > 0;
     const choiceGroups = summary.options;
     const chip = `flex items-center gap-1 px-1.5 py-0.5 border text-[10px] font-black uppercase ${
       isSelected ? 'border-gold/60 text-gold' : 'border-gold/50 text-gold-soft bg-gold-wash'
@@ -173,12 +184,13 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
             )}
           </div>
 
-          {(summary.frame || summary.prints > 0 || summary.shots || freebieCount > 0) && (
+          {(summary.frame || summary.prints > 0 || summary.shots || freebieCount > 0 || freeMakeup) && (
             <div className="flex flex-wrap gap-1 mb-3">
               {summary.frame && <span className={chip}><Frame className="w-3 h-3" /> Frame</span>}
               {summary.prints > 0 && <span className={chip}><Printer className="w-3 h-3" /> {summary.prints} prints</span>}
               {summary.shots && <span className={chip}><Camera className="w-3 h-3" /> {summary.pick ? `Pick ${summary.pick} shot${summary.pick === 1 ? '' : 's'}` : 'Unlimited shots'}</span>}
               {freebieCount > 0 && <span className={chip}><Gift className="w-3 h-3" /> {freebieCount} free</span>}
+              {freeMakeup && <span className={chip}><Gift className="w-3 h-3" /> Free hair &amp; makeup</span>}
             </div>
           )}
 
@@ -239,7 +251,7 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
         </div>
       </div>
     );
-  }), [cards, onSelectPackage, selectedPackageId]);
+  }), [cards, onSelectPackage, selectedPackageId, offered, offeredAnyGender]);
 
   const syncNavigation = useCallback((track: HTMLDivElement) => {
     const position = track.scrollLeft;
@@ -268,6 +280,10 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
   // A package that comes with a free makeup service for this client: nothing to pick. It is put on the
   // order for them (and the automatic no-makeup add-on is not shown), as the server prices it.
   const freeService = muaServices.find((item) => freeIds.includes(item.id)) ?? null;
+  // The package gives free makeup: no automatic add-on strip. A free automatic add-on is shown like a free service.
+  const packageFree = freeFor(packages.find((pkg) => pkg.id === selectedPackageId));
+  const hasFree = packageFree.length > 0;
+  const freeShown = freeService ?? packageFree[0] ?? null;
   useEffect(() => {
     if (freeService && part !== 'cards' && !selectedAddOns.includes(freeService.id)) onSelectMakeupService(freeService.id);
   }, [freeService, part, selectedAddOns, onSelectMakeupService]);
@@ -411,7 +427,7 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
           {emptyMessage ?? 'No Job Order Packages are currently available.'}
         </p>
       )}
-      {part === 'cards' && defaultAddOn && !freeService && (
+      {part === 'cards' && defaultAddOn && !hasFree && !freeAnyGender(packages.find((pkg) => pkg.id === selectedPackageId)).length && (
         <p role="status" className="mt-1 border border-gold bg-gold-wash p-3 text-xs text-ink">
           <b>{defaultAddOn.name} {formatCurrency(defaultAddOn.amount, { exact: true })}</b> is added automatically, so your total is the package price plus this.
           Choose a Hair &amp; Makeup service later and it is taken off.
@@ -422,13 +438,13 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
 
       {part !== 'cards' && (<>
       {part === 'extras' && <h2 id="sec-packages" className="mb-5 border-b-2 border-line pb-2.5 text-sm font-black uppercase tracking-widest text-ink">Add-ons &amp; Payment</h2>}
-      {freeService ? (
+      {freeShown ? (
         <fieldset className="mb-6 mt-5 min-w-0 border-t border-line pt-3">
           <legend className="pr-3 text-[10px] font-black uppercase tracking-widest text-gold-soft">Hair &amp; Makeup</legend>
           <div className="flex min-h-[48px] items-center justify-between gap-3 border border-line bg-gold-wash p-3.5 shadow-lux">
             <span className="flex min-w-0 items-center gap-3">
               <Check className="size-4 shrink-0 text-gold" aria-hidden="true" />
-              <span className="text-xs font-bold uppercase text-ink">{freeService.name}</span>
+              <span className="text-xs font-bold uppercase text-ink">{freeShown.name}</span>
             </span>
             <span className="shrink-0 font-mono text-xs font-black text-gold-soft">FREE</span>
           </div>
@@ -438,7 +454,7 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
       addOnGroup('Hair & Makeup', muaServices.some((item) => freeIds.includes(item.id)) ? 'Included free with your package. Use it, or choose not to.' : 'Pick one, or none. Added on top of your package price.', true, muaServices)
       )}
 
-      {defaultAddOn && !freeService && (
+      {defaultAddOn && !hasFree && (
         <div className="mt-4 border border-gold bg-gold-wash p-3.5" aria-live="polite">
           <p className="text-[10px] font-black uppercase tracking-wider text-gold-soft">Automatically applied services</p>
           <div className="flex items-start justify-between gap-3 text-sm font-bold text-ink">
@@ -549,6 +565,7 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
         gender={gender}
         picks={optionPicks}
         onPicksChange={onOptionPicksChange}
+        freeServices={viewingPackage ? freeAnyGender(viewingPackage).map((item) => ({ name: item.name, gender: item.gender || 'both' })) : []}
       />
     </section>
   );

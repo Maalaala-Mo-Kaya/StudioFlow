@@ -217,9 +217,15 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   const autoAddOn = (packageChanged || addOnsChanged) && defaultAddOn && !bringsMakeup
     ? savedAddOns.find((item) => item.id === defaultAddOn.id) ?? { id: defaultAddOn.id, code: defaultAddOn.code, name: defaultAddOn.name, amount: defaultAddOn.amount }
     : undefined;
-  const pricedAddOns = packageChanged || addOnsChanged
+  const categoryOf = (item: RegistrationAddOn) => item.revenue_category || addOnCatalog.find((entry) => entry.id === item.id)?.revenue_category || '';
+  // Add-ons the order's package lists as free (the new package's list when it changes) are not charged; their value
+  // comes out of the package price into the MUA part (as on the server, markIncluded).
+  const freeIds = (packageChanged && selectedPkg ? selectedPkg.free_add_ons : reg.package_snapshot?.free_add_ons) ?? [];
+  const markFree = (items: RegistrationAddOn[]) => items.map((item) => ({ ...item, included: freeIds.includes(item.id ?? '') && categoryOf(item) === 'mua' }));
+  const pricedAddOns = markFree(packageChanged || addOnsChanged
     ? [...addOns.filter((item) => !isAuto(item)), ...(autoAddOn ? [autoAddOn] : [])]
-    : addOns;
+    : addOns);
+  const includedCents = pricedAddOns.reduce((sum, item) => sum + (item.included ? cents(item.amount) : 0), 0);
   const addsMakeup = addOns.some((item) => !savedIds.has(item.id ?? '')
     && addOnCatalog.find((entry) => entry.id === item.id)?.requires_mua);
   const itemsChanged = packageChanged || addOnsChanged;
@@ -234,10 +240,9 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
       const terms = revenueTerms(reg);
       return { studio: terms.studio + (reg.revenue_discount?.studio ?? 0), mua: terms.mua + (reg.revenue_discount?.mua ?? 0), unallocated: terms.unallocated };
     }
-    const categoryOf = (item: RegistrationAddOn) => item.revenue_category || addOnCatalog.find((entry) => entry.id === item.id)?.revenue_category || '';
     const lines: [string | undefined, number][] = [
       [packageChanged && selectedPkg ? selectedPkg.revenue_category : reg.package_snapshot?.revenue_category,
-        subtotal - cents(sumAddOnAmounts(pricedAddOns)) - cents(reg.other_fees)],
+        subtotal - cents(sumAddOnAmounts(pricedAddOns)) - cents(reg.other_fees) - includedCents],
       ...pricedAddOns.map((item): [string, number] => [categoryOf(item), cents(item.amount)]),
     ];
     const split = { studio: cents(reg.other_fees), mua: 0, unallocated: 0 };

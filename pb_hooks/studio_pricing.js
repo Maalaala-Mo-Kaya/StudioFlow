@@ -39,15 +39,23 @@ function markIncluded(items, packageLine) {
   });
 }
 
-/** The free add-ons a package saves: unique ids of MUA add-ons that exist. */
+/**
+ * The free add-ons a package saves: unique ids of MUA add-ons that exist (a removed add-on, or one that
+ * is no longer MUA, is dropped quietly: the builder can't show it to untick). The package price must
+ * cover the most valuable one, since that value is carved out of it.
+ */
 function cleanFreeAddOns(app, record) {
-  const ids = [...new Set(readList(record.getString("free_add_ons")).filter((id) => typeof id === "string" && id))].slice(0, 20);
-  for (const id of ids) {
+  const ids = [];
+  let most = 0;
+  for (const id of [...new Set(readList(record.getString("free_add_ons")).filter((id) => typeof id === "string" && id))].slice(0, 20)) {
     let found = null;
     try { found = app.findRecordById("add_ons", id); } catch (_) { /* gone */ }
-    if (!found || found.getString("revenue_category") !== "mua") {
-      throw new BadRequestError("Only MUA add-ons can come free with a package.");
-    }
+    if (!found || found.getString("revenue_category") !== "mua") continue;
+    ids.push(id);
+    most = Math.max(most, found.getFloat("amount"));
+  }
+  if (ids.length && record.getFloat("amount") < most) {
+    throw new BadRequestError("The package price is lower than the value of its free add-on (" + most + "). The value comes out of the package price.");
   }
   record.set("free_add_ons", ids);
 }

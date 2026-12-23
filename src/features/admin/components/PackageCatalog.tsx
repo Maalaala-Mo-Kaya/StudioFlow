@@ -3,7 +3,7 @@ import { Gift, LayoutGrid, List, ListChecks, Package as PackageIcon, Search } fr
 import { RecordActionButton, recordActionGroup } from '../../../components/common/RecordActionButton';
 import { InclusionTreeView } from '../../../components/common/InclusionTreeView';
 import { Modal } from '../../../components/common/Modal';
-import type { Organization, Package } from '../../../types';
+import type { AddOn, Organization, Package } from '../../../types';
 import { schoolNote, schoolsOf } from '../../../utils/schoolOffer';
 import { formatCurrency, parsePackageInclusions } from '../../../utils/formatters';
 import { parseInclusionTree } from '../../../utils/inclusions';
@@ -49,6 +49,7 @@ interface PackageCatalogProps {
   /** Starts a new package that begins as this one (a school's own version). */
   onCopy: (pkg: Package) => void;
   organizations: Organization[];
+  addOns?: AddOn[];
   /** The price list export, shown in the toolbar. */
   exportControl: React.ReactNode;
 }
@@ -57,7 +58,7 @@ interface PackageCatalogProps {
  * The admin's package list: cards (everything at a glance) or a compact list (many packages; a row opens
  * the package's details in a popup). Search, filters and sort work in both; long lists show a page at a time.
  */
-export const PackageCatalog: React.FC<PackageCatalogProps> = ({ packages, editingId, onEdit, onDelete, onToggleActive, onCreate, onCopy, organizations, exportControl }) => {
+export const PackageCatalog: React.FC<PackageCatalogProps> = ({ packages, editingId, onEdit, onDelete, onToggleActive, onCreate, onCopy, organizations, addOns = [], exportControl }) => {
 
   const [layout, setLayoutState] = useState<Layout>(savedLayout);
   const [query, setQuery] = useState('');
@@ -159,7 +160,7 @@ export const PackageCatalog: React.FC<PackageCatalogProps> = ({ packages, editin
             <div key={pkg.id} className={`p-3.5 border-2 space-y-2 ${isActive(pkg) ? 'bg-panel border-line' : 'bg-neutral-100 border-neutral-300 opacity-60'} ${
               editingId === pkg.id ? 'ring-2 ring-gold' : ''}`}>
               <PackageHeading pkg={pkg} onEdit={() => onEdit(pkg)} onDelete={() => onDelete(pkg)} onToggleActive={() => onToggleActive(pkg)} />
-              <PackageDetails pkg={pkg} organizations={organizations} />
+              <PackageDetails pkg={pkg} organizations={organizations} addOns={addOns} />
               <button type="button" onClick={() => onCopy(pkg)}
                 className="btn-tactile min-h-9 cursor-pointer border border-line px-3 text-[10px] font-black uppercase">Make a copy</button>
             </div>
@@ -209,7 +210,7 @@ export const PackageCatalog: React.FC<PackageCatalogProps> = ({ packages, editin
           <div className="space-y-3 font-mono text-xs">
             <PackagePhotos pkg={open} />
             {open.tagline && <p className="font-sans text-sm text-neutral-600">{open.tagline}</p>}
-            <PackageDetails pkg={open} organizations={organizations} />
+            <PackageDetails pkg={open} organizations={organizations} addOns={addOns} />
           </div>
         </Modal>
       )}
@@ -244,8 +245,12 @@ const PackageHeading: React.FC<{ pkg: Package; onEdit: () => void; onDelete: () 
 };
 
 /** Badges, contents, options and freebies: the body of a card, and of a list row's popup. */
-const PackageDetails: React.FC<{ pkg: Package; organizations: Organization[] }> = ({ pkg, organizations }) => {
-  const freebies = parsePackageInclusions(pkg.freebies);
+const PackageDetails: React.FC<{ pkg: Package; organizations: Organization[]; addOns: AddOn[] }> = ({ pkg, organizations, addOns }) => {
+  const freebies = [
+    ...parsePackageInclusions(pkg.freebies),
+    ...(pkg.free_add_ons ?? []).map((id) => addOns.find((a) => a.id === id)).filter((a): a is AddOn => !!a)
+      .map((a) => `${a.name}${a.gender === 'male' || a.gender === 'female' ? ` · ${a.gender} only` : ''}${a.default_when_no_mua ? ' · automatic' : ''}`),
+  ];
   return (
     <>
       <div className="flex flex-wrap gap-1">
@@ -312,11 +317,16 @@ const PackageRows: React.FC<{
               <td className="p-2 font-black text-gold-soft uppercase whitespace-nowrap">{pkg.code}</td>
               <td className="p-2 text-left!">
                 <div data-block="name" className="mx-auto w-fit max-w-full">
-                  {/* The name is the keyboard way in: a button that opens the details. */}  
-                  <button type="button" onClick={(event) => { event.stopPropagation(); onOpen(pkg); }}  
-                    className="text-left font-bold uppercase text-ink hover:underline cursor-pointer">  
-                    {pkg.name}  
-                  </button>  
+                  {/* The name is the keyboard way in: a button that opens the details. */}
+  
+                  <button type="button" onClick={(event) => { event.stopPropagation(); onOpen(pkg); }}
+  
+                    className="text-left font-bold uppercase text-ink hover:underline cursor-pointer">
+  
+                    {pkg.name}
+  
+                  </button>
+  
                   {!pkg.structure && <span className="ml-2 text-[9px] font-bold uppercase text-amber-700">Not built yet</span>}
                   {schoolNote(pkg, organizations) && <span className="ml-2 text-[9px] font-bold uppercase text-gold-soft">{schoolNote(pkg, organizations)}</span>}
                 </div>

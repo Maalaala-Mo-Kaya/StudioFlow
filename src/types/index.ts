@@ -487,7 +487,7 @@ export interface Registration {
   package: string;
   /** What the client bought, frozen at sale: price, name and package contents. */
   package_snapshot?: {
-    id: string; code: string; name: string; amount?: number; revenue_category?: RevenueCategory | '';
+    id: string; code: string; name: string; amount?: number; revenue_category?: RevenueCategory | ''; free_add_ons?: string[];
     inclusions?: PackageInclusion[]; freebies?: string[]; photo_selection_limit?: number;
   } | null;
   add_ons?: RegistrationAddOn[];

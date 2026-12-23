@@ -4,7 +4,7 @@ import type { PaymentRecord } from '../../types';
 import { STUDIO_INFO } from '../../constants/studio';
 import { formatJobOrderNo, formatQueueNumber } from '../../utils/formatters';
 import {
-  jobOrderChangeRows, paymentRowsAt, ROOMY_PAYMENT_ROWS, TIGHT_PAYMENT_ROWS, signedPeso, lessDiscountLabel, orderDiscountCell, orderExtras, orderMuaExtras, orderPartsLine, receiptRevenueLine,
+  jobOrderChangeRows, paymentRowsAt, ROOMY_PAYMENT_ROWS, TIGHT_PAYMENT_ROWS, signedPeso, lessDiscountLabel, orderDiscountCell, orderExtras, orderMuaExtras, orderPartsLine, hasFreeAddOn, receiptRevenueLine,
   isCounted, isComplimentarySettlement, jobOrderMarks, methodLabel, soldPackagePrice, paymentTypeLabel, peso, receiptDate, receiptLabel, signatureUrl, statusLabel, visiblePayments, profileCells,
   type ReceiptData,
 } from './receiptData';
@@ -39,6 +39,7 @@ const JobOrderHalf: React.FC<{ data: ReceiptData; cashierName: string; copy: 'cu
   const pkg = reg.package_snapshot || reg.expand?.package;
   const extras = orderExtras(reg);
   const muaExtras = orderMuaExtras(reg);
+  const hideSplit = isCustomer && hasFreeAddOn(reg);
   const discountCell = orderDiscountCell(reg);
   // Many add-ons: when the half overflows its 5.5 in, step to a tighter layout until it fits
   // (1: tighter lines and smaller terms, 2: three columns of add-ons, 3: smallest terms; the studio copy uses part of its blank inch).
@@ -128,7 +129,7 @@ const JobOrderHalf: React.FC<{ data: ReceiptData; cashierName: string; copy: 'cu
                 MUA services ({muaExtras.length}) · paid to the MUA team
               </div>
               <ItemList items={muaExtras} density={density} />
-              <div className="mt-[1px] text-right font-mono text-[8px] font-bold">{orderPartsLine(reg)}</div>
+              {!hideSplit && <div className="mt-[1px] text-right font-mono text-[8px] font-bold">{orderPartsLine(reg)}</div>}
             </div>
           )}
         </div>
@@ -188,7 +189,7 @@ const JobOrderHalf: React.FC<{ data: ReceiptData; cashierName: string; copy: 'cu
             {/* As on any invoice: original − discount = amount due; payments then come off that. */}
             <Line label="Amount due" value={peso(reg.total_amount)} />
           </>}
-          <p className="text-[7px] leading-tight">{receiptRevenueLine(data)}</p>
+          {!hideSplit && <p className="text-[7px] leading-tight">{receiptRevenueLine(data)}</p>}
           {/* paid_amount is net of refunds; show the refund so the payment history still adds up. */}
           {(reg.refunded_amount ?? 0) > 0 && <Line label="Less refunds" value={`−${peso(reg.refunded_amount)}`} />}
           {refundNumbers.length > 0 && (
@@ -258,12 +259,12 @@ const JobOrderHalf: React.FC<{ data: ReceiptData; cashierName: string; copy: 'cu
 };
 
 /** Numbered lines in two columns (three when the stub is very full), name and price on each. */
-const ItemList: React.FC<{ items: [string, number][]; density: number }> = ({ items, density }) => (
+const ItemList: React.FC<{ items: [string, number, boolean?][]; density: number }> = ({ items, density }) => (
   <ol className={`grid gap-x-[14px] ${density >= 2 ? 'grid-cols-3' : 'grid-cols-2'}`}>
-    {items.map(([label, amount], index) => (
+    {items.map(([label, amount, free], index) => (
       <li key={index} className={`flex items-baseline justify-between gap-2 font-bold ${density >= 2 ? 'text-[8.5px] leading-tight' : density ? 'text-[9px] leading-tight' : 'text-[10px] leading-snug'}`}>
         <span className="min-w-0">{index + 1}. {label}</span>
-        <span className="shrink-0 font-mono">{peso(amount)}</span>
+        <span className="shrink-0 font-mono">{free ? 'FREE' : peso(amount)}</span>
       </li>
     ))}
   </ol>

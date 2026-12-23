@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronUp, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import type { AdminTab } from '../useAdminData';
 import { ADMIN_GROUPS, groupOf, lastPageOf, pageOf, rememberPage, type AdminGroup } from '../adminMenu';
 
@@ -108,12 +108,20 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
 
   // A group opens the page used last in it (the first page the first time).
   const openGroup = (group: AdminGroup) => select(group.id === activeGroup.id ? activeTab : lastPageOf(group));
+  // The open group's header folds its pages away (arrow up) and opens them again (arrow down).
+  const [foldedGroup, setFoldedGroup] = useState<string | null>(null);
+  useEffect(() => setFoldedGroup(null), [activeGroup.id]);
+  const clickGroup = (group: AdminGroup) => {
+    if (group.id === activeGroup.id) setFoldedGroup((current) => (current === group.id ? null : group.id));
+    else openGroup(group);
+  };
 
   // The name beside an icon, shown at once on hover or keyboard focus.
   const tip = 'pointer-events-none absolute left-full top-1/2 z-50 ml-4 hidden -translate-y-1/2 whitespace-nowrap border-2 border-gold bg-panel px-2 py-1 text-[10px] font-black uppercase tracking-wider text-ink shadow-lux group-hover/tip:block group-focus-visible/tip:block';
   /** The groups, with the open group's pages under it. `compact`: the mobile drawer. `iconOnly`: the folded sidebar. */
   const menu = (compact: boolean, iconOnly = false) => ADMIN_GROUPS.map((group) => {
     const open = group.id === activeGroup.id;
+    const showPages = open && foldedGroup !== group.id;
     const Icon = group.icon;
     const badge = badgeOf(group);
     if (iconOnly) {
@@ -158,7 +166,7 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
     }
     return (
       <div key={group.id} className="space-y-1">
-        <button type="button" onClick={() => openGroup(group)} aria-expanded={open}
+        <button type="button" onClick={() => clickGroup(group)} aria-expanded={showPages}
           className={`btn-tactile w-full ${compact ? 'min-h-[42px] py-2' : 'min-h-[44px] py-2.5'} px-3 flex items-center justify-between border text-left cursor-pointer transition-all ${open
             ? 'bg-obsidian text-gold border-line font-black shadow-lux-gold'
             : 'bg-canvas text-neutral-700 border-neutral-300 hover:border-line hover:bg-neutral-100'}`}>
@@ -170,10 +178,10 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
             {badge !== undefined && (
               <span className={`text-[9px] font-mono px-1.5 py-0.5 ${open ? 'bg-gold text-on-gold font-black' : 'bg-neutral-200 text-neutral-700 font-bold'}`}>{badge}</span>
             )}
-            {open ? <ChevronDown className="w-3.5 h-3.5 text-gold" /> : <ChevronRight className="w-3.5 h-3.5 text-neutral-400" />}
+            {open ? (showPages ? <ChevronDown className="w-3.5 h-3.5 text-gold" /> : <ChevronUp className="w-3.5 h-3.5 text-gold" />) : <ChevronRight className="w-3.5 h-3.5 text-neutral-400" />}
           </span>
         </button>
-        {open && (
+        {showPages && (
           <div className="ml-4 space-y-1 border-l-2 border-gold/40 pl-2">
             {group.pages.map((page) => {
               const PageIcon = page.icon;

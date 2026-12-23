@@ -23,6 +23,8 @@ interface PackageDetailsModalProps {
   preview?: boolean;
   /** Photo URLs to show instead of the saved ones (the preview's unsaved photos). */
   photoUrls?: string[];
+  /** The add-ons (makeup, grooming) this package gives free, with who gets each one, shown with its free extras. */
+  freeServices?: { name: string; gender: 'male' | 'female' | 'both' }[];
 }
 
 /** Wide enough to put the photos beside the title (the sm breakpoint). */
@@ -74,6 +76,7 @@ export const PackageDetailsModal: React.FC<PackageDetailsModalProps> = ({
   onPicksChange,
   preview = false,
   photoUrls,
+  freeServices = [],
 }) => {
   const wide = useWide();
   useEffect(() => {
@@ -90,7 +93,8 @@ export const PackageDetailsModal: React.FC<PackageDetailsModalProps> = ({
   const exchanged = new Set(exchanges.map((g) => g.replaces!.toLowerCase()));
   const hasShoot = !!(s.shots || s.poses.length || exchanges.length);
   const hasPrints = !!(s.frame || s.prints || s.printPoses.length || s.loosePrints.length);
-  const nothing = !hasShoot && !hasPrints && !s.sections.length && !s.freebies.length;
+  const freeCount = s.freebies.length + freeServices.length;
+  const nothing = !hasShoot && !hasPrints && !s.sections.length && !freeCount;
   const large = photoUrls ?? packagePhotoUrls(pkg, 'large');
   const full = photoUrls ?? packagePhotoUrls(pkg, 'full');
   const gallery = large.length > 0 && <PhotoGallery photos={large} fullPhotos={full} alt={pkg.name || 'Package'} />;
@@ -137,14 +141,14 @@ export const PackageDetailsModal: React.FC<PackageDetailsModalProps> = ({
               <X className="w-4 h-4" />
             </button>
           </div>
-          {(s.prints > 0 || s.pick > 0 || s.freebies.length > 0 || s.frame) && (
+          {(s.prints > 0 || s.pick > 0 || freeCount > 0 || s.frame) && (
             // One row whatever the count (2–4 tiles), so a phone never wraps them onto a second line.
             <div className="mt-3 grid gap-1 sm:gap-2"
-              style={{ gridTemplateColumns: `repeat(${[s.frame, s.prints > 0, s.shots, s.freebies.length > 0].filter(Boolean).length || 1}, minmax(0, 1fr))` }}>
+              style={{ gridTemplateColumns: `repeat(${[s.frame, s.prints > 0, s.shots, freeCount > 0].filter(Boolean).length || 1}, minmax(0, 1fr))` }}>
               {s.frame && <Stat icon={Frame} value="1" label="Frame" />}
               {s.prints > 0 && <Stat icon={Printer} value={s.prints} label="Prints" />}
               {s.shots && <Stat icon={Camera} value={s.pick || '∞'} label={s.pick ? 'Shots you pick' : 'Shots'} />}
-              {s.freebies.length > 0 && <Stat icon={Gift} value={s.freebies.length} label="Free extras" />}
+              {freeCount > 0 && <Stat icon={Gift} value={freeCount} label="Free extras" />}
             </div>
           )}
           {pkg.description && <p className="mt-3 text-xs font-sans leading-relaxed text-neutral-600">{pkg.description}</p>}
@@ -237,10 +241,19 @@ export const PackageDetailsModal: React.FC<PackageDetailsModalProps> = ({
             </section>
           )}
 
-          {s.freebies.length > 0 && (
+          {freeCount > 0 && (
             <section>
-              <Heading icon={Gift} title="Free" aside={`${s.freebies.length} extra${s.freebies.length === 1 ? '' : 's'}`} />
+              <Heading icon={Gift} title="Free" aside={`${freeCount} extra${freeCount === 1 ? '' : 's'}`} />
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                {freeServices.map(({ name, gender: who }) => (
+                  <div key={name + who} className="flex items-start gap-2 p-2 bg-gold-wash border border-gold/40 text-neutral-800">
+                    <Gift className="w-4 h-4 text-gold shrink-0 mt-0.5" />
+                    <span className="text-xs font-semibold leading-relaxed font-sans">
+                      {name}
+                      {who !== 'both' && <span className="block text-[11px] font-normal text-neutral-700">{who === 'male' ? 'For male clients' : 'For female clients'}</span>}
+                    </span>
+                  </div>
+                ))}
                 {s.freebies.map((item, idx) => {
                   const choice = s.options.find((g) => g.freebie && g.name === item.slice(0, 60));
                   return (

@@ -174,10 +174,14 @@ export function lessDiscountLabel(reg: Registration): string {
  * MUA charges on the order: makeup services and shared MUA items (the automatic Wardrobe add-on).
  * The studio collects them with the rest of the order and pays the MUA team, so receipts list them apart.
  */
-export function orderMuaExtras(reg: Registration): [string, number][] {
+/** The order has an add-on that comes free with its package: the customer copy leaves out the Studio / MUA split, which would read as a charge. */
+export const hasFreeAddOn = (reg: Registration) => getRegistrationAddOns(reg.add_ons).some((item) => item.included);
+
+/** A third element `true` = free with the package: its value is in the MUA part, but it is printed as FREE. */
+export function orderMuaExtras(reg: Registration): [string, number, boolean?][] {
   return getRegistrationAddOns(reg.add_ons)
     .filter((item) => item.revenue_category === 'mua')
-    .map((item): [string, number] => [item.name, item.amount]);
+    .map((item): [string, number, boolean?] => (item.included ? [`${item.name} (free with package)`, item.amount, true] : [item.name, item.amount]));
 }
 
 /** The order's Studio and MUA parts at their sold prices, before any discount (pesos; they add up to the original billed). */

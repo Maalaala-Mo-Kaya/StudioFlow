@@ -982,14 +982,16 @@ test('backup: an exported price list (Excel, CSV or Word) restores the catalog i
     revenue_category: 'studio', photo_selection_limit: 2, tagline: 'with 10x12 CLASSIC frame', structure });
   await source.collection('packages').create({ code: 'OLD-TEXT', name: 'Old text package', amount: 999, is_active: false, revenue_category: 'studio',
     inclusions: ['Soft copies', 'Toga'], freebies: ['Free raw copies'] });
-  await source.collection('add_ons').create({ code: 'MUA', name: 'Hair and makeup', amount: 500, revenue_category: 'mua', requires_mua: true, is_active: true });
+  const muaAddOn = await source.collection('add_ons').create({ code: 'MUA', name: 'Hair and makeup', amount: 500, revenue_category: 'mua', requires_mua: true, is_active: true });
+  // A package with makeup free: its free list is restored after the add-ons exist.
+  await source.collection('packages').create({ code: 'FREE-MU', name: 'Package with free makeup', amount: 1500, is_active: true, revenue_category: 'studio', free_add_ons: [muaAddOn.id] });
 
   const snapshot = async (pb) => {
     // Empty "offered to" means both for items and school for packages: compare the meaning.
     const items = (await pb.collection('catalog_items').getFullList({ sort: 'name' })).map((i) => [i.name, i.category, i.amount, i.client_kind || 'both', i.is_active]);
     const packages = (await pb.collection('packages').getFullList({ sort: 'code' })).map((x) => ({
       code: x.code, name: x.name, amount: x.amount, active: x.is_active, kind: x.client_kind || 'school', revenue: x.revenue_category, limit: x.photo_selection_limit,
-      tagline: x.tagline, inclusions: x.inclusions, freebies: x.freebies,
+      tagline: x.tagline, inclusions: x.inclusions, freebies: x.freebies, free: x.free_add_ons,
       options: x.option_groups.map((g) => [g.name, g.replaces, g.freebie, g.choices.map((c) => [c.label, c.for, c.items])]),
     }));
     const addOns = (await pb.collection('add_ons').getFullList({ sort: 'name' })).map((a) => [a.name, a.code, a.amount, a.is_active, a.revenue_category, a.requires_mua, !!a.catalog_item]);

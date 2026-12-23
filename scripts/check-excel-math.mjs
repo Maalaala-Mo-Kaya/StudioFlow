@@ -214,6 +214,16 @@ async function run() {
   await confirm(h, { pay: 'part' });
   // I: no discount, unpaid (balance only).
   await register(studio, [print]);
+  // J: a package with free makeup (its value is carved out of the package price into the MUA part), 10% off
+  // the Studio part only, a downpayment and then the balance.
+  const freePkg = await create('packages', { code: 'XL-FREE', name: 'Free makeup', amount: 2500, is_active: true, revenue_category: 'studio', free_add_ons: [makeup.id] });
+  const j = await register(freePkg, [makeup]);
+  await confirm(j, { percentage: 10, pay: 'initial' });
+  await payBalance(j);
+  const jNow = await get(j);
+  if (jNow.total_amount !== 2295 || jNow.revenue_terms?.mua !== 45000 || jNow.revenue_terms?.studio !== 184500) {
+    fail('case J', `total ${jNow.total_amount}, terms ${JSON.stringify(jNow.revenue_terms)}; expected ₱2,295 with MUA ₱450 and Studio ₱1,845 after the discount`);
+  }
 
   // Expenses: two counted (one with centavos, from the cashier's drawer), one voided (listed, not counted).
   const categories = (await send(records('expense_categories') + '?perPage=100&sort=sort', { token: admin })).items;
@@ -431,16 +441,16 @@ async function run() {
       const total = muaRows.findIndex((row) => row?.[4] === 'TOTAL MUA');
       const get = (text) => num(value('MUA & SHARES', total, head.findIndex((cell) => String(cell ?? '').startsWith(text))));
       const [billed, collected, toCollect, share, team] = ['MUA BILLED', 'MUA COLLECTED', 'MUA STILL', 'STUDIO SHARE', 'MUA TEAM'].map(get);
-      // Makeup (₱450, studio share ₱90) is on cases C and D.
-      if (!near(billed, 900)) fail(label, `MUA billed is ${billed}, expected 900`);
-      if (!near(share, 180)) fail(label, `studio share is ${share}, expected 180 (2 × ₱90)`);
-      if (!near(team, 720)) fail(label, `MUA team share is ${team}, expected 720`);
+      // Makeup (₱450, studio share ₱90) is on cases C, D and J (J's is free with the package: its value still counts).
+      if (!near(billed, 1350)) fail(label, `MUA billed is ${billed}, expected 1350`);
+      if (!near(share, 270)) fail(label, `studio share is ${share}, expected 270 (3 × ₱90)`);
+      if (!near(team, 1080)) fail(label, `MUA team share is ${team}, expected 1080`);
       // SHARES BY ADD-ON (its own sheet): the total share matches the MUA page.
       const shareRows = sheets['SHARES BY ADD-ON'];
       const shareCheck = shareRows ? shareRows.findIndex((row) => String(row?.[1] ?? '').startsWith('Check: STUDIO SHARE')) : -1;
       if (shareCheck < 0 || !near(num(value('SHARES BY ADD-ON', shareCheck, 6)), 0)) fail(label, 'SHARES BY ADD-ON check is missing or not 0');
       if (muaRows.some((row) => String(row?.[4] ?? '') === 'STUDIO SHARE BY MUA ADD-ON')) fail(label, 'the share table is still on the MUA page');
-      // MUA BY ARTIST: case D's makeup was done by Excel Artist (₱450, studio share ₱90); case C's is not done yet.
+      // MUA BY ARTIST: case D's makeup was done by Excel Artist (₱450, studio share ₱90); cases C and J are not done yet.
       const whoRows = sheets['MUA BY ARTIST'];
       if (!whoRows) fail(label, 'missing the MUA BY ARTIST sheet');
       else {
@@ -453,7 +463,7 @@ async function run() {
           if (!near(got(artist, 6), 450) || !near(got(artist, 7), 90) || !near(got(artist, 8), 360)) {
             fail(label, `Excel Artist: billed ${got(artist, 6)}, share ${got(artist, 7)}, theirs ${got(artist, 8)}; expected 450 / 90 / 360`);
           }
-          if (!near(got(waitingRow, 6), 450)) fail(label, `Not done yet is ${got(waitingRow, 6)}, expected 450`);
+          if (!near(got(waitingRow, 6), 900)) fail(label, `Not done yet is ${got(waitingRow, 6)}, expected 900`);
         }
         const check = whoRows.findIndex((row) => String(row?.[0] ?? '').startsWith('Check: BILLED'));
         if (check < 0 || !near(num(value('MUA BY ARTIST', check, 6)), 0)) fail(label, 'MUA BY ARTIST check is missing or not 0');
@@ -475,7 +485,7 @@ async function run() {
   }
 
   // ---- Studio share on the Audit Export ------------------------------------------------------
-  // The same ₱180 as the Owner master list, also for orders sold before the share was saved on them.
+  // The same ₱270 as the Owner master list, also for orders sold before the share was saved on them.
   const unshared = registrations.map((reg) => ({ ...reg,
     add_ons: (reg.add_ons ?? []).map(({ studio_share: _share, ...item }) => item) }));
   for (const [label, rows] of [['Audit studio share', registrations], ['Audit studio share, older orders', unshared]]) {
@@ -483,7 +493,7 @@ async function run() {
     const { value, sheets } = await recalculate(label, buildAuditWorkbook(audit, { label: 'All time' }));
     const total = sheets.MUA.findIndex((row) => String(row?.[5] ?? '').startsWith('TOTAL ('));
     const share = num(value('MUA', total, 11));
-    if (!near(share, 180)) fail(label, `MUA sheet studio share is ${share}, expected 180 (2 × ₱90)`);
+    if (!near(share, 270)) fail(label, `MUA sheet studio share is ${share}, expected 270 (3 × ₱90)`);
   }
 
   // ---- Audit Export --------------------------------------------------------------------------
