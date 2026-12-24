@@ -116,7 +116,7 @@ export function SchoolMode({ value, schools, levels, openSchoolIds, walkinEnable
           <div className="min-w-40 flex-1">
             <div className="text-xs font-black uppercase text-ink">Also show Walk-in at the kiosk</div>
             <p className="m-0 text-[11px] text-neutral-600">
-              {walkinEnabled ? 'Off: the kiosk is for these schools only. The staff Registration page follows this too.'
+              {walkinEnabled ? (mode.walkin ? 'On: the Walk-in card shows next to the schools.' : 'Off: the kiosk is for these schools only. The staff Registration page follows this too.')
                 : 'Walk-in clients are switched off below, so there is nothing to show.'}
             </p>
           </div>
