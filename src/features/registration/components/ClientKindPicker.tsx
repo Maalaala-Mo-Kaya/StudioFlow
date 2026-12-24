@@ -26,7 +26,12 @@ export const StartPicker: React.FC<{
       {onChangeSchool && <button type="button" onClick={onChangeSchool} className="ml-2 cursor-pointer font-bold underline">Change school</button>}
     </p>
     <div {...validationProps('client_kind', errors.client_kind)} role="radiogroup" aria-labelledby="sec-start" tabIndex={-1}
-      className={`mx-auto grid max-w-4xl gap-3 sm:gap-4 outline-none ${choices.length >= 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+      className={`mx-auto grid gap-3 sm:gap-4 outline-none ${
+        // Four or five cards (schools and Walk-in): two or three a row on a tablet held upright, one row when wide,
+        // so none drops below the first screen alone.
+        choices.length === 4 ? 'max-w-4xl sm:grid-cols-2 lg:max-w-6xl lg:grid-cols-4'
+          : choices.length === 5 ? 'max-w-4xl sm:grid-cols-3 lg:max-w-6xl lg:grid-cols-5'
+          : `max-w-4xl ${choices.length >= 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}`}>
       {choices.map((choice) => {
         const selected = value === choice.id;
         const Icon = choice.kind === 'walkin' ? Camera : choice.level === 'shs' ? School : GraduationCap;
