@@ -4360,6 +4360,9 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     const dropped = await create('packages', { code: 'INC-DROP', name: 'Stale free list', amount: 500, is_active: false, revenue_category: 'studio', free_add_ons: ['nope', groom.id] });
     assert.deepEqual(dropped.free_add_ons, [groom.id]);
     await send(records('packages'), { method: 'POST', token: admin, status: 400, body: { code: 'INC-LOW', name: 'Too cheap', amount: 100, is_active: false, revenue_category: 'studio', free_add_ons: [glam.id] } });
+    // Raising a free add-on's price above a package that gives it free is refused (its value comes out of the package price).
+    await send(records('add_ons', glam.id), { method: 'PATCH', token: admin, status: 400, body: { amount: 3500 } });
+    await send(records('add_ons', glam.id), { method: 'PATCH', token: admin, body: { amount: 160 } });
     // The counter adds the free add-on later: still free, the total does not move.
     const later = await register(free, []);
     assert.equal(later.total_amount, 3000);

@@ -402,6 +402,14 @@ const checkCatalogPrice = (e) => {
     else if (share > amount) throw new BadRequestError("The studio share can't be more than the add-on's price.");
     else e.record.set("studio_share", Math.round(share * 100) / 100);
   }
+  // A package's free add-on is carved out of the package price (studio_pricing.cleanFreeAddOns): raising
+  // the add-on's price above such a package would make its new orders' revenue negative (all unallocated).
+  if (table === "add_ons" && e.record.id && e.record.getString("revenue_category") === "mua") {
+    const low = arrayOf(new DynamicModel({ name: "" }));
+    e.app.db().newQuery("SELECT name FROM packages WHERE free_add_ons LIKE {:like} AND amount < {:price} LIMIT 1")
+      .bind({ like: `%"${e.record.id}"%`, price: amount }).all(low);
+    if (low.length) throw new BadRequestError(`"${low[0].name}" gives this add-on free and costs less than ${amount}. Raise the package price first, or take the add-on off it.`);
+  }
   // Which clients an add-on is for: only an MUA add-on, or the automatic no-makeup add-on (a male and a
   // female one), can be limited to one gender.
   if (table === "add_ons" && e.record.collection().fields.getByName("gender")) {
