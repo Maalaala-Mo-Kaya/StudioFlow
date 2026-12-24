@@ -163,7 +163,10 @@ function SchoolModeModal({ mode, schools, levels, saving, onSave, onClose }: Rea
       const { [school.id]: _gone, ...rest } = current;
       return ticked ? rest : { ...rest, [school.id]: kindsOfSchool(school, levels).map((kind) => kind.key) };
     });
-    if (!ticked && kindsOfSchool(school, levels).length) setEditing(school);
+    // One level is filled in for the client, so its popup opens only to warn that the level has no package yet.
+    const kinds = kindsOfSchool(school, levels);
+    const noPackage = !!offer && kinds.length === 1 && packagesOfSchoolLevel(offer.packages, school, kinds[0].key).length === 0;
+    if (!ticked && (kinds.length > 1 || noPackage)) setEditing(school);
   };
   const toggleLevel = (school: Organization, key: string) => setPicked((current) => {
     const list = current[school.id] ?? [];
