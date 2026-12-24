@@ -232,6 +232,11 @@ export function useRegistrationForm() {
     ? addOnsList.filter((item) => [clientKind, 'both'].includes(item.client_kind || 'both') && forClientLevel(item)
       && offeredToSchool(item, clientKind, schoolOf(selectedOrgId), false))
     : [];
+  // For the package cards only: while the level isn't known yet, an add-on for some levels still counts when one of them exists.
+  const shownAnyGender = !clientKind || addOnLevel ? kindAddOnsAnyGender
+    : addOnsList.filter((item) => [clientKind, 'both'].includes(item.client_kind || 'both')
+      && offeredToSchool(item, clientKind, schoolOf(selectedOrgId), false)
+      && (clientKind === 'school' || !packageLevels(item).length));
   const kindAddOns = kindAddOnsAnyGender.filter((item) => [gender, 'both'].includes(item.gender || 'both'));
   const selectedPackage = kindPackages.find((pkg) => pkg.id === selectedPackageId);
   const { manualAddOns, selected, defaultAddOn, requiresMua: asksLook, totalAmount } =
@@ -634,7 +639,7 @@ export function useRegistrationForm() {
     packages: kindPackages,
     addOnsList: manualAddOns,
     offeredAddOns: kindAddOns,
-    offeredAnyGender: kindAddOnsAnyGender,
+    offeredAnyGender: shownAnyGender,
     defaultAddOn,
     catalogError,
     refreshCatalog,
