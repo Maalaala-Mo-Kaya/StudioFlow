@@ -284,7 +284,7 @@ export const RegisterPage: React.FC = () => {
             onSubmit={(event) => { if (isLast) void form.handleSubmit(event); else { event.preventDefault(); next(); } }}
             className="animate-enter-delay-1 bg-panel border-2 border-line shadow-lux"
           >
-            <div className="p-5 sm:p-8 space-y-8">
+            <div className="p-5 sm:p-8 flat:p-2 space-y-8">
               {/* ① One tap: a school level (College, Senior High…) or walk-in; the packages for it come
                   next. The terms are agreed to on the last step, above the signature. */}
               {current === 'start' && (
