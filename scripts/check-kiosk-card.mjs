@@ -1,0 +1,79 @@
+// Browser check of the kiosk package card: a package whose free makeup is made for one school level
+// must show "Free hair & makeup" before the client's level is known. Throwaway PocketBase (temp dir,
+// port 8097) + the kiosk dev server (port 5184) + headless Chromium (Playwright). Run: npm run check:kiosk
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdtemp, rm, mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
+import { chromium } from 'playwright';
+
+const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
+const home = await mkdtemp(join(tmpdir(), 'studioflow-kiosk-'));
+const pbPort = 8097, webPort = 5184, host = `http://127.0.0.1:${pbPort}`;
+const flags = ['--dir', join(home, 'db'), '--hooksDir', join(repo, 'pb_hooks'), '--migrationsDir', join(repo, 'pb_migrations')];
+const env = { ...process.env, STUDIOFLOW_PHOTOS_ROOT: join(home, 'photos') };
+const children = [];
+let failed = false;
+async function up(url) { for (let i = 0; i < 100; i++) { if (await fetch(url).then((r) => r.ok).catch(() => false)) return; await delay(300); } throw new Error('not up: ' + url); }
+try {
+  await mkdir(join(home, 'public'));
+  execFileSync(join(repo, 'pocketbase.exe'), ['superuser', 'upsert', 'kiosk@example.test', 'kiosk-check-pass', ...flags], { env });
+  children.push(spawn(join(repo, 'pocketbase.exe'), ['serve', '--http', `127.0.0.1:${pbPort}`, '--publicDir', join(home, 'public'), ...flags], { env, windowsHide: true }));
+  await up(host + '/api/health');
+  const token = (await (await fetch(host + '/api/collections/_superusers/auth-with-password', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ identity: 'kiosk@example.test', password: 'kiosk-check-pass' }),
+  })).json()).token;
+  // The seeded admin account signs in to use the admin-only course route.
+  const adminToken = (await (await fetch(host + '/api/collections/users/auth-with-password', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ identity: 'admin', password: 'password123' }),
+  })).json()).token;
+  const create = async (collection, body) => {
+    const res = await fetch(`${host}/api/collections/${collection}/records`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: token }, body: JSON.stringify(body) });
+    const json = await res.json();
+    if (!res.ok) throw new Error(`${collection}: ${JSON.stringify(json)}`);
+    return json;
+  };
+  const school = await create('organizations', { code: 'KIOSK', name: 'Kiosk Academy', is_active: true });
+  for (const [name, code] of [['College', 'KCHK'], ['Senior High School', 'KSHS']]) {
+    const level = await create('levels', { organization: school.id, name });
+    const res = await fetch(host + '/api/studioflow/school-courses', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: adminToken },
+      body: JSON.stringify({ schoolId: school.id, levelId: level.id, name: 'Kiosk Course ' + code, code }),
+    });
+    if (res.status !== 201) throw new Error('school-courses: ' + await res.text());
+  }
+  const makeup = await create('add_ons', { code: 'COL-MU', name: 'College makeup', amount: 150, is_active: true, revenue_category: 'mua', requires_mua: true, levels: ['college'] });
+  const pkg = await create('packages', { code: 'FREE-PKG', name: 'Free Makeup Package', amount: 2000, is_active: true, revenue_category: 'studio', client_kind: 'school', free_add_ons: [makeup.id] });
+  await create('packages', { code: 'PLAIN-PKG', name: 'Plain Package', amount: 1500, is_active: true, revenue_category: 'studio', client_kind: 'school' });
+
+  children.push(spawn('npx', ['vite', '--mode', 'kiosk', '--port', String(webPort), '--strictPort', '--host', '127.0.0.1'], {
+    cwd: repo, shell: true, windowsHide: true, env: { ...process.env, VITE_CLIENT_PORT: String(pbPort) },
+  }));
+  await up(`http://127.0.0.1:${webPort}/`);
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+  await page.goto(`http://127.0.0.1:${webPort}/`);
+  // Step 1 may need a tap on the School card; with one card the step is skipped.
+  const card = page.getByText('Free Makeup Package').first();
+  if (!(await card.isVisible().catch(() => false))) await page.getByText(/school|graduation/i).first().click().catch(() => {});
+  await card.waitFor({ timeout: 15000 });
+  const free = page.getByText('Free hair & makeup');
+  const plain = page.getByText('Plain Package').first();
+  await plain.waitFor({ timeout: 5000 });
+  const count = await free.count();
+  await page.screenshot({ path: join(home, 'kiosk-card.png') });
+  console.log(count === 1 ? 'PASS: exactly one card (Free Makeup Package) shows "Free hair & makeup" before the level is known.' : `FAIL: ${count} cards show "Free hair & makeup" (expected 1).`);
+  console.log('Screenshot kept at ' + join(home, 'kiosk-card.png'));
+  failed = count !== 1;
+  await browser.close();
+} catch (error) {
+  console.error(error);
+  failed = true;
+} finally {
+  for (const child of children) { try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { /* gone */ } }
+  await delay(500);
+  if (!failed) await rm(home, { recursive: true, force: true }).catch(() => {});
+}
+process.exit(failed ? 1 : 0);

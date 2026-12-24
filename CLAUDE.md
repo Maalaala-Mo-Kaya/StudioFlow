@@ -27,6 +27,7 @@ npm run test:balances  # school balance sheet (balanceSheet.ts): grouping, filte
 npm run test:receipts  # printed balances after a void or unvoid (receipts/paymentBalances.ts)
 npm run test:queue     # Photo Floor Waiting Queue order: a re-shot client goes behind the day's clients (photographer/queueFilters.ts)
 npm run test:autosend  # Auto-send rules (autoSend/engine.ts) against an in-memory folder and a fake server
+npm run check:kiosk    # browser check (Playwright, headless Chromium; first time: npx playwright install chromium): throwaway PocketBase :8097 + kiosk dev server :5184; the package card says "Free hair & makeup" before the client's level is known
 npm run check:excel    # Excel math check: builds every export from a temp server on :8099 and recalculates it (-- --verbose)
 npm run check:filing   # filing speed: 800 shots into one client must not get slower as its folder grows (-- <count>)
 npm run test:gateway   # what the client port forwards / refuses (fake upstream)
