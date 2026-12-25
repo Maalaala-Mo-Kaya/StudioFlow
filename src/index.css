@@ -14,7 +14,10 @@
 @custom-variant tight (@media (max-width: 639px) and (max-height: 860px));
 @custom-variant squat (@media (min-width: 640px) and (max-height: 760px));
 /* A phone held sideways (about 390 px tall): the kiosk's first step shows its choices as compact rows. */
-@custom-variant flat (@media (max-height: 520px));
+@custom-variant flat {
+  @media (max-height: 520px) { @slot; }
+  @media (max-width: 400px) and (max-height: 700px) { @slot; }
+}
 
 @layer components {
   .studio-data-table > thead > tr {

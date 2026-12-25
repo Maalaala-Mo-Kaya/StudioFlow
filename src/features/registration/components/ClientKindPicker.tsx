@@ -26,7 +26,7 @@ export const StartPicker: React.FC<{
       {onChangeSchool && <button type="button" onClick={onChangeSchool} className="ml-2 cursor-pointer font-bold underline">Change school</button>}
     </p>
     <div {...validationProps('client_kind', errors.client_kind)} role="radiogroup" aria-labelledby="sec-start" tabIndex={-1}
-      className={`mx-auto grid gap-3 sm:gap-4 flat:gap-2 flat:grid-cols-2 outline-none ${
+      className={`mx-auto grid gap-3 sm:gap-4 flat:gap-2 flat:min-[420px]:grid-cols-2 outline-none ${
         // Four or five cards (schools and Walk-in): two or three a row on a tablet held upright, one row when wide,
         // so none drops below the first screen alone.
         choices.length === 4 ? 'max-w-4xl sm:grid-cols-2 lg:max-w-6xl lg:grid-cols-4'
@@ -47,7 +47,7 @@ export const StartPicker: React.FC<{
             </span>
             {/* A row on phones, so every choice is on the screen; a tall card from sm up. */}
             <span className="flex min-w-0 flex-1 flex-col sm:contents flat:flex">
-              <span className="text-base sm:text-xl flat:text-[13px] flat:leading-tight font-black uppercase tracking-wide text-ink">{choice.title}</span>
+              <span className="text-base sm:text-xl flat:text-[13px] flat:leading-tight flat:line-clamp-2 font-black uppercase tracking-wide text-ink">{choice.title}</span>
               <span className="text-xs sm:text-sm flat:text-[11px] flat:leading-tight flat:line-clamp-1 text-neutral-600">{choice.hint}</span>
             </span>
             <ArrowRight className="size-5 shrink-0 text-gold sm:hidden flat:block" aria-hidden="true" />
