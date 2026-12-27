@@ -115,7 +115,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
   });
   /** The package open in the builder: a package, 'new', or none. */
   // "New package for this school" from Schools & Courses: the builder opens at once with the school filled in.
-  const [preset] = useState<{ school: string; levels: string[] } | null>(() => {
+  const [preset, setPreset] = useState<{ school: string; levels: string[] } | null>(() => {
     try {
       const raw = sessionStorage.getItem(NEW_PACKAGE_FOR);
       sessionStorage.removeItem(NEW_PACKAGE_FOR);
@@ -334,7 +334,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
             <PackageBuilder key={building === 'new' ? `new-${copying?.id ?? ''}` : building.id} items={catalogItems} sets={itemPackages} packages={packages} addOns={addOns}
               levelKinds={levelKinds} levels={levels} organizations={organizations} template={building === 'new' ? copying : null} preset={building === 'new' && !copying ? preset : null}
               pkg={building === 'new' ? null : building} onSave={onSavePackage} onSaveItem={onSaveCatalogItem} onSavePose={onSaveItemPackage}
-              onClose={() => setBuilding(null)} />
+              onClose={() => { setBuilding(null); setPreset(null); }} />
           )}
           <PackageCatalog packages={packages} organizations={organizations} addOns={addOns} onCreate={() => { setCopying(null); setBuilding('new'); }}
             onCopy={(pkg) => { setCopying(pkg); setBuilding('new'); }}

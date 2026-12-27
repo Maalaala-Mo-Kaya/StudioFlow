@@ -5,9 +5,9 @@ import { useWorkflowData } from '../../../hooks/useWorkflowData';
 import type { Level, Organization, StudioSettings } from '../../../types';
 import { levelKey, levelKindsOf, packageLevels } from '../../../utils/levelKinds';
 import { availableKinds, type RegistrationConfiguration } from '../../registration/registrationDraft';
-import { levelsOnStart, startChoices } from '../../registration/startChoices';
+import { levelsOnStart, packagesOfSchool, startChoices } from '../../registration/startChoices';
 import { SchoolMode } from './SchoolMode';
-import { offeredToSchool } from '../../../utils/schoolOffer';
+import { modeLevels, offeredToSchool } from '../../../utils/schoolOffer';
 
 interface Props {
   settings: StudioSettings;
@@ -50,20 +50,29 @@ export function KioskClientsPanel({ settings, schoolEnabled, walkinEnabled, savi
   const levelsOff = Array.isArray(settings.kiosk_levels_off) ? settings.kiosk_levels_off : [];
   const onCount = kinds.filter((kind) => !levelsOff.includes(kind.key)).length;
 
-  const byLevel = catalog ? levelsOnStart(catalog.levelKinds ?? [], catalog.packages) : false;
-  const choices = catalog
-    ? startChoices(availableKinds(catalog), catalog.levelKinds ?? [], byLevel,
-      { packages: catalog.packages, sessionTypes: catalog.sessionTypes.length })
-    : [];
+  // The kiosk's own first-step rules (RegisterPage): a school's level kinds and packages once it is known.
+  const todayOpen = catalog?.kioskSchools ? catalog.organizations : [];
+  const cardsOf = (school: Organization | undefined, types = availableKinds(catalog)) => {
+    if (!catalog) return [];
+    const levelKinds = (catalog.levelKinds ?? []).filter((kind) => !school
+      || catalog.levels.some((level) => level.organization === school.id && levelKey(level.name) === kind.key));
+    const packages = packagesOfSchool(catalog.packages, school);
+    return startChoices(types, levelKinds, levelsOnStart(levelKinds, packages), { packages, sessionTypes: catalog.sessionTypes.length });
+  };
+  // Several schools: the first screen asks which, and a school with nothing to buy has no card.
+  const schoolCards = todayOpen.length > 1 && availableKinds(catalog).includes('school')
+    ? todayOpen.filter((school) => cardsOf(school, ['school']).length > 0) : [];
+  const choices = todayOpen.length > 1
+    ? [...(schoolCards.length ? [{ kind: 'school' as const, title: schoolCards.map((school) => school.code || school.name).join(' · ') }] : []),
+      ...cardsOf(undefined).filter((choice) => choice.kind === 'walkin')]
+    : cardsOf(todayOpen[0]);
   const schoolPackages = (catalog?.packages ?? []).filter((pkg) => ['school', 'both'].includes(pkg.client_kind || 'school'));
   const openLevels = new Set((catalog?.levels ?? []).map((level) => level.id));
 
-  const todayOpen = catalog?.kioskSchools ? catalog.organizations : [];
   const summary = !catalog ? (error || 'Checking the kiosk…')
-    : todayOpen.length > 1 ? `First screen asks which school: ${todayOpen.map((school) => school.code || school.name).join(' · ')}${
-      choices.some((choice) => choice.kind === 'walkin') ? ' · Walk-in' : ''}`
+    : schoolCards.length ? `First screen asks which school: ${choices.map((choice) => choice.title).join(' · ')}`
     : !choices.length ? 'Nothing to choose: clients cannot register. Check the packages, courses and session types.'
-      : choices.length === 1 ? `Skips the first screen and goes straight to ${choices[0].title}.`
+      : choices.length === 1 && todayOpen.length <= 1 ? `Skips the first screen and goes straight to ${choices[0].title}.`
         : `First screen shows: ${choices.map((choice) => choice.title).join(' · ')}`;
 
   const modeHidesWalkin = !!catalog?.kioskSchools && !settings.kiosk_schools?.walkin;
@@ -107,7 +116,8 @@ export function KioskClientsPanel({ settings, schoolEnabled, walkinEnabled, savi
 
       {schoolEnabled && schoolData && (
         <SchoolMode value={settings.kiosk_schools} schools={schoolData.schools} levels={schoolData.levels} walkinEnabled={walkinEnabled}
-          openSchoolIds={catalog ? catalog.organizations.map((school) => school.id) : null}
+          openSchoolIds={catalog ? (todayOpen.length > 1 ? schoolCards : catalog.organizations).map((school) => school.id) : null}
+          levelsOff={levelsOff} packages={catalog?.packages}
           saving={saving} onSave={(next, message) => save({ kiosk_schools: next }, message)} />
       )}
 
@@ -133,11 +143,13 @@ export function KioskClientsPanel({ settings, schoolEnabled, walkinEnabled, savi
                   {kinds.map((kind) => {
                     const levels = activeLevels.filter((level) => levelKey(level.name) === kind.key);
                     const schools = shownSchools.filter((school) => levels.some((level) => level.organization === school.id));
+                    // The schools that take this level: School mode's own list for a school wins over the switch.
+                    const taking = schools.filter((school) => modeLevels([kind.key], settings.kiosk_schools?.levels?.[school.id], levelsOff).length > 0);
                     const packages = schoolPackages.filter((pkg) => (!packageLevels(pkg).length || packageLevels(pkg).includes(kind.key))
-                      && schools.some((school) => offeredToSchool(pkg, 'school', school, true))).length;
+                      && taking.some((school) => offeredToSchool(pkg, 'school', school, true))).length;
                     const on = !levelsOff.includes(kind.key);
                     const listed = (catalog?.levelKinds ?? []).some((item) => item.key === kind.key);
-                    const state = !on ? 'Off' : !catalog ? '…'
+                    const state = !taking.length ? (on ? 'Off in School mode' : 'Off') : !catalog ? '…'
                       : !listed ? 'Hidden: nothing added yet' : !packages ? 'No package for it' : 'Shown';
                     const last = on && onCount === 1;
                     // Each school with this level, by code; its own wording only when it differs from the row's.
@@ -148,7 +160,7 @@ export function KioskClientsPanel({ settings, schoolEnabled, walkinEnabled, savi
                         id: school.id,
                         code: school.code || school.name,
                         other: other.join(', '),
-                        empty: on && !!catalog && !own.some((level) => openLevels.has(level.id)),
+                        empty: taking.includes(school) && !!catalog && !own.some((level) => openLevels.has(level.id)),
                       };
                       // With many schools the line stays short: the ones to look at come first.
                     }).sort((a, b) => Number(b.empty) - Number(a.empty) || Number(!!b.other) - Number(!!a.other));
@@ -171,10 +183,10 @@ export function KioskClientsPanel({ settings, schoolEnabled, walkinEnabled, savi
                             {schools.length} <span className="sm:sr-only">school{schools.length === 1 ? '' : 's'}</span>
                           </span>
                           <span className="order-3 text-[11px] text-neutral-600 sm:order-none">
-                            {catalog && on && listed ? packages : '–'} <span className="sm:sr-only">packages</span>
+                            {catalog && taking.length && listed ? packages : '–'} <span className="sm:sr-only">packages</span>
                           </span>
                           <span className={`order-4 text-[11px] font-bold sm:order-none ${
-                            state === 'Shown' ? 'text-emerald-700' : on ? 'text-red-600' : 'text-neutral-600'}`}>{state}</span>
+                            state === 'Shown' ? 'text-emerald-700' : taking.length ? 'text-red-600' : 'text-neutral-600'}`}>{state}</span>
                           <span className="order-2 flex sm:order-none">
                             <Toggle label={kind.label} on={on} disabled={saving || last}
                               title={last ? 'The only level on. To stop school registrations, switch School / Graduation off.' : undefined}

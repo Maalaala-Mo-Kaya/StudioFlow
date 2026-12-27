@@ -557,6 +557,18 @@ export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, pac
   const mismatchNote = mismatch ? mismatchText(mismatch, levelLabel(levels, levelKinds), 'package') : '';
   const offer = offerCheck({ what: 'package', levelKinds, levels, schoolIds: schools, organizations, schoolLevels });
 
+  // Why some of this package's clients can't get a free add-on ('' = all of them can).
+  const freeGap = (add: AddOn) => {
+    const only = packageLevels(add);
+    const forSchools = schoolsOf(add);
+    const addKind = add.client_kind || 'both';
+    return [
+      addKind !== 'both' && addKind !== kind ? `${addKind === 'school' ? 'school' : 'walk-in'} clients only` : '',
+      only.length && (kind !== 'school' || !levels.length || levels.some((key) => !only.includes(key))) ? `${levelLabel(only, levelKinds)} only` : '',
+      forSchools.length && (kind !== 'school' || !schools.length || schools.some((id) => !forSchools.includes(id))) ? 'some schools only' : '',
+    ].filter(Boolean).join(', ');
+  };
+
   // What still needs fixing, and on which step.
   const issues: { step: StepId; text: string }[] = [];
   if (mismatch?.nobody) issues.push({ step: 'details', text: mismatchNote });
@@ -1011,6 +1023,9 @@ export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, pac
                   <input type="checkbox" className="size-4 accent-gold" checked={freeAddOns.includes(add.id)}
                     onChange={(e) => setFreeAddOns(e.target.checked ? [...freeAddOns, add.id] : freeAddOns.filter((id) => id !== add.id))} />
                   {add.name} · ₱{add.amount}{add.gender && add.gender !== 'both' ? ` · ${add.gender} only` : ''}{add.default_when_no_mua ? ' · automatic' : ''}
+                  {freeAddOns.includes(add.id) && freeGap(add) && (
+                    <span className="normal-case text-amber-700">⚠ Add-on is for {freeGap(add)}: not every client of this package gets it free.</span>
+                  )}
                 </label>
               ))}
             </div>

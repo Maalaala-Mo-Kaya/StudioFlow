@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { AlertTriangle, Check, School, Search } from 'lucide-react';
 import { Modal } from '../../../components/common/Modal';
 import type { Organization } from '../../../types';
+import { useStudioSettings } from '../../../hooks/useStudioSettings';
 import { hasEveryWord } from '../../../utils/wordSearch';
 
 /** Past this many schools the popup gets a search box. */
@@ -26,8 +27,10 @@ interface PickerProps {
 
 /** A popup to tick schools, saved only with its button. None ticked = every school. */
 export function SchoolPickerModal({ title, subtitle, schools, value, allHint, hint, warning, noteFor, saving, saveWord = 'Save', onSave, onClose }: Readonly<PickerProps>) {
-  const [picked, setPicked] = useState(() => value.filter((id) => schools.some((school) => school.id === id)));
+  // Ids with no row (archived or removed schools) stay until "Every school" is chosen, so Save never widens by itself.
+  const [picked, setPicked] = useState(value);
   const [query, setQuery] = useState('');
+  const unlisted = picked.filter((id) => !schools.some((school) => school.id === id)).length;
   const shown = schools.filter((school) => hasEveryWord(`${school.name} ${school.code ?? ''}`, query));
   const toggle = (id: string) => setPicked((list) => (list.includes(id) ? list.filter((item) => item !== id) : [...list, id]));
 
@@ -67,6 +70,7 @@ export function SchoolPickerModal({ title, subtitle, schools, value, allHint, hi
           </label>
         )}
         <p className="m-0 text-[11px] text-neutral-600">{hint}</p>
+        {unlisted > 0 && <p className="m-0 text-[11px] font-bold text-amber-700">Also includes {unlisted} archived or removed school{unlisted === 1 ? '' : 's'}. Choose Every school to drop {unlisted === 1 ? 'it' : 'them'}.</p>}
         <ul className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2">
           {shown.map((school) => {
             const ticked = picked.includes(school.id);
@@ -106,6 +110,9 @@ export function SchoolsField({ what, schools, value, onChange, noteFor, warning 
   const [open, setOpen] = useState(false);
   const active = schools.filter((school) => school.is_active !== false);
   const names = schools.filter((school) => value.includes(school.id)).map((school) => school.code || school.name);
+  // Whether the kiosk would show a school-only item right now (School mode).
+  const { settings } = useStudioSettings(value.length > 0);
+  const hidden = !!settings && !value.some((id) => settings.kiosk_schools?.ids?.includes(id));
   return (
     <div>
       <span className="block text-[11px] font-black uppercase mb-1">Which schools get this {what}?</span>
@@ -120,7 +127,8 @@ export function SchoolsField({ what, schools, value, onChange, noteFor, warning 
           className="btn-tactile min-h-[30px] shrink-0 cursor-pointer border border-line px-3 text-[10px] font-black uppercase">Choose schools</button>
       </div>
       <p className="m-0 mt-1 text-[11px] leading-snug text-neutral-500">
-        {value.length ? 'Kiosk shows it only while one of these is today’s school.' : `Every school can get this ${what}.`}
+        {!value.length ? `Every school can get this ${what}.`
+          : `Never for walk-in clients. Kiosk shows it only while School mode has one of these schools${hidden ? ': it doesn’t now, so it is hidden.' : '.'}`}
       </p>
       {open && (
         <SchoolPickerModal title="Which schools?" subtitle={`Who gets this ${what}.`} schools={active} value={value} saveWord="Use" noteFor={noteFor} warning={warning}

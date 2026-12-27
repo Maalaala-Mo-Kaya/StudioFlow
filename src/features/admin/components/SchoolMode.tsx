@@ -4,7 +4,7 @@ import { pb } from '../../../db/pocketbase';
 import { Modal } from '../../../components/common/Modal';
 import type { AddOn, Level, Organization, Package, StudioSettings } from '../../../types';
 import { levelKindsOf, type LevelKind } from '../../../utils/levelKinds';
-import { addOnsOfSchoolLevel, packagesOfSchoolLevel } from '../../../utils/schoolOffer';
+import { addOnsOfSchoolLevel, modeLevelList, modeLevels, packagesOfSchoolLevel } from '../../../utils/schoolOffer';
 import { studioDate, studioDayOf } from '../../../utils/studioDay';
 import { Toggle } from './KioskClientsPanel';
 
@@ -19,6 +19,10 @@ interface Props {
   openSchoolIds: string[] | null;
   /** Whether Walk-in is on at all (its own switch); School mode only chooses to show it or not. */
   walkinEnabled: boolean;
+  /** Level kinds switched off below (kiosk_levels_off): they still hide a school's level that has no list of its own. */
+  levelsOff: string[];
+  /** The packages the kiosk has now; undefined while loading. */
+  packages: Package[] | undefined;
   saving: boolean;
   onSave: (next: Mode, message: string) => Promise<void>;
 }
@@ -29,11 +33,11 @@ const nameOf = (school: Organization) => school.code || school.name;
 const kindsOfSchool = (school: Organization, levels: readonly Level[]): LevelKind[] =>
   levelKindsOf(levels.filter((level) => level.organization === school.id));
 
-/** The kinds School mode shows for a school: its own list, or every level it has (no entry). */
-const shownKinds = (mode: Mode, school: Organization, levels: readonly Level[]) => {
+/** The kinds the kiosk shows for a school in School mode. */
+const shownKinds = (mode: Mode, school: Organization, levels: readonly Level[], off: readonly string[]) => {
   const all = kindsOfSchool(school, levels);
-  const own = mode.levels?.[school.id];
-  return own?.length ? all.filter((kind) => own.includes(kind.key)) : all;
+  const keys = modeLevels(all.map((kind) => kind.key), mode.levels?.[school.id], off);
+  return all.filter((kind) => keys.includes(kind.key));
 };
 
 /**
@@ -41,16 +45,21 @@ const shownKinds = (mode: Mode, school: Organization, levels: readonly Level[]) 
  * (a school with one level is filled in for the client), and hides Walk-in unless it is kept on. One
  * block on the page; the choosing is in a popup, and a school can be added or removed at any time.
  */
-export function SchoolMode({ value, schools, levels, openSchoolIds, walkinEnabled, saving, onSave }: Readonly<Props>) {
+export function SchoolMode({ value, schools, levels, openSchoolIds, walkinEnabled, levelsOff, packages, saving, onSave }: Readonly<Props>) {
   const mode: Mode = { ids: value?.ids ?? [], at: value?.at ?? '', levels: value?.levels ?? {}, walkin: !!value?.walkin };
   const on = mode.ids.length > 0;
   const chosen = schools.filter((school) => mode.ids.includes(school.id));
   const day = studioDayOf(mode.at);
   const unready = openSchoolIds ? chosen.filter((school) => !openSchoolIds.includes(school.id)) : [];
+  // Shown levels with nothing to buy: those students can't register.
+  const bare = packages ? chosen.flatMap((school) => shownKinds(mode, school, levels, levelsOff)
+    .filter((kind) => !packagesOfSchoolLevel(packages, school, kind.key).length)
+    .map((kind) => `${nameOf(school)} ${kind.label}`)) : [];
   // The first thing to look at, if any.
   let warning = '';
   if (on && !chosen.length) warning = 'The school set here is archived or deleted, so the kiosk takes no school.';
-  else if (unready.length) warning = `${unready.map(nameOf).join(', ')} can’t be picked yet: add a level with courses, and check that its level is on.`;
+  else if (bare.length) warning = `No package for ${bare.join(', ')}: those students can’t register. Add one in Packages & Add-ons.`;
+  else if (unready.length) warning = `${unready.map(nameOf).join(', ')} can’t be picked yet: add a level with courses and a package, and check that its level is on.`;
   else if (on && day && day < studioDate()) warning = `Set on ${day}. Is this still the school you are photographing?`;
 
   const [open, setOpen] = useState(false);
@@ -94,12 +103,13 @@ export function SchoolMode({ value, schools, levels, openSchoolIds, walkinEnable
       {on && (
         <ul className="m-0 flex list-none flex-wrap gap-2 p-0" aria-label="Schools in School mode">
           {chosen.map((school) => {
-            const kinds = shownKinds(mode, school, levels);
+            const kinds = shownKinds(mode, school, levels, levelsOff);
+            const none = kindsOfSchool(school, levels).length ? 'Level switched off: open Add / change schools to show it' : 'No levels yet';
             return (
               <li key={school.id} className="flex items-center gap-2 border border-gold bg-gold-wash py-1 pl-3 pr-1 text-[11px]">
                 <span className="min-w-0">
                   <b className="block text-ink wrap-anywhere">{school.name}</b>
-                  <span className="text-neutral-600">{kinds.length ? kinds.map((kind) => kind.label).join(' · ') : 'No levels yet'}</span>
+                  <span className="text-neutral-600">{kinds.length ? kinds.map((kind) => kind.label).join(' · ') : none}</span>
                 </span>
                 <button type="button" onClick={() => remove(school)} disabled={saving} aria-label={`Remove ${school.name}`}
                   className="flex size-9 shrink-0 cursor-pointer items-center justify-center border border-line text-ink disabled:opacity-40">
@@ -127,13 +137,13 @@ export function SchoolMode({ value, schools, levels, openSchoolIds, walkinEnable
         </div>
       )}
 
-      {open && <SchoolModeModal mode={mode} schools={schools} levels={levels} saving={saving} onSave={save} onClose={() => setOpen(false)} />}
+      {open && <SchoolModeModal mode={mode} schools={schools} levels={levels} levelsOff={levelsOff} saving={saving} onSave={save} onClose={() => setOpen(false)} />}
     </section>
   );
 }
 
-function SchoolModeModal({ mode, schools, levels, saving, onSave, onClose }: Readonly<{
-  mode: Mode; schools: Organization[]; levels: Level[]; saving: boolean;
+function SchoolModeModal({ mode, schools, levels, levelsOff, saving, onSave, onClose }: Readonly<{
+  mode: Mode; schools: Organization[]; levels: Level[]; levelsOff: string[]; saving: boolean;
   onSave: (next: Mode, message: string) => Promise<void>; onClose: () => void;
 }>) {
   // What each level of each school gets: the active packages and add-ons (their own and the general ones).
@@ -150,7 +160,11 @@ function SchoolModeModal({ mode, schools, levels, saving, onSave, onClose }: Rea
 
   // picked: school id → ticked level keys (always for a ticked school; a school with one level has it ticked).
   const [picked, setPicked] = useState<Record<string, string[]>>(() => Object.fromEntries(
-    schools.filter((school) => mode.ids.includes(school.id)).map((school) => [school.id, shownKinds(mode, school, levels).map((kind) => kind.key)])));
+    schools.filter((school) => mode.ids.includes(school.id)).map((school) => {
+      // A one-level school's button is disabled in the popup, so its level is always ticked.
+      const all = kindsOfSchool(school, levels);
+      return [school.id, (all.length === 1 ? all : shownKinds(mode, school, levels, levelsOff)).map((kind) => kind.key)];
+    })));
   const [walkin, setWalkin] = useState(!!mode.walkin);
   const ids = schools.filter((school) => picked[school.id]).map((school) => school.id);
   const emptySchools = schools.filter((school) => picked[school.id] && !picked[school.id].length);
@@ -178,7 +192,8 @@ function SchoolModeModal({ mode, schools, levels, saving, onSave, onClose }: Rea
     const limits: Record<string, string[]> = {};
     for (const school of schools) {
       const keys = picked[school.id];
-      if (keys && keys.length < kindsOfSchool(school, levels).length) limits[school.id] = keys;
+      const own = keys && modeLevelList(keys, kindsOfSchool(school, levels).map((kind) => kind.key), levelsOff);
+      if (own) limits[school.id] = own;
     }
     const names = schools.filter((school) => picked[school.id]).map(nameOf).join(', ');
     void onSave({ ids, at: mode.at, levels: limits, walkin }, ids.length ? `School mode: ${names}.` : 'School mode is off: the kiosk takes every school.');

@@ -30,6 +30,17 @@ export function schoolNote(item: Offerable, schools: readonly { id: string; name
   return names.length ? `${names.join(', ')} only` : 'Removed school only';
 }
 
+/** The level kinds School mode shows for a school: its own list, else every one not switched off (`off` = kiosk_levels_off). */
+export const modeLevels = (all: readonly string[], own: readonly string[] | undefined, off: readonly string[]) =>
+  all.filter((key) => (own?.length ? own.includes(key) : !off.includes(key)));
+
+/**
+ * What School mode saves for a school's ticked levels: null = no list (every level, one added later too).
+ * A list is kept when a ticked level is switched off globally, or the switch would still hide it.
+ */
+export const modeLevelList = (picked: readonly string[], all: readonly string[], off: readonly string[]) =>
+  (picked.length < all.length || picked.some((key) => off.includes(key)) ? [...picked] : null);
+
 /** Whether a school has at least one of these level kinds ([] = every level). */
 export const hasSomeLevel = (school: string, keys: readonly string[], levels: readonly Level[]) =>
   !keys.length || levels.some((level) => level.organization === school && keys.includes(levelKey(level.name)));

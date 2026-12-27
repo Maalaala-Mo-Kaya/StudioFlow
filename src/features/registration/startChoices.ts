@@ -58,7 +58,7 @@ export function startChoices(
       for (const level of levelKinds.filter((item) => forLevel(item.key))) {
         choices.push({ id: `school:${level.key}`, kind: 'school', level: level.key, title: level.label, hint: levelHint(level.key) });
       }
-    } else {
+    } else if (!levelKinds.length || levelKinds.some((item) => forLevel(item.key))) {
       choices.push({ id: 'school', kind: 'school', level: '', title: 'School / Graduation', hint: 'Graduation pictorial through your school or campus.' });
     }
   }

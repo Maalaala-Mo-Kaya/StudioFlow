@@ -953,6 +953,24 @@ async function startServer(t) {
   return pb;
 }
 
+test('School mode: a ticked level that is switched off globally is saved, so it shows', async () => {
+  const { runnerImport } = await import('vite');
+  const { modeLevels, modeLevelList } = (await runnerImport(join(repo, 'src/utils/schoolOffer.ts'), { configFile: false, root: repo, logLevel: 'error' })).module;
+  const all = ['college', 'shs'];
+  assert.equal(modeLevelList(all, all, []), null);
+  assert.deepEqual(modeLevelList(all, all, ['college']), all);
+  assert.deepEqual(modeLevelList(['shs'], all, []), ['shs']);
+  assert.deepEqual(modeLevels(all, undefined, ['college']), ['shs']);
+  assert.deepEqual(modeLevels(all, all, ['college']), all);
+
+  // The kiosk's first step: no School card when no package is for the only level on.
+  const { startChoices } = (await runnerImport(join(repo, 'src/features/registration/startChoices.ts'), { configFile: false, root: repo, logLevel: 'error' })).module;
+  const cards = (levels) => startChoices(['school'], [{ key: 'shs', label: 'SHS' }], false,
+    { packages: [{ client_kind: 'school', levels }], sessionTypes: 0 }).length;
+  assert.equal(cards(['college']), 0);
+  assert.equal(cards([]), 1);
+});
+
 test('backup: an exported price list (Excel, CSV or Word) restores the catalog into an empty system', async (t) => {
   const { runnerImport } = await import('vite');
   const config = { configFile: false, root: repo, logLevel: 'silent' };
