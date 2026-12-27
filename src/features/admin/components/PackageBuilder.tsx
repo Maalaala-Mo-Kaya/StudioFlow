@@ -412,8 +412,9 @@ export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, pac
   const [schools, setSchools] = useState<string[]>(() => (pkg ? schoolsOf(pkg) : preset ? [preset.school] : []));
   const [revenue, setRevenue] = useState<RevenueCategory | ''>(from ? from.revenue_category || '' : 'studio');
   const [requiresMua, setRequiresMua] = useState(!!from?.requires_mua);
-  const muaAddOns = addOns.filter((add) => add.revenue_category === 'mua' && add.is_active !== false);
   const [freeAddOns, setFreeAddOns] = useState<string[]>(from?.free_add_ons ?? []);
+  // Ticked ones stay listed after being switched off, so they can be seen and unticked.
+  const muaAddOns = addOns.filter((add) => add.revenue_category === 'mua' && (add.is_active !== false || freeAddOns.includes(add.id)));
   const [photoLimit, setPhotoLimit] = useState(from?.photo_selection_limit ?? 0);
   const catalog = makeCatalog(items, sets);
   const [structure, setStructure] = useState<PackageStructure>(() => (from?.structure ? readStructure(from.structure, catalog) : emptyStructure()));
@@ -1024,7 +1025,8 @@ export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, pac
                   <input type="checkbox" className="size-4 accent-gold" checked={freeAddOns.includes(add.id)}
                     onChange={(e) => setFreeAddOns(e.target.checked ? [...freeAddOns, add.id] : freeAddOns.filter((id) => id !== add.id))} />
                   {add.name} · ₱{add.amount}{add.gender && add.gender !== 'both' ? ` · ${add.gender} only` : ''}{add.default_when_no_mua ? ' · automatic' : ''}
-                  {freeAddOns.includes(add.id) && freeGap(add) && (
+                  {add.is_active === false && <span className="normal-case text-amber-700">⚠ Switched off: clients don’t get it.</span>}
+                  {add.is_active !== false && freeAddOns.includes(add.id) && freeGap(add) && (
                     <span className="normal-case text-amber-700">⚠ Add-on is for {freeGap(add)}: not every client of this package gets it free.</span>
                   )}
                 </label>
@@ -1102,7 +1104,7 @@ export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, pac
       </div>
       {previewing && (
         <PackageDetailsModal pkg={draft} isSelected={false} onSelect={() => {}} onClose={() => setPreviewing(false)} preview
-          freeServices={muaAddOns.filter((add) => freeAddOns.includes(add.id)).map((add) => ({ name: add.name, gender: add.gender || 'both' }))}
+          freeServices={muaAddOns.filter((add) => add.is_active !== false && freeAddOns.includes(add.id)).map((add) => ({ name: add.name, gender: add.gender || 'both' }))}
           photoUrls={photos.map((photo) => (photo.kind === 'saved' ? photo.fullUrl : photo.url))} />
       )}
     </div>

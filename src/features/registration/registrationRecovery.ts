@@ -4,7 +4,7 @@ import { formatCurrency } from '../../utils/formatters';
 import { addOnOfferedTo, levelKey, packageLevels } from '../../utils/levelKinds';
 import { keepValidPicks, optionGroups } from '../../utils/packageOptions';
 import { offeredToSchool } from '../../utils/schoolOffer';
-import { isMakeupArtistService, registrationAddOns } from './registrationAddOns';
+import { isFreeAddOn, isMakeupArtistService, registrationAddOns } from './registrationAddOns';
 import { activeKind, availableKinds, registrationSteps, type RegistrationConfiguration, type RegistrationDraft, type RegistrationQuote, type RegistrationStepId } from './registrationDraft';
 
 export const recaptureSignature = 'Sign again on the Review & sign step. Signatures are cleared when the form reloads.';
@@ -79,9 +79,10 @@ export function reconcileRegistration(draft: RegistrationDraft, config: Registra
     .map((item) => item.id));
   const multipleServices = draft.selectedAddOns.filter((id) => services.has(id)).length > 1;
   const selectedIds = multipleServices ? draft.selectedAddOns.filter((id) => !services.has(id)) : draft.selectedAddOns;
-  if (multipleServices) review('Choose one Makeup Artist Service or select No additional service.', 'extras');
+  if (multipleServices && !offeredAddOns.some((item) => isFreeAddOn(pkg, item))) review('Choose one Makeup Artist Service or select No additional service.', 'extras');
   const extras = registrationAddOns(pkg, offeredAddOns, selectedIds);
-  next.selectedAddOns = extras.selected.map(({ id }) => id);
+  // The client's own picks only: a free service is not one of them (registrationAddOns).
+  next.selectedAddOns = selectedIds.filter((id) => extras.manualAddOns.some((item) => item.id === id));
   const terms = termsKey(config, kind);
   const quote = makeRegistrationQuote(pkg, extras, terms);
   const changedPrice = (before: { name: string; amount: number }, after: { amount: number }, step: RegistrationStepId) => {
@@ -99,6 +100,12 @@ export function reconcileRegistration(draft: RegistrationDraft, config: Registra
   }
   if (pkg && old?.package?.id === pkg.id) {
     changedPrice(old.package, pkg, 'extras');
+    // On the old bill but never picked by the client: the package's free service, now gone.
+    for (const item of old.addOns) {
+      if (!draft.selectedAddOns.includes(item.id) && !quote.addOns.some((add) => add.id === item.id)) {
+        review(`${item.name} no longer comes free with your package.`, 'extras');
+      }
+    }
     if (old.options !== quote.options) review('The package options changed. Review your choices.', optionGroups(pkg).length ? 'options' : 'about');
     if (old.automatic?.id === quote.automatic?.id) {
       if (old.automatic && quote.automatic) changedPrice(old.automatic, quote.automatic, 'extras');

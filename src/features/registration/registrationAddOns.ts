@@ -11,7 +11,12 @@ export function registrationAddOns(
   selectedPackage: Package | undefined, offeredAddOns: AddOn[], selectedIds: string[],
 ) {
   const manualAddOns = offeredAddOns.filter((item) => !item.default_when_no_mua);
-  const selected = manualAddOns.filter((item) => selectedIds.includes(item.id));
+  // A package with something free for this client leaves no makeup to pick: its free service is on the order
+  // and no paid one is. Worked out here, never stored, so it leaves with the package.
+  const free = offeredAddOns.filter((item) => isFreeAddOn(selectedPackage, item));
+  const freeService = free.find((item) => !item.default_when_no_mua && isMakeupArtistService(item));
+  const selected = manualAddOns.filter((item) => free.length && isMakeupArtistService(item)
+    ? item.id === freeService?.id : selectedIds.includes(item.id));
   const requiresMua = !!selectedPackage && (!!selectedPackage.requires_mua || selected.some((item) => item.requires_mua));
   // A default made for the client's level wins over one for every level (as on the server).
   const defaultAddOn = selectedPackage && !requiresMua

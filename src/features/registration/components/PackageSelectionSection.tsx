@@ -83,8 +83,6 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
   const geometry = useRef<{ end: number; stops: number[] }>({ end: 0, stops: [] });
   const target = useRef<number | null>(null);
   const viewingPackage = packages.find((pkg) => pkg.id === detailsId) ?? null;
-  // Add-ons the chosen package gives free: shown as FREE, not added to the total.
-  const freeIds = packages.find((pkg) => pkg.id === selectedPackageId)?.free_add_ons ?? [];
   // The MUA add-ons (makeup, grooming, the automatic one) a package gives free, among those offered to this client.
   const offered = offeredAddOns ?? addOnsList;
   const freeFor = (pkg: Package | null | undefined) => offered.filter((item) => isFreeAddOn(pkg ?? undefined, item));
@@ -279,14 +277,13 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
   const studioItems = addOnsList.filter((addon) => !isMakeupArtistService(addon));
   // A package that comes with a free makeup service for this client: nothing to pick. It is put on the
   // order for them (and the automatic no-makeup add-on is not shown), as the server prices it.
-  const freeService = muaServices.find((item) => freeIds.includes(item.id)) ?? null;
+  const chosenPackage = packages.find((pkg) => pkg.id === selectedPackageId);
+  const isFree = (item: Pick<AddOn, 'id' | 'revenue_category'>) => isFreeAddOn(chosenPackage, item);
+  const freeService = muaServices.find((item) => !item.default_when_no_mua && isFree(item)) ?? null;
   // The package gives free makeup: no automatic add-on strip. A free automatic add-on is shown like a free service.
-  const packageFree = freeFor(packages.find((pkg) => pkg.id === selectedPackageId));
+  const packageFree = freeFor(chosenPackage);
   const hasFree = packageFree.length > 0;
   const freeShown = freeService ?? packageFree[0] ?? null;
-  useEffect(() => {
-    if (freeService && part !== 'cards' && !selectedAddOns.includes(freeService.id)) onSelectMakeupService(freeService.id);
-  }, [freeService, part, selectedAddOns, onSelectMakeupService]);
 
   const addOnGroup = (title: string, description: string, single: boolean, list: AddOn[]) => list.length > 0 && (
     <fieldset className="mb-6 mt-5 min-w-0 border-t border-line pt-3">
@@ -295,7 +292,7 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
       </legend>
       <p className="mb-3 text-xs text-neutral-600">{description}</p>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {(single ? [...list, { id: '', name: list.some((item) => freeIds.includes(item.id)) ? "I won't use the free service" : 'No additional service' }] : list).map((addon) => {
+        {(single ? [...list, { id: '', name: 'No additional service' }] : list).map((addon) => {
           const isChecked = addon.id ? selectedAddOns.includes(addon.id)
             : !list.some((item) => selectedAddOns.includes(item.id));
           return (
@@ -313,7 +310,7 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
                 <span className="text-xs font-bold text-ink uppercase">{addon.name}</span>
               </span>
               {'amount' in addon && <span className="font-mono text-xs font-black text-gold-soft shrink-0">
-                {freeIds.includes(addon.id) ? 'FREE' : 'counter_priced' in addon && addon.counter_priced ? COUNTER_PRICE_LABEL : `+${formatCurrency(addon.amount)}`}
+                {'revenue_category' in addon && isFree(addon) ? 'FREE' : 'counter_priced' in addon && addon.counter_priced ? COUNTER_PRICE_LABEL : `+${formatCurrency(addon.amount)}`}
               </span>}
             </label>
           );
@@ -451,15 +448,15 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
           <p className="mt-1 text-xs text-neutral-600">Included in your package. Your price stays the same.</p>
         </fieldset>
       ) : (
-      addOnGroup('Hair & Makeup', muaServices.some((item) => freeIds.includes(item.id)) ? 'Included free with your package. Use it, or choose not to.' : 'Pick one, or none. Added on top of your package price.', true, muaServices)
+      addOnGroup('Hair & Makeup', 'Pick one, or none. Added on top of your package price.', true, muaServices)
       )}
 
-      {defaultAddOn && !hasFree && (
+      {defaultAddOn && defaultAddOn.id !== freeShown?.id && (
         <div className="mt-4 border border-gold bg-gold-wash p-3.5" aria-live="polite">
           <p className="text-[10px] font-black uppercase tracking-wider text-gold-soft">Automatically applied services</p>
           <div className="flex items-start justify-between gap-3 text-sm font-bold text-ink">
             <span>{defaultAddOn.name}</span>
-            <span className="shrink-0 font-mono">{freeIds.includes(defaultAddOn.id) ? 'FREE' : formatCurrency(defaultAddOn.amount, { exact: true })}</span>
+            <span className="shrink-0 font-mono">{isFree(defaultAddOn) ? 'FREE' : formatCurrency(defaultAddOn.amount, { exact: true })}</span>
           </div>
           <p className="mt-1 text-xs text-neutral-600">Automatically included because no Makeup / Grooming service was selected.</p>
         </div>

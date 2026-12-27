@@ -248,7 +248,7 @@ const PackageHeading: React.FC<{ pkg: Package; onEdit: () => void; onDelete: () 
 const PackageDetails: React.FC<{ pkg: Package; organizations: Organization[]; addOns: AddOn[] }> = ({ pkg, organizations, addOns }) => {
   const freebies = [
     ...parsePackageInclusions(pkg.freebies),
-    ...(pkg.free_add_ons ?? []).map((id) => addOns.find((a) => a.id === id)).filter((a): a is AddOn => !!a)
+    ...(pkg.free_add_ons ?? []).map((id) => addOns.find((a) => a.id === id)).filter((a): a is AddOn => !!a && a.is_active !== false && a.revenue_category === 'mua')
       .map((a) => `${a.name}${a.gender === 'male' || a.gender === 'female' ? ` · ${a.gender} only` : ''}${a.default_when_no_mua ? ' · automatic' : ''}`),
   ];
   return (

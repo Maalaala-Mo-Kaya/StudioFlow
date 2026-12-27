@@ -1118,3 +1118,52 @@ test('backup: an exported price list (Excel, CSV or Word) restores the catalog i
   // A file without a backup (a plain spreadsheet) is read as before.
   assert.equal(await findBackupInFile(new File(['Package,Price\nBasic,100'], 'list.csv', { type: 'text/csv' })), null);
 });
+
+test('kiosk: a free makeup service follows its package and is never kept as the client\u2019s own pick', async () => {
+  const { runnerImport } = await import('vite');
+  const config = { configFile: false, root: repo, logLevel: 'error' };
+  const { registrationAddOns } = (await runnerImport(join(repo, 'src/features/registration/registrationAddOns.ts'), config)).module;
+  const free = { id: 'free', name: 'Makeup', amount: 500, revenue_category: 'mua', requires_mua: true };
+  const paid = { id: 'paid', name: 'Grooming', amount: 300, revenue_category: 'mua', requires_mua: true };
+  const frame = { id: 'frame', name: 'Frame', amount: 100, revenue_category: 'studio' };
+  const offered = [free, paid, frame];
+  const withFree = { id: 'a', amount: 1500, free_add_ons: ['free'] };
+  const plain = { id: 'b', amount: 1000 };
+  const ids = (result) => result.selected.map((item) => item.id);
+
+  let result = registrationAddOns(withFree, offered, ['paid', 'frame']);
+  assert.deepEqual(ids(result), ['free', 'frame'], 'the free service replaces a paid one');
+  assert.equal(result.totalAmount, 1600);
+  result = registrationAddOns(plain, offered, ['frame']);
+  assert.deepEqual(ids(result), ['frame'], 'it leaves with the package');
+  assert.equal(result.totalAmount, 1100);
+  result = registrationAddOns(withFree, [{ ...free, revenue_category: 'studio' }, paid], ['paid']);
+  assert.deepEqual(ids(result), ['paid'], 'a listed add-on that is now Studio is not free');
+  assert.equal(result.totalAmount, 1800);
+
+  // A restored draft keeps the client's own picks only, so the free service isn't charged on the next package.
+  const { reconcileRegistration } = (await runnerImport(join(repo, 'src/features/registration/registrationRecovery.ts'), config)).module;
+  const restored = reconcileRegistration({
+    chosenKind: 'school', selectedPackageId: 'a', selectedAddOns: ['frame'], optionPicks: {}, gender: '', selectedOrgId: '',
+    preferredLevelId: '', preferredCourseId: '', levelKind: '', step: 'extras', reached: 'extras', notices: [],
+  }, {
+    schoolEnabled: true, organizations: [], levels: [], levelKinds: [], schoolCourses: [], sessionTypes: [],
+    packages: [{ ...withFree, name: 'A', client_kind: 'school' }], addOns: offered,
+  });
+  assert.deepEqual(restored.selectedAddOns, ['frame']);
+
+  // The package stopped giving it free while the form was open: the client is told.
+  const { makeRegistrationQuote, termsKey } = (await runnerImport(join(repo, 'src/features/registration/registrationRecovery.ts'), config)).module;
+  const catalog = {
+    schoolEnabled: true, organizations: [], levels: [], levelKinds: [], schoolCourses: [], sessionTypes: [],
+    packages: [{ ...withFree, name: 'A', client_kind: 'school' }], addOns: offered,
+  };
+  const draft = {
+    chosenKind: 'school', selectedPackageId: 'a', selectedAddOns: [], optionPicks: {}, gender: '', selectedOrgId: '',
+    preferredLevelId: '', preferredCourseId: '', levelKind: '', step: 'sign', reached: 'sign', notices: [],
+    quote: makeRegistrationQuote(catalog.packages[0], { selected: [free] }, termsKey(catalog, 'school')),
+  };
+  assert.deepEqual(reconcileRegistration(draft, catalog).notices, []);
+  const dropped = reconcileRegistration(draft, { ...catalog, packages: [{ ...catalog.packages[0], free_add_ons: [] }] });
+  assert.deepEqual(dropped.notices, ['Makeup no longer comes free with your package.']);
+});

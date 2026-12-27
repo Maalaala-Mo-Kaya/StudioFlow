@@ -69,15 +69,18 @@ function buildPriceList({ items, packages, addOns, levelKinds = [], schools = []
   const sortedPackages = [...packages].sort((a, b) => Number(b.is_active !== false) - Number(a.is_active !== false) || byName(a, b));
   const packageRows: PackageRow[] = sortedPackages.map((pkg) => {
     const s = packageSummary(pkg);
+    // Add-ons the package gives free (packages.free_add_ons), as the kiosk shows them.
+    const freeAddOns = addOns.filter((a) => a.is_active !== false && a.revenue_category === 'mua' && pkg.free_add_ons?.includes(a.id))
+      .map((a) => `${a.name}${a.gender === 'male' || a.gender === 'female' ? ` (${a.gender} only)` : ''}`);
     return {
       code: pkg.code, name: pkg.name, price: Number(pkg.amount) || 0,
       offered: audience(pkg, 'school'), status: pkg.is_active !== false ? 'Active' : 'Archived',
       tagline: s.tagline, frame: s.frame, prints: s.prints,
       pick: s.shots ? (s.pick ? `Unlimited shots, pick ${s.pick}` : 'Unlimited shots') : '',
-      freebies: s.options.length ? s.freebies.map((f) => {
+      freebies: [...(s.options.length ? s.freebies.map((f) => {
         const choice = s.options.find((g) => g.freebie && g.name === f.slice(0, 60));
         return choice ? `${f} (choose: ${choice.choices.map((c) => c.label).join(' / ')})` : f;
-      }) : s.freebies,
+      }) : s.freebies), ...freeAddOns],
       options: s.options.filter((g) => !g.freebie).map((g) => `${g.name}: ${g.replaces ? `keep ${g.replaces} or ` : ''}${g.choices.map((c) => c.label).join(' / ')}`),
     };
   });
