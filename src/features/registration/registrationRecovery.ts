@@ -1,7 +1,9 @@
 import { MUA_ADDON_CLAUSE, REGISTRATION_TERMS_CLAUSES } from '../../constants/studio';
 import type { ClientKind } from '../../types';
 import { formatCurrency } from '../../utils/formatters';
+import { addOnOfferedTo, levelKey, packageLevels } from '../../utils/levelKinds';
 import { keepValidPicks, optionGroups } from '../../utils/packageOptions';
+import { offeredToSchool } from '../../utils/schoolOffer';
 import { isMakeupArtistService, registrationAddOns } from './registrationAddOns';
 import { activeKind, availableKinds, registrationSteps, type RegistrationConfiguration, type RegistrationDraft, type RegistrationQuote, type RegistrationStepId } from './registrationDraft';
 
@@ -44,13 +46,35 @@ export function reconcileRegistration(draft: RegistrationDraft, config: Registra
     }
     if (registrationSteps.indexOf(step) < registrationSteps.indexOf(next.reached)) next.reached = step;
   };
+  // Offered by the same rules as the form (school, level, gender), so a restored bill is compared like with like.
+  const onlySchool = config.kioskSchools && config.organizations.length === 1 ? config.organizations[0] : undefined;
+  const school = onlySchool ?? config.organizations.find((item) => item.id === draft.selectedOrgId);
+  const kinds = (config.levelKinds ?? []).filter((item) => !config.kioskSchools || !school
+    || config.levels.some((level) => level.organization === school.id && levelKey(level.name) === item.key));
+  const chosenLevel = config.levels.find((item) => item.id === draft.preferredLevelId && item.organization === school?.id);
+  const clientLevel = kind !== 'school' ? '' : chosenLevel ? levelKey(chosenLevel.name)
+    : kinds.some((item) => item.key === draft.levelKind) ? draft.levelKind : kinds.length === 1 ? kinds[0].key : '';
+  const gender = draft.gender === 'female' || draft.gender === 'male' ? draft.gender : '';
+  if (draft.chosenKind && draft.chosenKind !== kind) {
+    review(`${draft.chosenKind === 'walkin' ? 'Walk-in' : 'School'} registration is closed right now. Choose again, or ask the staff.`, 'start');
+  }
+  // School mode turned on with several schools, after the client passed the step that now asks which one.
+  if (kind === 'school' && config.kioskSchools && !onlySchool && !draft.selectedOrgId && draft.reached !== 'start') {
+    review('Choose your school to continue.', 'start');
+  }
+  if (kind === 'school' && draft.levelKind && !kinds.some((item) => item.key === draft.levelKind)) {
+    next.levelKind = '';
+    review('Your level is not offered right now. Choose again, or ask the staff.', 'start');
+  }
   const pkg = config.packages.find((item) => item.id === draft.selectedPackageId
-    && !!kind && [kind, 'both'].includes(item.client_kind || 'school'));
+    && !!kind && [kind, 'both'].includes(item.client_kind || 'school') && offeredToSchool(item, kind, school, true)
+    && (!clientLevel || !packageLevels(item).length || packageLevels(item).includes(clientLevel)));
   if (draft.selectedPackageId && !pkg) {
     review(`${old?.package?.name ?? 'Your selected package'} is no longer available. Choose a package to continue.`, 'package');
     next.selectedPackageId = null;
   }
-  const offeredAddOns = config.addOns.filter((item) => !!kind && [kind, 'both'].includes(item.client_kind || 'both'));
+  const offeredAddOns = config.addOns.filter((item) => !!kind && addOnOfferedTo(item, kind, clientLevel, gender)
+    && offeredToSchool(item, kind, school, false));
   const services = new Set(offeredAddOns.filter((item) => !item.default_when_no_mua && isMakeupArtistService(item))
     .map((item) => item.id));
   const multipleServices = draft.selectedAddOns.filter((id) => services.has(id)).length > 1;
@@ -68,8 +92,10 @@ export function reconcileRegistration(draft: RegistrationDraft, config: Registra
   for (const id of selectedIds) {
     const before = old?.addOns.find((item) => item.id === id);
     const after = quote.addOns.find((item) => item.id === id);
-    if (!after) review(`${before?.name ?? 'A selected add-on'} is no longer available. Its charge was removed.`, 'extras');
-    else if (before) changedPrice(before, after, 'extras');
+    // One that was never on the bill (ticked, then hidden by a level or gender change) needs no notice.
+    if (!after) {
+      if (before || !old) review(`${before?.name ?? 'A selected add-on'} is no longer available. Its charge was removed.`, 'extras');
+    } else if (before) changedPrice(before, after, 'extras');
   }
   if (pkg && old?.package?.id === pkg.id) {
     changedPrice(old.package, pkg, 'extras');
@@ -80,7 +106,6 @@ export function reconcileRegistration(draft: RegistrationDraft, config: Registra
       review('The automatically applied service changed. Review the updated bill.', 'extras');
     }
   }
-  const gender = draft.gender === 'female' || draft.gender === 'male' ? draft.gender : '';
   const groups = optionGroups(pkg);
   next.optionPicks = keepValidPicks(groups, gender, draft.optionPicks);
   for (const group of groups) {
@@ -91,7 +116,10 @@ export function reconcileRegistration(draft: RegistrationDraft, config: Registra
   if (kind === 'school') {
     if (draft.selectedOrgId && !config.organizations.some((school) => school.id === draft.selectedOrgId)) {
       next.selectedOrgId = '';
-      review('Your selected school is no longer available. Choose a school to continue.', 'school');
+      // With several schools on, the school is picked on the first step; with one, it is filled in.
+      review(onlySchool ? `The studio is now taking ${onlySchool.name}. Check your school details.`
+        : 'Your selected school is no longer available. Choose a school to continue.',
+      config.kioskSchools && !onlySchool ? 'start' : 'school');
     }
     if (draft.preferredLevelId && !config.levels.some((level) => level.id === draft.preferredLevelId && level.organization === next.selectedOrgId)) {
       next.preferredLevelId = '';

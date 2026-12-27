@@ -10,7 +10,7 @@ function read(record) {
   let value = null;
   try { value = JSON.parse(record.getString("kiosk_schools") || "null"); } catch (_) { value = null; }
   const ids = value && Array.isArray(value.ids) ? value.ids.filter((id) => typeof id === "string" && id) : [];
-  const unique = [...new Set(ids)].slice(0, 20);
+  const unique = [...new Set(ids)].slice(0, 50);
   const { cleanLevels } = require(__hooks + "/studio_levels.js");
   const levels = {};
   const given = value && value.levels && typeof value.levels === "object" && !Array.isArray(value.levels) ? value.levels : {};

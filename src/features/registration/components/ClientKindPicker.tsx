@@ -58,6 +58,7 @@ export const StartPicker: React.FC<{
         );
       })}
     </div>
+    {!choices.length && <p role="status" className="m-0 text-center text-sm font-bold text-ink">No packages are available right now. Please ask the studio staff.</p>}
     <RegistrationFieldError field="client_kind" errors={errors} />
   </section>
 );

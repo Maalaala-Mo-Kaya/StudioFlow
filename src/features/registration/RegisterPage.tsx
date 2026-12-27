@@ -162,7 +162,11 @@ export const RegisterPage: React.FC = () => {
 
   if (form.submittedRecord) {
     // The next client starts over at step 1 with no steps done.
-    return <RegistrationConfirmation record={form.submittedRecord} onReset={form.resetForm} />;
+    // The guard too: a finished client's name and order must not stay up for the next one.
+    return (<>
+      <KioskIdleGuard active submitted onReset={form.resetForm} />
+      <RegistrationConfirmation record={form.submittedRecord} onReset={form.resetForm} />
+    </>);
   }
 
   const selectedPackage = form.packages.find((pkg) => pkg.id === form.selectedPackageId);
@@ -328,7 +332,8 @@ export const RegisterPage: React.FC = () => {
                   amountDueNow={amountDueNow}
                   errors={form.errors}
                   gender={gender}
-                  emptyMessage={!form.clientKind ? 'Choose the type of client in step 1 to see the packages.'
+                  emptyMessage={!form.schoolFirst && !choices.length ? 'No packages are available right now. Please ask the studio staff.'
+                    : !form.clientKind ? 'Choose the type of client in step 1 to see the packages.'
                     : form.asksLevel && !form.levelKind ? 'Choose your level in step 1 to see its packages.' : undefined}
                 />
                 </div>

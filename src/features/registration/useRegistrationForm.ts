@@ -260,8 +260,14 @@ export function useRegistrationForm() {
     termsAccepted, hadSignature: !!signatureBlob, step: stepId, reached: reachedId, notices, reviewNeeded,
     quote: registrationCatalog ? makeRegistrationQuote(selectedPackage, { selected, defaultAddOn }, termsKey(registrationCatalog, clientKind)) : undefined,
   };
-  const hasProgress = !!(draft.selectedPackageId || draft.selectedAddOns.length || draft.chosenKind && availableKinds.length > 1
-    || textFields.some((field) => draft[field]) || draft.step !== 'start' || draft.termsAccepted || draft.notices.length);
+  // The client type and level alone don't count: with one card they are chosen for an untouched kiosk
+  // (a tapped card also moves on a step, so `reached` covers it).
+  const hasProgress = !!(draft.selectedPackageId || draft.selectedAddOns.length
+    || textFields.some((field) => field !== 'levelKind' && draft[field]) || draft.step !== 'start' || draft.reached !== 'start'
+    || draft.termsAccepted || draft.notices.length);
+  // Nobody is filling it in: load a changed catalog (School mode, prices) at once, not behind a banner.
+  const reloadIdle = pendingUpdate && !hasProgress && !submittedRecord;
+  useEffect(() => { if (reloadIdle) window.location.reload(); }, [reloadIdle]);
   const serialized = hasProgress ? JSON.stringify(draft) : '';
   const draftReady = !!registrationCatalog && !submittedRecord;
   const expireDraft = useEffectEvent(() => {
@@ -289,6 +295,7 @@ export function useRegistrationForm() {
       setSelectedAddOns(next.selectedAddOns);
       setOptionPicks(next.optionPicks);
       setSelectedOrgId(next.selectedOrgId);
+      setLevelKind(next.levelKind);
       setPreferredLevelId(next.preferredLevelId);
       setPreferredCourseId(next.preferredCourseId);
       setSessionTypeId(next.sessionTypeId);

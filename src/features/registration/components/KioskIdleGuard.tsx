@@ -13,7 +13,7 @@ const ACTIVITY = ['pointerdown', 'keydown', 'wheel', 'touchstart', 'scroll'] as 
  * KIOSK_IDLE_MS without activity it asks "Still there?", and with no answer it starts the form over
  * (the saved draft is cleared with it). Only while `active` (the form has answers in it).
  */
-export const KioskIdleGuard: React.FC<{ active: boolean; onReset: () => void }> = ({ active, onReset }) => {
+export const KioskIdleGuard: React.FC<{ active: boolean; onReset: () => void; submitted?: boolean }> = ({ active, onReset, submitted }) => {
   const [asking, setAsking] = useState(false);
   const [left, setLeft] = useState(KIOSK_IDLE_COUNTDOWN_S);
   const reset = useEffectEvent(() => { setAsking(false); onReset(); });
@@ -47,7 +47,7 @@ export const KioskIdleGuard: React.FC<{ active: boolean; onReset: () => void }> 
     <ConfirmModal
       isOpen={active && asking}
       title="Are you still there?"
-      message={<>This registration will be cleared in <strong>{left}</strong> second{left === 1 ? '' : 's'} so the next client starts fresh.</>}
+      message={<>{submitted ? 'Your registration is saved. This screen' : 'This registration'} will be cleared in <strong>{left}</strong> second{left === 1 ? '' : 's'} so the next client starts fresh.</>}
       confirmText="Start over"
       cancelText="I'm still here"
       onConfirm={() => { setAsking(false); onReset(); }}

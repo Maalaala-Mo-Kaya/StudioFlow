@@ -971,6 +971,37 @@ test('School mode: a ticked level that is switched off globally is saved, so it 
   assert.equal(cards([]), 1);
 });
 
+test('kiosk: a restored draft follows the form\'s school, level and gender rules', async () => {
+  const { runnerImport } = await import('vite');
+  const { reconcileRegistration, makeRegistrationQuote, termsKey } = (await runnerImport(
+    join(repo, 'src/features/registration/registrationRecovery.ts'), { configFile: false, root: repo, logLevel: 'error' })).module;
+  const def = (id, extra) => ({ id, name: id, amount: 100, client_kind: 'school', default_when_no_mua: true, revenue_category: 'studio', ...extra });
+  const pkg = { id: 'p', name: 'P', amount: 1000, client_kind: 'school' };
+  const shs = def('shs', { levels: ['shs'] }), college = def('college', { levels: ['college'] });
+  const config = {
+    version: 'v', schoolEnabled: true, walkinEnabled: false, walkinTerms: null, organizations: [{ id: 's', name: 'S' }],
+    levels: [{ id: 'l', name: 'College', organization: 's' }, { id: 'h', name: 'SHS', organization: 's' }],
+    levelKinds: [{ key: 'college', label: 'College' }, { key: 'shs', label: 'SHS' }],
+    schoolCourses: [], sessionTypes: [], packages: [pkg], addOns: [shs, college],
+  };
+  const draft = {
+    chosenKind: 'school', selectedPackageId: 'p', selectedAddOns: [], optionPicks: {}, gender: '', selectedOrgId: 's',
+    preferredLevelId: '', preferredCourseId: '', levelKind: 'college', step: 'sign', reached: 'sign', notices: [],
+    reviewNeeded: false, termsAccepted: false, hadSignature: false,
+    quote: makeRegistrationQuote(pkg, { selected: [], defaultAddOn: college }, termsKey(config, 'school')),
+  };
+  // The other level's automatic add-on comes first in the catalog: nothing changed for this client.
+  assert.equal(reconcileRegistration(draft, config).reviewNeeded, false);
+  // A package now for another school is let go, with a notice.
+  const moved = reconcileRegistration(draft, { ...config, packages: [{ ...pkg, schools: ['other'] }] });
+  assert.deepEqual([moved.selectedPackageId, moved.reviewNeeded], [null, true]);
+  // Several schools and the client's one is gone: back to the first step, where it is picked.
+  const gone = reconcileRegistration(draft, { ...config, kioskSchools: true, organizations: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }] });
+  assert.deepEqual([gone.selectedOrgId, gone.step], ['', 'start']);
+  const unpicked = reconcileRegistration({ ...draft, selectedOrgId: '' }, { ...config, kioskSchools: true, organizations: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }] });
+  assert.equal(unpicked.step, 'start');
+});
+
 test('backup: an exported price list (Excel, CSV or Word) restores the catalog into an empty system', async (t) => {
   const { runnerImport } = await import('vite');
   const config = { configFile: false, root: repo, logLevel: 'silent' };

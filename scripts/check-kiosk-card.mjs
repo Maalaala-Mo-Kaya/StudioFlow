@@ -67,6 +67,31 @@ try {
   console.log(count === 1 ? 'PASS: exactly one card (Free Makeup Package) shows "Free hair & makeup" before the level is known.' : `FAIL: ${count} cards show "Free hair & makeup" (expected 1).`);
   console.log('Screenshot kept at ' + join(home, 'kiosk-card.png'));
   failed = count !== 1;
+
+  // An untouched kiosk: the only card is chosen for the client (not "progress"), and a School mode
+  // change shows by itself, with no "Form Updated" banner.
+  const patch = async (collection, id, body) => {
+    const res = await fetch(`${host}/api/collections/${collection}/records/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: token }, body: JSON.stringify(body) });
+    if (!res.ok) throw new Error(`${collection}: ${await res.text()}`);
+  };
+  const list = async (collection) => (await (await fetch(`${host}/api/collections/${collection}/records`, { headers: { Authorization: token } })).json()).items;
+  for (const item of await list('packages')) await patch('packages', item.id, { levels: ['college'], revenue_category: 'studio' });
+  const idle = await (await browser.newContext()).newPage();
+  await idle.goto(`http://127.0.0.1:${webPort}/`);
+  await idle.getByText('Plain Package').first().waitFor({ timeout: 15000 });
+  const untouched = await idle.getByRole('button', { name: 'Start Over' }).count() === 0;
+  console.log(untouched ? 'PASS: an untouched kiosk with one card shows no Start Over.' : 'FAIL: an untouched kiosk counts as in progress.');
+  const second = await create('organizations', { code: 'SEC', name: 'Second School', is_active: true });
+  const secondLevel = await create('levels', { organization: second.id, name: 'College' });
+  const added = await fetch(host + '/api/studioflow/school-courses', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: adminToken },
+    body: JSON.stringify({ schoolId: second.id, levelId: secondLevel.id, name: 'Second Course', code: 'SECC' }),
+  });
+  if (added.status !== 201) throw new Error('school-courses: ' + await added.text());
+  await patch('studio_settings', (await list('studio_settings'))[0].id, { kiosk_schools: { ids: [school.id, second.id] } });
+  const updated = await idle.getByText('Which school?').waitFor({ timeout: 30000 }).then(() => true, () => false);
+  console.log(updated ? 'PASS: School mode reached the idle kiosk by itself.' : 'FAIL: the idle kiosk kept the old catalog.');
+  failed ||= !untouched || !updated;
   await browser.close();
 } catch (error) {
   console.error(error);
