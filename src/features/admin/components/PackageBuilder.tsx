@@ -496,10 +496,11 @@ export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, pac
   const copyFrom = (id: string) => {
     const source = otherPackages.find((p) => p.id === id);
     if (!source) return;
-    const busy = structure.inclusions.length || structure.exchanges.length || structure.freebies.length || structure.frame_item;
+    const busy = structure.inclusions.length || structure.exchanges.length || structure.freebies.length || structure.frame_item || freeAddOns.length;
     if (busy && !window.confirm(`Replace this package's contents with a copy of "${source.name}"? Name, code and price stay.`)) return;
     setStructure(copyStructure(readStructure(source.structure, catalog)));
     setPhotoLimit(source.photo_selection_limit ?? 0);
+    setFreeAddOns(source.free_add_ons ?? []);
     toast.success(`Copied from "${source.name}". Change what differs, then save.`);
   };
 
