@@ -5335,6 +5335,11 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     await send(devcon + '/wipe-clients', { token: admin, method: 'POST', status: 400, body: { password: 'password123', confirm: 'delete' } });
     assert.deepEqual((await send(devcon + '/summary', { token: admin })).payload.clients, before.clients);
 
+    // Delete one client can leave a folder of the same second behind: take every name the wipe could pick.
+    for (let second = -1; second < 30; second++) {
+      const stamp = new Date(Date.now() + (8 * 3600 + second) * 1000).toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '_');
+      await mkdir(join(`${photos}_DEVCON_${stamp}`, 'WORKFLOW', 'earlier'), { recursive: true });
+    }
     const done = (await send(devcon + '/wipe-clients', { token: admin, method: 'POST', body: { password: 'password123', confirm: phrase, photos: true } })).payload;
     assert.deepEqual(done.deleted, before.clients);
     assert.ok(Object.values(done.after.clients).every((n) => n === 0), JSON.stringify(done.after.clients));

@@ -56,7 +56,11 @@ function movePhotosAside(when) {
   const root = storage.basePath();
   const entries = photoEntries();
   if (!entries.length) return { movedTo: "", moved: 0, failed: [] };
-  const target = root.replace(/[\\/]+$/, "") + "_DEVCON_" + when;
+  const base = root.replace(/[\\/]+$/, "") + "_DEVCON_" + when;
+  // Delete one client may have made the folder this same second, and a folder cannot be renamed onto one.
+  const taken = (path) => { try { $os.stat(path); return true; } catch (_) { return false; } };
+  let target = base;
+  for (let n = 2; taken(target); n++) target = base + "_" + n;
   $os.mkdirAll(target, 0o750);
   let moved = 0;
   const failed = [];
