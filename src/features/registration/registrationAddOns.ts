@@ -11,17 +11,18 @@ export function registrationAddOns(
   selectedPackage: Package | undefined, offeredAddOns: AddOn[], selectedIds: string[],
 ) {
   const manualAddOns = offeredAddOns.filter((item) => !item.default_when_no_mua);
-  // A package with something free for this client leaves no makeup to pick: its free service is on the order
-  // and no paid one is. Worked out here, never stored, so it leaves with the package.
+  // Everything the package gives this client free is on the order, and then no paid makeup is. Worked out
+  // here, never stored, so it leaves with the package.
   const free = offeredAddOns.filter((item) => isFreeAddOn(selectedPackage, item));
-  const freeService = free.find((item) => !item.default_when_no_mua && isMakeupArtistService(item));
-  const selected = manualAddOns.filter((item) => free.length && isMakeupArtistService(item)
-    ? item.id === freeService?.id : selectedIds.includes(item.id));
+  const selected = manualAddOns.filter((item) => free.includes(item)
+    || (selectedIds.includes(item.id) && !(free.length && isMakeupArtistService(item))));
   const requiresMua = !!selectedPackage && (!!selectedPackage.requires_mua || selected.some((item) => item.requires_mua));
-  // A default made for the client's level wins over one for every level (as on the server).
-  const defaultAddOn = selectedPackage && !requiresMua
-    ? offeredAddOns.filter((item) => item.default_when_no_mua).sort((a, b) => (b.levels?.length ?? 0) - (a.levels?.length ?? 0))[0]
-    : undefined;
+  // The automatic add-on: only the free one when the package gives any; else one for clients without makeup,
+  // the client's level's own winning over one for every level (as on the server).
+  const defaultAddOn = free.length ? free.find((item) => item.default_when_no_mua)
+    : selectedPackage && !requiresMua
+      ? offeredAddOns.filter((item) => item.default_when_no_mua).sort((a, b) => (b.levels?.length ?? 0) - (a.levels?.length ?? 0))[0]
+      : undefined;
   // Add-ons the package lists as free (packages.free_add_ons) are not added to the total (server: markIncluded).
   const totalAmount = selectedPackage
     ? [selectedPackage, ...selected, ...(defaultAddOn ? [defaultAddOn] : [])]

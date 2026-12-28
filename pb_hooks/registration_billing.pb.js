@@ -41,20 +41,29 @@ onRecordCreateRequest((e) => {
       const levelKind = pricing.clientLevelKind(tx, e.record);
       const gender = e.record.getString("gender");
       const [defaultAddOn] = pricing.defaultAddOns(tx, clientKind, levelKind, gender);
+      // The package's free add-ons are on the order whatever was sent (studio_pricing.freeAddOns).
+      let pkg = null;
+      try { pkg = tx.findRecordById("packages", e.record.getString("package")); } catch (_) { /* validation refuses it */ }
+      const generalOnly = !e.auth && !require(__hooks + "/studio_kiosk_schools.js").limit(tx);
+      const free = pkg ? pricing.freeAddOns(tx, pkg, clientKind, levelKind, gender, e.record.getString("organization"), generalOnly) : [];
+      const freeIds = new Set(free.map((item) => item.id));
       const addOns = pricing.priceAddOns(tx, selections, [], clientKind, levelKind, { school: e.record.getString("organization"), gender })
-        .filter((item) => item.id !== defaultAddOn?.id);
+        .filter((item) => item.id !== defaultAddOn?.id && !freeIds.has(item.id));
       if (!e.auth && addOns.filter((item) => item.revenue_category === "mua" ||
         (item.revenue_category !== "studio" && workflow.serviceRequirement(tx.findRecordById("add_ons", item.id), "add_on"))).length > 1) {
         throw new BadRequestError("Choose only one Makeup Artist Service.");
       }
-      e.record.set("add_ons", addOns);
-      const auto = e.record.getString("package") && defaultAddOn
+      const withFree = [...addOns, ...free.map((item) => ({
+        ...pricing.snapshotAddOn(item), ...(item.getBool("default_when_no_mua") ? { auto_applied: true } : {}),
+      }))];
+      e.record.set("add_ons", withFree);
+      const auto = e.record.getString("package") && defaultAddOn && !free.length
         && !workflow.purchasedServices(tx, e.record).length ? defaultAddOn : null;
       const expected = auto ? auto.id + ":" + pricing.cents(auto.getFloat("amount")) : "none";
       if (quote !== undefined && quote !== expected) {
         throw new BadRequestError("The automatic add-on changed. Review the updated package total and submit again.");
       }
-      if (auto) e.record.set("add_ons", [...addOns, { ...pricing.snapshotAddOn(auto), auto_applied: true }]);
+      if (auto) e.record.set("add_ons", [...withFree, { ...pricing.snapshotAddOn(auto), auto_applied: true }]);
       return e.next();
     } finally { e.app = app; }
   });
@@ -123,6 +132,8 @@ onRecordUpdateRequest((e) => {
     addOns = pricing.priceAddOns(e.app, selections, previousAddOns, clientKind, pricing.clientLevelKind(e.app, e.record),
       { anyLevel: !!muaFix, school: e.record.getString("organization"), gender: e.record.getString("gender") });
   }
+  // A new package: the old one's free add-ons go before the checks below, the new one's come in.
+  if (packageChanged) addOns = pricing.followPackage(e.app, e.record, addOns, clientKind);
   // The client's school level changed: an add-on made for another level (its price is for that level)
   // must be swapped first; the automatic add-on follows the new level below.
   const levelChanged = clientKind === "school" && e.record.getString("level") !== original.getString("level");
@@ -405,10 +416,17 @@ const checkCatalogPrice = (e) => {
   // A package's free add-on is carved out of the package price (studio_pricing.cleanFreeAddOns): raising
   // the add-on's price above such a package would make its new orders' revenue negative (all unallocated).
   if (table === "add_ons" && e.record.id && e.record.getString("revenue_category") === "mua") {
-    const low = arrayOf(new DynamicModel({ name: "" }));
-    e.app.db().newQuery("SELECT name FROM packages WHERE free_add_ons LIKE {:like} AND amount < {:price} LIMIT 1")
-      .bind({ like: `%"${e.record.id}"%`, price: amount }).all(low);
-    if (low.length) throw new BadRequestError(`"${low[0].name}" gives this add-on free and costs less than ${amount}. Raise the package price first, or take the add-on off it.`);
+    const pricing = require(__hooks + "/studio_pricing.js");
+    for (const pkg of e.app.findRecordsByFilter("packages", "free_add_ons ~ {:id}", "", 0, 0, { id: e.record.id })) {
+      const items = pricing.readList(pkg.getString("free_add_ons")).flatMap((id) => {
+        if (id === e.record.id) return [e.record];
+        try { return [e.app.findRecordById("add_ons", id)]; } catch (_) { return []; }
+      });
+      const value = pricing.freeValue(pkg, items);
+      if (e.record.getBool("is_active") && value > pkg.getFloat("amount")) {
+        throw new BadRequestError(`"${pkg.getString("name")}" gives this add-on free and costs less than its free add-ons (${value}). Raise the package price first, or take the add-on off it.`);
+      }
+    }
   }
   // Which clients an add-on is for: only an MUA add-on, or the automatic no-makeup add-on (a male and a
   // female one), can be limited to one gender.

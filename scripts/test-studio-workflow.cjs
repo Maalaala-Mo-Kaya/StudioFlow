@@ -4363,15 +4363,40 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     // Raising a free add-on's price above a package that gives it free is refused (its value comes out of the package price).
     await send(records('add_ons', glam.id), { method: 'PATCH', token: admin, status: 400, body: { amount: 3500 } });
     await send(records('add_ons', glam.id), { method: 'PATCH', token: admin, body: { amount: 160 } });
-    // The counter adds the free add-on later: still free, the total does not move.
+    // The package is followed: the free one for this client is put on the order even when nothing was sent.
     const later = await register(free, []);
     assert.equal(later.total_amount, 3000);
-    const added = await registrations(later, cashier, { add_ons: [...later.add_ons.map(({ id }) => ({ id })), { id: groom.id }] });
-    assert.equal(added.payload.total_amount, 3000);
-    assert.equal(added.payload.add_ons.find((item) => item.id === groom.id)?.included, true);
+    assert.deepEqual(later.add_ons.map((item) => [item.id, item.included]), [[groom.id, true]]);
     // A package that doesn't list the add-on charges it as before.
     assert.equal((await register(standard, [{ id: groom.id }])).total_amount, 1050);
-    for (const item of [groom, glam]) await send(records('add_ons', item.id), { method: 'PATCH', token: admin, body: { is_active: false } });
+    // Every free add-on of a package goes on the order, and none of them is charged.
+    const extra = (code, amount) => create('add_ons', { code, name: 'Free ' + code, amount, studio_share: 0, is_active: true, revenue_category: 'mua', requires_mua: true });
+    const hair = await extra('INC-H', 60);
+    const face = await extra('INC-M', 70);
+    const both = await create('packages', { code: 'INC-TWO', name: 'Two free services', amount: 2500, is_active: true, revenue_category: 'studio', free_add_ons: [hair.id, face.id] });
+    const two = await register(both, [{ id: hair.id }, { id: face.id }]);
+    assert.equal(two.total_amount, 2500);
+    assert.deepEqual(two.add_ons.map((item) => item.included), [true, true]);
+    assert.deepEqual([two.revenue_terms.studio, two.revenue_terms.mua], [237000, 13000]);
+    // The price must cover everything one client gets together, not only the dearest one.
+    await send(records('packages'), { method: 'POST', token: admin, status: 400, body: { code: 'INC-SUM', name: 'Under the sum', amount: 100, is_active: false, revenue_category: 'studio', free_add_ons: [hair.id, face.id] } });
+    await send(records('add_ons', hair.id), { method: 'PATCH', token: admin, status: 400, body: { amount: 2450 } });
+    // Changing package: the old one's free add-ons go, the new one's come in.
+    const plain = (await registrations(two, admin, { package: standard.id })).payload;
+    assert.ok(!plain.add_ons.some((item) => [hair.id, face.id].includes(item.id)), 'The old package\'s free add-ons are gone.');
+    assert.equal(plain.total_amount, standard.amount + plain.add_ons.reduce((sum, item) => sum + item.amount, 0));
+    const back = (await registrations(plain, admin, { package: both.id })).payload;
+    assert.equal(back.total_amount, 2500);
+    assert.deepEqual(back.add_ons.map((item) => [item.id, item.included]), [[hair.id, true], [face.id, true]]);
+    assert.deepEqual([back.revenue_terms.studio, back.revenue_terms.mua], [237000, 13000]);
+    // After the shoot no artist service is added, so the upgrade is still allowed.
+    const shot = await register(standard, []);
+    await pay(shot, shot.total_amount);
+    await send(api + '/photography-done/' + shot.id, { token: admin, method: 'POST', body: { done: true, reason: 'Photographed without the system' } });
+    const upgraded = (await registrations(shot, admin, { package: both.id })).payload;
+    assert.ok(!upgraded.add_ons.some((item) => [hair.id, face.id].includes(item.id)));
+    for (const item of [groom, glam, hair, face]) await send(records('add_ons', item.id), { method: 'PATCH', token: admin, body: { is_active: false } });
+    await send(records('packages', both.id), { method: 'PATCH', token: admin, body: { is_active: false } });
     await send(records('packages', free.id), { method: 'PATCH', token: admin, body: { is_active: false } });
   });
 

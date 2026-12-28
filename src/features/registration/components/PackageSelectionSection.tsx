@@ -275,15 +275,11 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
   const browsing = packages.length > 0 && (navigation.back || navigation.forward);
   const muaServices = addOnsList.filter(isMakeupArtistService);
   const studioItems = addOnsList.filter((addon) => !isMakeupArtistService(addon));
-  // A package that comes with a free makeup service for this client: nothing to pick. It is put on the
-  // order for them (and the automatic no-makeup add-on is not shown), as the server prices it.
+  // A package that comes with free MUA add-ons for this client: nothing to pick. All of them are on the
+  // order (and no other automatic add-on), as the server prices it.
   const chosenPackage = packages.find((pkg) => pkg.id === selectedPackageId);
   const isFree = (item: Pick<AddOn, 'id' | 'revenue_category'>) => isFreeAddOn(chosenPackage, item);
-  const freeService = muaServices.find((item) => !item.default_when_no_mua && isFree(item)) ?? null;
-  // The package gives free makeup: no automatic add-on strip. A free automatic add-on is shown like a free service.
   const packageFree = freeFor(chosenPackage);
-  const hasFree = packageFree.length > 0;
-  const freeShown = freeService ?? packageFree[0] ?? null;
 
   const addOnGroup = (title: string, description: string, single: boolean, list: AddOn[]) => list.length > 0 && (
     <fieldset className="mb-6 mt-5 min-w-0 border-t border-line pt-3">
@@ -424,7 +420,7 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
           {emptyMessage ?? 'No Job Order Packages are currently available.'}
         </p>
       )}
-      {part === 'cards' && defaultAddOn && !hasFree && !freeAnyGender(packages.find((pkg) => pkg.id === selectedPackageId)).length && (
+      {part === 'cards' && defaultAddOn && !freeAnyGender(packages.find((pkg) => pkg.id === selectedPackageId)).length && (
         <p role="status" className="mt-1 border border-gold bg-gold-wash p-3 text-xs text-ink">
           <b>{defaultAddOn.name} {formatCurrency(defaultAddOn.amount, { exact: true })}</b> is added automatically, so your total is the package price plus this.
           Choose a Hair &amp; Makeup service later and it is taken off.
@@ -435,15 +431,19 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
 
       {part !== 'cards' && (<>
       {part === 'extras' && <h2 id="sec-packages" className="mb-5 border-b-2 border-line pb-2.5 text-sm font-black uppercase tracking-widest text-ink">Add-ons &amp; Payment</h2>}
-      {freeShown ? (
+      {packageFree.length ? (
         <fieldset className="mb-6 mt-5 min-w-0 border-t border-line pt-3">
           <legend className="pr-3 text-[10px] font-black uppercase tracking-widest text-gold-soft">Hair &amp; Makeup</legend>
-          <div className="flex min-h-[48px] items-center justify-between gap-3 border border-line bg-gold-wash p-3.5 shadow-lux">
-            <span className="flex min-w-0 items-center gap-3">
-              <Check className="size-4 shrink-0 text-gold" aria-hidden="true" />
-              <span className="text-xs font-bold uppercase text-ink">{freeShown.name}</span>
-            </span>
-            <span className="shrink-0 font-mono text-xs font-black text-gold-soft">FREE</span>
+          <div className="flex flex-col gap-2">
+            {packageFree.map((item) => (
+              <div key={item.id} className="flex min-h-[48px] items-center justify-between gap-3 border border-line bg-gold-wash p-3.5 shadow-lux">
+                <span className="flex min-w-0 items-center gap-3">
+                  <Check className="size-4 shrink-0 text-gold" aria-hidden="true" />
+                  <span className="text-xs font-bold uppercase text-ink">{item.name}</span>
+                </span>
+                <span className="shrink-0 font-mono text-xs font-black text-gold-soft">FREE</span>
+              </div>
+            ))}
           </div>
           <p className="mt-1 text-xs text-neutral-600">Included in your package. Your price stays the same.</p>
         </fieldset>
@@ -451,12 +451,12 @@ export const PackageSelectionSection: React.FC<PackageSelectionSectionProps> = (
       addOnGroup('Hair & Makeup', 'Pick one, or none. Added on top of your package price.', true, muaServices)
       )}
 
-      {defaultAddOn && defaultAddOn.id !== freeShown?.id && (
+      {defaultAddOn && !isFree(defaultAddOn) && (
         <div className="mt-4 border border-gold bg-gold-wash p-3.5" aria-live="polite">
           <p className="text-[10px] font-black uppercase tracking-wider text-gold-soft">Automatically applied services</p>
           <div className="flex items-start justify-between gap-3 text-sm font-bold text-ink">
             <span>{defaultAddOn.name}</span>
-            <span className="shrink-0 font-mono">{isFree(defaultAddOn) ? 'FREE' : formatCurrency(defaultAddOn.amount, { exact: true })}</span>
+            <span className="shrink-0 font-mono">{formatCurrency(defaultAddOn.amount, { exact: true })}</span>
           </div>
           <p className="mt-1 text-xs text-neutral-600">Automatically included because no Makeup / Grooming service was selected.</p>
         </div>

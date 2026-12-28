@@ -176,6 +176,29 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   // Makeup can be added until the shoot is done: during the shoot the client goes back to the MUA queue.
   const inShoot = reg.status === 'shooting';
   const photosDone = !['pending_payment', 'paid', 'shooting'].includes(reg.status);
+  // The package is followed (as on the server, followPackage): a new package drops what the old one gave free
+  // and brings what it gives. Makeup already started or photographed stays as sold.
+  const choosePackage = (id: string) => {
+    const freeList = (packageId: string) => (packageId === reg.package ? reg.package_snapshot?.free_add_ons
+      : packages.find((pkg) => pkg.id === packageId)?.free_add_ons) ?? [];
+    const before = freeList(packageId);
+    const after = freeList(id);
+    setPackageId(id);
+    setAddOns((current) => {
+      const next = photosDone || reg.makeup_state ? [...current]
+        : current.filter((item) => !before.includes(item.id ?? '') || after.includes(item.id ?? '')
+          // Bought, not given: it stays.
+          || savedAddOns.some((saved) => saved.id === item.id && !saved.included));
+      const back = id === reg.package ? savedAddOns.filter((item) => item.included)
+        : addOnCatalog.filter((item) => after.includes(item.id) && item.is_active && item.revenue_category === 'mua'
+          && addOnOfferedTo(item, walkIn ? 'walkin' : 'school', clientLevelName, gender)
+          && offeredToSchool(item, walkIn ? 'walkin' : 'school', organizations.find((org) => org.id === organizationId), false)
+          && !(photosDone && item.requires_mua))
+          .map((item) => savedAddOns.find((saved) => saved.id === item.id)
+            ?? { id: item.id, code: item.code, name: item.name, amount: item.amount });
+      return [...next, ...back.filter((item) => !next.some((line) => line.id === item.id))];
+    });
+  };
   const addAddOn = (id: string) => {
     const item = addOnCatalog.find((entry) => entry.id === id);
     if (!item) return;
@@ -212,18 +235,19 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
     && addOnOfferedTo(item, clientKind, clientLevelName, gender))
     .sort((a, b) => packageLevels(b).length - packageLevels(a).length)[0];
   const isAuto = (item: RegistrationAddOn) => !!item.auto_applied || (!!defaultAddOn && item.id === defaultAddOn.id);
-  const bringsMakeup = !!selectedPkg?.requires_mua
-    || addOns.some((item) => addOnCatalog.find((entry) => entry.id === item.id)?.requires_mua);
-  const autoAddOn = (packageChanged || addOnsChanged) && defaultAddOn && !bringsMakeup
-    ? savedAddOns.find((item) => item.id === defaultAddOn.id) ?? { id: defaultAddOn.id, code: defaultAddOn.code, name: defaultAddOn.name, amount: defaultAddOn.amount }
-    : undefined;
   const categoryOf = (item: RegistrationAddOn) => item.revenue_category || addOnCatalog.find((entry) => entry.id === item.id)?.revenue_category || '';
   // Add-ons the order's package lists as free (the new package's list when it changes) are not charged; their value
   // comes out of the package price into the MUA part (as on the server, markIncluded).
   const freeIds = (packageChanged && selectedPkg ? selectedPkg.free_add_ons : reg.package_snapshot?.free_add_ons) ?? [];
-  const markFree = (items: RegistrationAddOn[]) => items.map((item) => ({ ...item, included: freeIds.includes(item.id ?? '') && categoryOf(item) === 'mua' }));
+  const isListed = (item: RegistrationAddOn) => freeIds.includes(item.id ?? '') && categoryOf(item) === 'mua';
+  const bringsMakeup = !!selectedPkg?.requires_mua
+    || addOns.some((item) => !isAuto(item) && addOnCatalog.find((entry) => entry.id === item.id)?.requires_mua);
+  const autoAddOn = (packageChanged || addOnsChanged) && defaultAddOn && !bringsMakeup && !addOns.some(isListed)
+    ? savedAddOns.find((item) => item.id === defaultAddOn.id) ?? { id: defaultAddOn.id, code: defaultAddOn.code, name: defaultAddOn.name, amount: defaultAddOn.amount }
+    : undefined;
+  const markFree = (items: RegistrationAddOn[]) => items.map((item) => ({ ...item, included: isListed(item) }));
   const pricedAddOns = markFree(packageChanged || addOnsChanged
-    ? [...addOns.filter((item) => !isAuto(item)), ...(autoAddOn ? [autoAddOn] : [])]
+    ? [...addOns.filter((item) => !isAuto(item) || isListed(item)), ...(autoAddOn ? [autoAddOn] : [])]
     : addOns);
   const includedCents = pricedAddOns.reduce((sum, item) => sum + (item.included ? cents(item.amount) : 0), 0);
   const addsMakeup = addOns.some((item) => !savedIds.has(item.id ?? '')
@@ -693,7 +717,7 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
                   <SearchableSelect
                     id="edit-student-package"
                     value={packageId}
-                    onChange={(value) => { setPackageId(value); setDirty(true); }}
+                    onChange={(value) => { choosePackage(value); setDirty(true); }}
                     disabled={!canEditAddOns || fixing}
                     options={packageChoices.map((pkg) => ({
                       value: pkg.id,
@@ -806,7 +830,7 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
                           )}
                         </span>
                         <span className="flex shrink-0 items-center gap-2">
-                          <span title={isNew ? 'Today\'s catalog price' : 'Price it was sold at'}>{formatCurrency(item.amount, { exact: true })}</span>
+                          <span title={isNew ? 'Today\'s catalog price' : 'Price it was sold at'}>{isListed(item) ? 'Free' : formatCurrency(item.amount, { exact: true })}</span>
                           {canEditAddOns && (!fixing || isMuaItem(item)) && (
                             <RecordActionButton variant="delete" recordName={item.name}
                               onClick={() => { setDirty(true); setAddOns((current) => current.filter((_, i) => i !== index)); }} />

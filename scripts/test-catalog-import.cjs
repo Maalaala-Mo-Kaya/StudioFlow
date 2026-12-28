@@ -1141,6 +1141,13 @@ test('kiosk: a free makeup service follows its package and is never kept as the 
   assert.deepEqual(ids(result), ['paid'], 'a listed add-on that is now Studio is not free');
   assert.equal(result.totalAmount, 1800);
 
+  // Every free add-on of the package, the automatic one included when it is ticked.
+  const auto = { id: 'auto', name: 'Wardrobe', amount: 50, revenue_category: 'mua', default_when_no_mua: true };
+  result = registrationAddOns({ ...withFree, free_add_ons: ['free', 'paid', 'auto'] }, [...offered, auto], []);
+  assert.deepEqual([ids(result), result.defaultAddOn?.id, result.totalAmount], [['free', 'paid'], 'auto', 1500]);
+  result = registrationAddOns(withFree, [...offered, auto], []);
+  assert.equal(result.defaultAddOn, undefined, 'no other automatic add-on beside a free one');
+
   // A restored draft keeps the client's own picks only, so the free service isn't charged on the next package.
   const { reconcileRegistration } = (await runnerImport(join(repo, 'src/features/registration/registrationRecovery.ts'), config)).module;
   const restored = reconcileRegistration({

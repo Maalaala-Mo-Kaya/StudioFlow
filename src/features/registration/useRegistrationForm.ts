@@ -15,7 +15,7 @@ import {
   activeKind, availableKinds as kindsIn, clearRegistrationDraft, readRegistrationDraft,
   registrationDraftLifetime, saveRegistrationDraft, textFields, type RegistrationConfiguration, type RegistrationDraft, type RegistrationStepId,
 } from './registrationDraft';
-import { isMakeupArtistService, registrationAddOns } from './registrationAddOns';
+import { isFreeAddOn, isMakeupArtistService, registrationAddOns } from './registrationAddOns';
 import { makeRegistrationQuote, recaptureSignature, reconcileRegistration, registrationTerms, termsKey } from './registrationRecovery';
 import { keepValidPicks, missingPicks, optionGroups, picksPayload, type OptionPicks } from '../../utils/packageOptions';
 import { levelKey, packageLevels } from '../../utils/levelKinds';
@@ -471,7 +471,7 @@ export function useRegistrationForm() {
       formData.append('package', selectedPackage.id);
       formData.append('add_ons', JSON.stringify(selected.map(({ id }) => ({ id }))));
       formData.append('package_options', JSON.stringify(picksPayload(validPicks)));
-      formData.append('no_mua_default_quote', defaultAddOn
+      formData.append('no_mua_default_quote', defaultAddOn && !isFreeAddOn(selectedPackage, defaultAddOn)
         ? `${defaultAddOn.id}:${Math.round(defaultAddOn.amount * 100)}`
         : 'none');
       if (asksLook) {

@@ -46,18 +46,86 @@ function markIncluded(items, packageLine) {
  */
 function cleanFreeAddOns(app, record) {
   const ids = [];
-  let most = 0;
+  const items = [];
   for (const id of [...new Set(readList(record.getString("free_add_ons")).filter((id) => typeof id === "string" && id))].slice(0, 20)) {
     let found = null;
     try { found = app.findRecordById("add_ons", id); } catch (_) { /* gone */ }
     if (!found || found.getString("revenue_category") !== "mua") continue;
     ids.push(id);
-    most = Math.max(most, found.getFloat("amount"));
+    items.push(found);
   }
-  if (ids.length && record.getFloat("amount") < most) {
-    throw new BadRequestError("The package price is lower than the value of its free add-on (" + most + "). The value comes out of the package price.");
+  const most = freeValue(record, items);
+  if (record.getFloat("amount") < most) {
+    throw new BadRequestError("The package price is lower than the value of its free add-ons for one client (" + most + "). The value comes out of the package price.");
   }
   record.set("free_add_ons", ids);
+}
+
+/**
+ * The most, in pesos, one client of this package can get free: every listed add-on that fits their type,
+ * level, school and gender together (SHS and College versions never both fit).
+ */
+function freeValue(pkg, items) {
+  const levels = require(__hooks + "/studio_levels.js");
+  const schools = require(__hooks + "/studio_school_offer.js");
+  const active = items.filter((item) => item.getBool("is_active"));
+  const all = (own, of) => (own.length ? own : ["", ...new Set(active.flatMap(of))]);
+  const kind = pkg.getString("client_kind") || "school";
+  let most = 0;
+  for (const clientKind of kind === "both" ? ["school", "walkin"] : [kind]) {
+    const school = clientKind === "school";
+    for (const level of school ? all(levels.packageLevels(pkg), levels.packageLevels) : [""]) {
+      for (const id of school ? all(schools.schoolsOf(pkg), schools.schoolsOf) : [""]) {
+        for (const gender of ["male", "female"]) {
+          const sum = active.filter((item) => offeredTo(item, clientKind, level, gender)
+            && (!schools.schoolsOf(item).length || schools.schoolsOf(item).includes(id)))
+            .reduce((total, item) => total + cents(item.getFloat("amount")), 0);
+          most = Math.max(most, sum / 100);
+        }
+      }
+    }
+  }
+  return most;
+}
+
+/**
+ * The add-ons `pkg` gives this client free: every one it lists that is on sale and offered to them.
+ * `generalOnly` (a guest while School mode is off, who is offered no school-only add-on).
+ */
+function freeAddOns(app, pkg, clientKind, levelKind, gender, school, generalOnly) {
+  const schools = require(__hooks + "/studio_school_offer.js");
+  return readList(pkg.getString("free_add_ons")).flatMap((id) => {
+    let item = null;
+    try { item = app.findRecordById("add_ons", id); } catch (_) { return []; }
+    const fits = item.getBool("is_active") && item.getString("revenue_category") === "mua"
+      && offeredTo(item, clientKind, levelKind, gender)
+      && schools.offered(app, item, clientKind, school, { anyGeneral: true })
+      && !(generalOnly && schools.schoolsOf(item).length);
+    return fits ? [item] : [];
+  });
+}
+
+/**
+ * The package is followed when an order changes package: what the old one gave free goes (unless the new one
+ * gives it too), and what the new one gives is added. Makeup already started or photographed stays as sold,
+ * and no artist service is added after the shoot. Running it twice changes nothing.
+ */
+function followPackage(app, record, items, clientKind) {
+  const original = record.original();
+  const packageId = record.getString("package");
+  if (!packageId || packageId === original.getString("package")) return items;
+  const pkg = app.findRecordById("packages", packageId);
+  const given = readList(pkg.getString("free_add_ons"));
+  const shot = !["pending_payment", "paid", "shooting"].includes(original.getString("status"));
+  const started = shot || !!original.getString("makeup_state");
+  const wasFree = new Set(savedAddOns(original).filter((item) => item?.included).map((item) => item.id));
+  const next = started ? [...items] : items.filter((item) => !wasFree.has(item?.id) || given.includes(item.id));
+  const workflow = require(__hooks + "/studio_workflow.js");
+  for (const item of freeAddOns(app, pkg, clientKind, clientLevelKind(app, record), record.getString("gender"), record.getString("organization"))) {
+    if (next.some((line) => line?.id === item.id) || (shot && workflow.serviceRequirement(item, "add_on"))) continue;
+    next.push({ ...snapshotAddOn(item), ...(item.getBool("default_when_no_mua") ? { auto_applied: true } : {}) });
+  }
+  return next;
 }
 
 /**
@@ -255,22 +323,33 @@ function priceAddOns(app, selections, previous = [], clientKind = "school", leve
  * Both registration update hooks call it, so the result doesn't depend on which hook runs first.
  */
 function applyAutoAddOn(app, record, clientKind) {
-  const items = savedAddOns(record);
-  const [defaultAddOn] = defaultAddOns(app, clientKind, clientLevelKind(app, record), record.getString("gender"));
+  const items = followPackage(app, record, savedAddOns(record), clientKind);
+  const levelKind = clientLevelKind(app, record);
+  const gender = record.getString("gender");
+  const [defaultAddOn] = defaultAddOns(app, clientKind, levelKind, gender);
   const isAuto = (item) => item?.auto_applied || (defaultAddOn && item?.id === defaultAddOn.id);
-  const kept = items.filter((item) => !isAuto(item));
+  // The package's free list as it will be saved: the new package's, else the one sold.
+  const packageId = record.getString("package");
+  let packageLine = null;
+  try { packageLine = JSON.parse(record.original().getString("package_snapshot") || "null"); } catch (_) { /* none */ }
+  if (packageId && packageId !== record.original().getString("package")) packageLine = snapshotPackage(app.findRecordById("packages", packageId));
+  const listed = (item) => markIncluded([item], packageLine)[0].included === true;
+  // A free add-on of the package stays, even the automatic one, while it still fits the client.
+  const fits = (item) => {
+    try { return offeredTo(app.findRecordById("add_ons", item.id), clientKind, levelKind, gender); } catch (_) { return true; }
+  };
+  const kept = items.filter((item) => !isAuto(item) || (listed(item) && fits(item)));
   record.set("add_ons", kept);
+  // The automatic add-on is for orders whose package gives no MUA add-on and that bring no makeup.
   const bringsMakeup = require(__hooks + "/studio_workflow.js").purchasedServices(app, record).length > 0;
-  if (!bringsMakeup && defaultAddOn) {
+  if (!kept.some(listed) && !bringsMakeup && defaultAddOn) {
     // Already on the order: keep the price it was sold at.
     const sold = items.find((item) => item?.id === defaultAddOn.id && Number.isFinite(item.amount));
     kept.push(sold ? { ...sold, auto_applied: true } : { ...snapshotAddOn(defaultAddOn), auto_applied: true });
   }
-  let packageLine = null;
-  try { packageLine = JSON.parse(record.getString("package_snapshot") || "null"); } catch (_) { /* none */ }
   const marked = markIncluded(kept, packageLine);
   record.set("add_ons", marked);
   return marked;
 }
 
-module.exports = { studioShareCents, addOnCents, includedCents, markIncluded, cleanFreeAddOns, applyAutoAddOn, cents, cleanInclusions, clientLevelKind, defaultAddOns, offeredTo, packageInclusions, packageInclusionTree, readList, priceAddOns, savedAddOns, snapshotAddOn, snapshotPackage };
+module.exports = { followPackage, freeAddOns, freeValue, studioShareCents, addOnCents, includedCents, markIncluded, cleanFreeAddOns, applyAutoAddOn, cents, cleanInclusions, clientLevelKind, defaultAddOns, offeredTo, packageInclusions, packageInclusionTree, readList, priceAddOns, savedAddOns, snapshotAddOn, snapshotPackage };

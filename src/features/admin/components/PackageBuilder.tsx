@@ -1017,7 +1017,7 @@ export const PackageBuilder: React.FC<PackageBuilderProps> = ({ items, sets, pac
           )}
           </>)}
           {step === 'addons' && (<>
-          <Card icon={Users} title="Free add-ons" hint="MUA add-ons (makeup, grooming) that come free with this package. The client is not charged: each add-on's price, and the studio's share of it, comes out of the package price.">
+          <Card icon={Users} title="Free add-ons" hint="MUA add-ons (makeup, grooming) that come free with this package. Every ticked one that fits the client goes on their order, not charged: its price, and the studio's share of it, comes out of the package price.">
             {muaAddOns.length === 0 && <span className="text-neutral-500 font-sans italic">No MUA add-ons yet. Add them in Packages &amp; Add-ons.</span>}
             <div className="space-y-1.5">
               {muaAddOns.map((add) => (
