@@ -179,16 +179,16 @@ onRecordUpdateRequest((e) => {
       // the client stays where they are, whatever stage the order is at.
       const muaFix = require(__hooks + "/studio_mua_fix.js").requested(e);
       if (muaFix && correction) throw new BadRequestError("Save the MUA requirement correction and the MUA billing fix separately.");
-      if (muaFix) {
+      // The add-ons as they will be saved (the package's free ones locked on, the automatic one adjusted),
+      // so the makeup routed below matches.
+      if (muaFix || changed("package") || changed("add_ons")
+        || (!["released", "cancelled"].includes(status) && ["gender", "level", "organization"].some(changed))) {
         require(__hooks + "/studio_pricing.js").applyAutoAddOn(tx, e.record,
           e.record.getString("client_kind") === "walkin" ? "walkin" : "school");
+      }
+      if (muaFix) {
         require(__hooks + "/studio_mua_fix.js").applyServices(tx, e.record, current);
       } else if (!(cashierEdit && cashierEdits.unpaid(current)) && (correction || changed("package") || changed("add_ons"))) {
-        // Route makeup from the add-ons as they will be saved (with the automatic add-on adjusted).
-        if (changed("package") || changed("add_ons")) {
-          require(__hooks + "/studio_pricing.js").applyAutoAddOn(tx, e.record,
-            e.record.getString("client_kind") === "walkin" ? "walkin" : "school");
-        }
         const saved = workflow.makeupServices(current);
         let services = workflow.purchasedServices(tx, e.record, current);
         if (correction === "waived") services = [];

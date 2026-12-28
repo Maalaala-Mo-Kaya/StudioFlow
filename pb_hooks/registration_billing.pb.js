@@ -45,7 +45,7 @@ onRecordCreateRequest((e) => {
       let pkg = null;
       try { pkg = tx.findRecordById("packages", e.record.getString("package")); } catch (_) { /* validation refuses it */ }
       const generalOnly = !e.auth && !require(__hooks + "/studio_kiosk_schools.js").limit(tx);
-      const free = pkg ? pricing.freeAddOns(tx, pkg, clientKind, levelKind, gender, e.record.getString("organization"), generalOnly) : [];
+      const free = pkg ? pricing.freeAddOns(tx, pricing.readList(pkg.getString("free_add_ons")), clientKind, levelKind, gender, e.record.getString("organization"), generalOnly) : [];
       const freeIds = new Set(free.map((item) => item.id));
       const addOns = pricing.priceAddOns(tx, selections, [], clientKind, levelKind, { school: e.record.getString("organization"), gender })
         .filter((item) => item.id !== defaultAddOn?.id && !freeIds.has(item.id));
@@ -132,8 +132,9 @@ onRecordUpdateRequest((e) => {
     addOns = pricing.priceAddOns(e.app, selections, previousAddOns, clientKind, pricing.clientLevelKind(e.app, e.record),
       { anyLevel: !!muaFix, school: e.record.getString("organization"), gender: e.record.getString("gender") });
   }
-  // A new package: the old one's free add-ons go before the checks below, the new one's come in.
-  if (packageChanged) addOns = pricing.followPackage(e.app, e.record, addOns, clientKind);
+  // The package's free add-ons are locked: put back if left out, swapped with a new package or a
+  // corrected client (before the checks below).
+  addOns = pricing.followPackage(e.app, e.record, addOns, clientKind);
   // The client's school level changed: an add-on made for another level (its price is for that level)
   // must be swapped first; the automatic add-on follows the new level below.
   const levelChanged = clientKind === "school" && e.record.getString("level") !== original.getString("level");
@@ -144,7 +145,7 @@ onRecordUpdateRequest((e) => {
   const genderChanged = e.record.getString("gender") !== original.getString("gender");
   if (genderChanged) {
     for (const item of addOns) {
-      if (!item?.id || item.auto_applied) continue;
+      if (!item?.id || item.auto_applied || item.included) continue;
       let record = null;
       try { record = e.app.findRecordById("add_ons", item.id); } catch (_) { continue; }
       if (!pricing.offeredTo(record, clientKind, undefined, e.record.getString("gender"))) {
@@ -156,7 +157,7 @@ onRecordUpdateRequest((e) => {
     const levelKind = pricing.clientLevelKind(e.app, e.record);
     const levels = require(__hooks + "/studio_levels.js");
     for (const item of addOns) {
-      if (!item?.id || item.auto_applied) continue;
+      if (!item?.id || item.auto_applied || item.included) continue;
       let record = null;
       try { record = e.app.findRecordById("add_ons", item.id); } catch (_) { continue; }
       if (!pricing.offeredTo(record, clientKind, levelKind)) {

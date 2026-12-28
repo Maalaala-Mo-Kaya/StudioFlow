@@ -176,27 +176,37 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   // Makeup can be added until the shoot is done: during the shoot the client goes back to the MUA queue.
   const inShoot = reg.status === 'shooting';
   const photosDone = !['pending_payment', 'paid', 'shooting'].includes(reg.status);
-  // The package is followed (as on the server, followPackage): a new package drops what the old one gave free
-  // and brings what it gives. Makeup already started or photographed stays as sold.
-  const choosePackage = (id: string) => {
-    const freeList = (packageId: string) => (packageId === reg.package ? reg.package_snapshot?.free_add_ons
-      : packages.find((pkg) => pkg.id === packageId)?.free_add_ons) ?? [];
-    const before = freeList(packageId);
-    const after = freeList(id);
-    setPackageId(id);
+  // The package's free add-ons are locked (as on the server, followPackage): a new package brings its own, a
+  // corrected gender, level or school swaps to the one that fits. Makeup already started or photographed stays.
+  const soldFree = savedAddOns.filter((item) => item.included);
+  const started = photosDone || !!reg.makeup_state;
+  const followFree = (to: { packageId?: string; gender?: Gender | ''; levelId?: string; organizationId?: string }) => {
+    const next = { packageId, gender, levelId, organizationId, ...to };
+    if (started && next.packageId === packageId) return;
+    const freeList = (id: string) => (id === reg.package ? reg.package_snapshot?.free_add_ons
+      : packages.find((pkg) => pkg.id === id)?.free_add_ons) ?? [];
+    const before = [...freeList(packageId), ...soldFree.map((item) => item.id ?? '')];
+    const after = freeList(next.packageId);
+    const asSaved = next.packageId === (reg.package || '') && next.gender === (reg.gender || '')
+      && (walkIn || (next.levelId === (reg.level || '') && next.organizationId === (reg.organization || '')));
+    const nextLevel = academics?.levels.find((level) => level.id === next.levelId)?.name
+      ?? (next.levelId === reg.level ? reg.expand?.level?.name : '') ?? '';
+    const kind = walkIn ? 'walkin' : 'school';
+    const fitting: RegistrationAddOn[] = asSaved ? soldFree : addOnCatalog
+      .filter((item) => after.includes(item.id) && item.revenue_category === 'mua'
+        // Same package: a sold one stays even if it is no longer on sale.
+        && (item.is_active || (next.packageId === reg.package && soldFree.some((free) => free.id === item.id)))
+        && addOnOfferedTo(item, kind, nextLevel, next.gender)
+        && offeredToSchool(item, kind, organizations.find((org) => org.id === next.organizationId), false)
+        && !(photosDone && item.requires_mua))
+      .map((item) => savedAddOns.find((saved) => saved.id === item.id)
+        ?? { id: item.id, code: item.code, name: item.name, amount: item.amount });
     setAddOns((current) => {
-      const next = photosDone || reg.makeup_state ? [...current]
-        : current.filter((item) => !before.includes(item.id ?? '') || after.includes(item.id ?? '')
-          // Bought, not given: it stays.
-          || savedAddOns.some((saved) => saved.id === item.id && !saved.included));
-      const back = id === reg.package ? savedAddOns.filter((item) => item.included)
-        : addOnCatalog.filter((item) => after.includes(item.id) && item.is_active && item.revenue_category === 'mua'
-          && addOnOfferedTo(item, walkIn ? 'walkin' : 'school', clientLevelName, gender)
-          && offeredToSchool(item, walkIn ? 'walkin' : 'school', organizations.find((org) => org.id === organizationId), false)
-          && !(photosDone && item.requires_mua))
-          .map((item) => savedAddOns.find((saved) => saved.id === item.id)
-            ?? { id: item.id, code: item.code, name: item.name, amount: item.amount });
-      return [...next, ...back.filter((item) => !next.some((line) => line.id === item.id))];
+      const kept = current.filter((item) => !before.includes(item.id ?? '')
+        || fitting.some((free) => free.id === item.id)
+        // Bought (not given), or already made up or photographed: it stays.
+        || savedAddOns.some((saved) => saved.id === item.id && (started || !saved.included)));
+      return [...kept, ...fitting.filter((item) => !kept.some((line) => line.id === item.id))];
     });
   };
   const addAddOn = (id: string) => {
@@ -240,6 +250,8 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   // comes out of the package price into the MUA part (as on the server, markIncluded).
   const freeIds = (packageChanged && selectedPkg ? selectedPkg.free_add_ons : reg.package_snapshot?.free_add_ons) ?? [];
   const isListed = (item: RegistrationAddOn) => freeIds.includes(item.id ?? '') && categoryOf(item) === 'mua';
+  // Only the package decides its free add-ons; one already made up or photographed stays too.
+  const isLocked = (item: RegistrationAddOn) => isListed(item) || (started && soldFree.some((free) => free.id === item.id));
   const bringsMakeup = !!selectedPkg?.requires_mua
     || addOns.some((item) => !isAuto(item) && addOnCatalog.find((entry) => entry.id === item.id)?.requires_mua);
   const autoAddOn = (packageChanged || addOnsChanged) && defaultAddOn && !bringsMakeup && !addOns.some(isListed)
@@ -320,7 +332,7 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   const schoolChanged = !walkIn && organizationId !== (reg.organization || '');
   const levelChanged = !walkIn && !!levelId && (levelId !== (reg.level || '') || schoolChanged);
   const genderChanged = gender !== (reg.gender || '');
-  const offLevel = levelChanged || genderChanged ? addOns.filter((item) => !isAuto(item)).flatMap((item) => {
+  const offLevel = levelChanged || genderChanged ? addOns.filter((item) => !isAuto(item) && !isLocked(item)).flatMap((item) => {
     const entry = addOnCatalog.find((catalogItem) => catalogItem.id === item.id);
     return entry && (!addOnOfferedTo(entry, walkIn ? 'walkin' : 'school', clientLevelName, gender)
       || (levelChanged && !forSchool(entry, false))) ? [item.name] : [];
@@ -524,7 +536,7 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
             </div>
             <div>
               <label htmlFor="edit-student-gender" className="block font-black uppercase text-ink mb-1">Gender</label>
-              <select id="edit-student-gender" value={gender} onChange={(e) => setGender(e.target.value as Gender | '')}
+              <select id="edit-student-gender" value={gender} onChange={(e) => { const value = e.target.value as Gender | ''; followFree({ gender: value }); setGender(value); }}
                 className="w-full p-2 bg-panel border border-line">
                 <option value="" disabled={!!cashierCatalog && !!reg.gender}>Unset (legacy record)</option>
                 <option value="male">Male</option>
@@ -645,6 +657,7 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
                 required={!!academics && academicChanged}
                 disabled={fixing}
                 onChange={(e) => {
+                  followFree({ organizationId: e.target.value, ...(academics ? { levelId: '' } : {}) });
                   setOrganizationId(e.target.value);
                   if (academics) { setLevelId(''); setCourseId(''); }
                 }}
@@ -665,7 +678,7 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
                 </label>
                 <select id="edit-student-level" className="w-full p-2 bg-panel border border-line"
                   value={levelId} required={academicChanged} disabled={fixing}
-                  onChange={(event) => { setLevelId(event.target.value); setCourseId(''); }}>
+                  onChange={(event) => { followFree({ levelId: event.target.value }); setLevelId(event.target.value); setCourseId(''); }}>
                   <option value="">Choose a level</option>
                   {levelChoices.map((level) => <option key={level.id} value={level.id}>{level.name}</option>)}
                 </select>
@@ -717,7 +730,7 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
                   <SearchableSelect
                     id="edit-student-package"
                     value={packageId}
-                    onChange={(value) => { choosePackage(value); setDirty(true); }}
+                    onChange={(value) => { followFree({ packageId: value }); setPackageId(value); setDirty(true); }}
                     disabled={!canEditAddOns || fixing}
                     options={packageChoices.map((pkg) => ({
                       value: pkg.id,
@@ -830,8 +843,8 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
                           )}
                         </span>
                         <span className="flex shrink-0 items-center gap-2">
-                          <span title={isNew ? 'Today\'s catalog price' : 'Price it was sold at'}>{isListed(item) ? 'Free' : formatCurrency(item.amount, { exact: true })}</span>
-                          {canEditAddOns && (!fixing || isMuaItem(item)) && (
+                          <span title={isNew ? 'Today\'s catalog price' : 'Price it was sold at'}>{isListed(item) ? 'Free · in package' : formatCurrency(item.amount, { exact: true })}</span>
+                          {canEditAddOns && !isLocked(item) && (!fixing || isMuaItem(item)) && (
                             <RecordActionButton variant="delete" recordName={item.name}
                               onClick={() => { setDirty(true); setAddOns((current) => current.filter((_, i) => i !== index)); }} />
                           )}
@@ -840,6 +853,11 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
                     );
                   })}
                 </ul>
+              )}
+              {addOns.some(isLocked) && (
+                <p className="text-[10px] text-neutral-600">
+                  The package&apos;s free add-ons can&apos;t be removed. Change them in the Package Builder (for new orders).
+                </p>
               )}
               {canEditAddOns ? (
                 addableAddOns.length > 0 && (

@@ -4381,6 +4381,22 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     // The price must cover everything one client gets together, not only the dearest one.
     await send(records('packages'), { method: 'POST', token: admin, status: 400, body: { code: 'INC-SUM', name: 'Under the sum', amount: 100, is_active: false, revenue_category: 'studio', free_add_ons: [hair.id, face.id] } });
     await send(records('add_ons', hair.id), { method: 'PATCH', token: admin, status: 400, body: { amount: 2450 } });
+    // Locked: leaving one out keeps it (admin edit), and the MUA billing fix can't take it off either.
+    const kept = (await registrations(two, admin, { add_ons: [{ id: face.id }] })).payload;
+    assert.deepEqual(kept.add_ons.map((item) => [item.id, item.included]).sort(), [[hair.id, true], [face.id, true]].sort());
+    await registrations(two, admin, { add_ons: [], mua_billing_fix: true, mua_billing_reason: 'Remove the free one' }, 400);
+    // Gender corrected: the free add-on swaps to the package's one for that gender, without being asked.
+    const corrected = (await registrations(taken, admin, { gender: 'female' })).payload;
+    assert.deepEqual(corrected.add_ons.map((item) => [item.id, item.included]), [[glam.id, true]]);
+    assert.equal(corrected.total_amount, 3000);
+    // Once an artist has the client, a gender correction swaps nothing (no second free service).
+    const made = await register(free, [{ id: groom.id }]);
+    await pay(made, made.total_amount);
+    await contest(made, admin, 'assign', 200, { artistId: artists[9].id });
+    const fixed = (await registrations(made, admin, { gender: 'female' })).payload;
+    assert.deepEqual(fixed.add_ons.map((item) => [item.id, item.included]), [[groom.id, true]]);
+    assert.deepEqual([fixed.total_amount, fixed.makeup_state], [3000, 'claimed']);
+    await contest(made, admin, 'release', 200, { artistId: artists[9].id, version: '1' });
     // Changing package: the old one's free add-ons go, the new one's come in.
     const plain = (await registrations(two, admin, { package: standard.id })).payload;
     assert.ok(!plain.add_ons.some((item) => [hair.id, face.id].includes(item.id)), 'The old package\'s free add-ons are gone.');
