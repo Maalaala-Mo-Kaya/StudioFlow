@@ -1434,15 +1434,25 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
   assert.ok(refused.data.package, 'A school package is refused for a walk-in client.');
   refused = await walkIn({ session_type: wedding.id }, 400);
   assert.ok(refused.data.event_date && refused.data.event_venue, 'Events outside the studio need a date and venue.');
+  const nextMonth = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10) + ' 00:00:00.000Z';
+  refused = await walkIn({ session_type: wedding.id, event_date: '2020-01-01 00:00:00.000Z', event_venue: 'Hall' }, 400);
+  assert.match(refused.data.event_date.message, /has passed/);
   const event = await walkIn({
-    session_type: wedding.id, event_date: '2026-12-12 00:00:00.000Z', event_venue: 'Marco Polo Plaza', client_org: 'Reyes-Cruz Wedding',
+    session_type: wedding.id, event_date: nextMonth, event_venue: 'Marco Polo Plaza', client_org: 'Reyes-Cruz Wedding',
     organization: school.id, course: course.id, student_id: 'SHOULD-CLEAR',
   });
   assert.deepEqual([event.client_kind, event.organization, event.course, event.student_id, event.event_venue],
     ['walkin', '', '', '', 'Marco Polo Plaza'], 'Walk-ins carry no school details.');
   assert.equal(event.section, '', 'Walk-ins have no section.');
-  const studio = await walkIn({ event_date: '2026-12-12 00:00:00.000Z', event_venue: 'ignored for studio sessions' });
+  const studio = await walkIn({ event_date: nextMonth, event_venue: 'ignored for studio sessions' });
   assert.deepEqual([studio.event_date, studio.event_venue], ['', ''], 'In-studio sessions drop the event date and venue.');
+  // The admin's Edit checks the session too.
+  await registrations(studio, admin, { session_type: '' }, 400);
+  await registrations(studio, admin, { session_type: wedding.id }, 400);
+  const moved = (await registrations(studio, admin, { session_type: wedding.id, event_date: nextMonth, event_venue: 'Hall' })).payload;
+  assert.equal(moved.event_venue, 'Hall');
+  const inStudio = (await registrations(studio, admin, { session_type: family.id })).payload;
+  assert.deepEqual([inStudio.event_date, inStudio.event_venue], ['', '']);
   // Add-ons are offered to school clients, walk-ins or both, like packages. Existing ones became "both".
   const legacyAddOn = (await send(records('add_ons') + "?filter=code='ADD-HAIRMAKEUP'", { token: admin })).payload.items[0];
   assert.equal(legacyAddOn.client_kind, 'both', 'add-ons from before the setting are offered to everyone');
@@ -4161,6 +4171,15 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     await register(standard, [], 200, {}, admin);
     assert.equal((await mode({ ids: [school.id], walkin: true })).payload.kiosk_schools.walkin, true);
     assert.equal((await registrationCatalog()).walkinEnabled, walkinBefore);
+    // School switched off: School mode does nothing, so Walk-in is not closed with it; the schools are kept.
+    await mode({ ids: [school.id] });
+    const switches = (body) => send(records('studio_settings', settings.id), { method: 'PATCH', token: admin, body });
+    await switches({ school_enabled: false, walkin_enabled: true });
+    const closedSchool = await registrationCatalog();
+    assert.deepEqual([closedSchool.schoolEnabled, closedSchool.walkinEnabled, closedSchool.kioskSchools], [false, true, false]);
+    assert.deepEqual((await switches({ school_enabled: true })).payload.kiosk_schools.ids, [school.id]);
+    assert.equal((await registrationCatalog()).walkinEnabled, false);
+    await switches({ walkin_enabled: walkinBefore });
     assert.deepEqual((await mode({ ids: [] })).payload.kiosk_schools, { ids: [], at: '' });
     kinds = await keysOf();
     assert.ok(kinds.includes('college') && kinds.includes('shs'));

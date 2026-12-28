@@ -46,14 +46,16 @@ export const AdminClientTypesTab: React.FC = () => {
   }, [studio.walkinTerms, termsDirty]);
 
   const saveSettings = async (changes: Record<string, unknown>, message: string) => {
-    if (!settings) return;
+    if (!settings) return false;
     setSaving(true);
     try {
       await pb.collection('studio_settings').update(settings.id, changes);
       await studio.refresh();
       toast.success(message);
+      return true;
     } catch (err) {
       toast.error(errorText(err));
+      return false;
     } finally {
       setSaving(false);
     }
@@ -65,8 +67,7 @@ export const AdminClientTypesTab: React.FC = () => {
       toast.error('Enter at least one clause.');
       return;
     }
-    await saveSettings({ walkin_terms: clauses }, 'Walk-in terms saved.');
-    setTermsDirty(false);
+    if (await saveSettings({ walkin_terms: clauses }, 'Walk-in terms saved.')) setTermsDirty(false);
   };
 
   const saveSession = async (event: React.FormEvent) => {

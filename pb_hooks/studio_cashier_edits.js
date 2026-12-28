@@ -85,6 +85,13 @@ function validateAcademicAndSession(app, record, before) {
     }
     return;
   }
+  checkSession(app, record, before);
+}
+
+/** A walk-in's session after an edit: available, with date and venue only when it is on location. */
+function checkSession(app, record, before) {
+  const changed = (field) => record.getString(field) !== before.getString(field);
+  const find = (collection, filter, parameters) => app.findRecordsByFilter(collection, filter, "", 1, 0, parameters)[0];
   const id = record.getString("session_type");
   const session = id && find("session_types", "id = {:id}", { id });
   if (!session || (changed("session_type") && !session.getBool("is_active"))) {
@@ -120,4 +127,4 @@ function audit(app, record, before, actor) {
   app.save(entry);
 }
 
-module.exports = { versionField, eligibleIds, assertEligible, validateRequest, validateAcademicAndSession, audit, unpaid, isCashierEdit };
+module.exports = { versionField, eligibleIds, assertEligible, validateRequest, validateAcademicAndSession, checkSession, audit, unpaid, isCashierEdit };

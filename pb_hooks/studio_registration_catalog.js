@@ -1,5 +1,5 @@
 // Bump when the deployed public form's requirements or built-in terms change.
-const FORM_REVISION = 11; // 11: every free add-on of a package goes on the order; 10: makeup included in a package; 9: add-ons for one gender; 8: School mode (levels per school, Walk-in choice); 7: school-only packages and add-ons; 6: today's school(s); 5: levels with no course; 3: the section is required (picked from the course's sections when set); 4: add-ons priced at the counter
+const FORM_REVISION = 12; // 12: no past event date; 11: every free add-on of a package goes on the order; 10: makeup included in a package; 9: add-ons for one gender; 8: School mode (levels per school, Walk-in choice); 7: school-only packages and add-ons; 6: today's school(s); 5: levels with no course; 3: the section is required (picked from the course's sections when set); 4: add-ons priced at the counter
 const TOPIC = "studioflow-registration-catalog";
 const COLLECTIONS = ["packages", "add_ons", "organizations", "levels", "courses", "school_courses", "studio_settings", "session_types"];
 

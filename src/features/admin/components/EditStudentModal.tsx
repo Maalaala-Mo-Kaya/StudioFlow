@@ -341,7 +341,7 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
     offLevel.unshift(`Package: ${selectedPkg.name}`);
   }
   const session = sessionTypes.find((type) => type.id === sessionTypeId);
-  const requireEvent = !!cashierCatalog && !!session?.on_location
+  const requireEvent = !!session?.on_location
     && (sessionTypeId !== (reg.session_type || '') || eventDate !== (reg.event_date?.slice(0, 10) || '') || eventVenue !== (reg.event_venue || ''));
 
   function requestClose() {
@@ -616,7 +616,7 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
                 <label htmlFor="edit-walkin-session" className="block font-black uppercase text-ink mb-1">Session</label>
                 <select id="edit-walkin-session" value={sessionTypeId} onChange={(e) => setSessionTypeId(e.target.value)}
                   className="w-full p-2 bg-panel border border-line">
-                  <option value="">—</option>
+                  {!reg.session_type && <option value="">—</option>}
                   {sessionTypes.filter((type) => type.is_active || type.id === sessionTypeId).map((type) => (
                     <option key={type.id} value={type.id}>{type.name}</option>
                   ))}

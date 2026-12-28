@@ -24,7 +24,7 @@ interface Props {
   /** The packages the kiosk has now; undefined while loading. */
   packages: Package[] | undefined;
   saving: boolean;
-  onSave: (next: Mode, message: string) => Promise<void>;
+  onSave: (next: Mode, message: string) => Promise<boolean>;
 }
 
 const nameOf = (school: Organization) => school.code || school.name;
@@ -64,8 +64,7 @@ export function SchoolMode({ value, schools, levels, openSchoolIds, walkinEnable
 
   const [open, setOpen] = useState(false);
   const save = async (next: Mode, message: string) => {
-    await onSave(next, message);
-    setOpen(false);
+    if (await onSave(next, message)) setOpen(false);
   };
   const remove = (school: Organization) => {
     const ids = mode.ids.filter((id) => id !== school.id);
@@ -144,7 +143,7 @@ export function SchoolMode({ value, schools, levels, openSchoolIds, walkinEnable
 
 function SchoolModeModal({ mode, schools, levels, levelsOff, saving, onSave, onClose }: Readonly<{
   mode: Mode; schools: Organization[]; levels: Level[]; levelsOff: string[]; saving: boolean;
-  onSave: (next: Mode, message: string) => Promise<void>; onClose: () => void;
+  onSave: (next: Mode, message: string) => Promise<unknown>; onClose: () => void;
 }>) {
   // What each level of each school gets: the active packages and add-ons (their own and the general ones).
   const [offer, setOffer] = useState<{ packages: Package[]; addOns: AddOn[] } | null>(null);

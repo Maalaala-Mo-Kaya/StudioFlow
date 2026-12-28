@@ -14,7 +14,8 @@ interface Props {
   schoolEnabled: boolean;
   walkinEnabled: boolean;
   saving: boolean;
-  onSave: (changes: Record<string, unknown>, message: string) => Promise<void>;
+  /** False when the save failed (already reported). */
+  onSave: (changes: Record<string, unknown>, message: string) => Promise<boolean>;
 }
 
 /**
@@ -38,8 +39,9 @@ export function KioskClientsPanel({ settings, schoolEnabled, walkinEnabled, savi
   }, [version]);
 
   const save = async (changes: Record<string, unknown>, message: string) => {
-    await onSave(changes, message);
+    const saved = await onSave(changes, message);
     await refresh();
+    return saved;
   };
 
   // With School mode on, the levels below are those of its schools only.

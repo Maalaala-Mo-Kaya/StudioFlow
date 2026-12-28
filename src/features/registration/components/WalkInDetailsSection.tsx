@@ -1,6 +1,7 @@
 import React from 'react';
 import { MapPin } from 'lucide-react';
 import type { SessionType } from '../../../types';
+import { studioDate } from '../../../utils/studioDay';
 import { validationProps, type RegistrationErrors } from '../registrationValidation';
 import { RegistrationFieldError } from './RegistrationFieldError';
 
@@ -78,7 +79,7 @@ export const WalkInDetailsSection: React.FC<WalkInDetailsSectionProps> = ({
             <label htmlFor="registration-event_date" className={label}>
               Event Date <span className="text-red-600">*</span>
             </label>
-            <input {...validationProps('event_date', errors.event_date)} type="date" value={eventDate}
+            <input {...validationProps('event_date', errors.event_date)} type="date" min={studioDate()} value={eventDate}
               onChange={(event) => onEventDateChange(event.target.value)} className={`${input} bg-panel`} />
             <RegistrationFieldError field="event_date" errors={errors} />
           </div>

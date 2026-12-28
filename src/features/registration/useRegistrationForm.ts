@@ -23,6 +23,7 @@ import { levelsOnStart, packagesOfSchool } from './startChoices';
 import { offeredToSchool } from '../../utils/schoolOffer';
 import { cleanSection, sectionProblem, sectionsFor } from '../../utils/sections';
 import { levelNoun } from '../../utils/levelNoun';
+import { studioDate } from '../../utils/studioDay';
 import {
   emailMax, emailPattern, mobilePattern, nameBadCharacters, nameLettersMessage, packageRequiredMessage, registrationFields, registrationNameLimit, validationProps,
   type RegistrationErrors,
@@ -382,6 +383,7 @@ export function useRegistrationForm() {
       if (!selectedSession) fieldErrors.session_type = 'Select the type of session.';
       else if (selectedSession.on_location) {
         if (!eventDate) fieldErrors.event_date = 'Enter the event date.';
+        else if (eventDate < studioDate()) fieldErrors.event_date = 'The event date has passed. Choose today or a later date.';
         if (!eventVenue.trim()) fieldErrors.event_venue = 'Enter the event venue.';
       }
     } else {

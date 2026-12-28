@@ -25,18 +25,20 @@ function settingsOf(app) {
   return app.findRecordsByFilter("studio_settings", "key = 'main'", "", 1, 0)[0];
 }
 
-/** The ids the kiosk is limited to, or null when it takes every school. */
-function limit(app) {
-  const settings = settingsOf(app);
-  const ids = settings ? read(settings).ids : [];
-  return ids.length ? new Set(ids) : null;
-}
-
-/** School mode as saved, or null while it is off. */
+/**
+ * School mode as saved, or null while it is off. It also does nothing while School / Graduation is
+ * switched off: it would hide Walk-in too and leave the kiosk taking nobody. The saved schools stay.
+ */
 function mode(app) {
   const settings = settingsOf(app);
-  const value = settings ? read(settings) : null;
+  const value = settings && settings.getBool("school_enabled") ? read(settings) : null;
   return value && value.ids.length ? value : null;
+}
+
+/** The ids the kiosk is limited to, or null when it takes every school. */
+function limit(app) {
+  const current = mode(app);
+  return current ? new Set(current.ids) : null;
 }
 
 /**

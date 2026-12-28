@@ -112,7 +112,9 @@ onRecordCreateRequest((e) => {
     if (!session) {
       invalid("session_type", sessionId ? "The selected session type is no longer available." : "Select the type of session.");
     } else if (session.getBool("on_location")) {
+      const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10); // studio day (Manila)
       if (!record.getString("event_date")) invalid("event_date", "Enter the event date.");
+      else if (!staffAuth && record.getString("event_date").slice(0, 10) < today) invalid("event_date", "The event date has passed. Choose today or a later date.");
       if (!record.getString("event_venue")) invalid("event_venue", "Enter the event venue.");
     } else {
       record.set("event_date", "");
@@ -224,6 +226,10 @@ onRecordUpdateRequest((e) => {
         course: new ValidationError("validation_registration_course", "Choose a course offered by the selected school and academic level."),
       });
     }
+  }
+  // A walk-in's session, date and venue, only when changed (older records stay editable).
+  if (!cashierEdit && e.record.getString("client_kind") === "walkin" && ["session_type", "event_date", "event_venue"].some(changed)) {
+    require(__hooks + "/studio_cashier_edits.js").checkSession(e.app, e.record, before);
   }
   // The section follows the course (admin and cashier edits alike): one of its sections when set.
   if (school && ["organization", "level", "course", "section"].some(changed)) {
