@@ -32,7 +32,7 @@ interface SchoolCoursesModalProps {
   onSetSections: (assignmentId: string, sections: string[]) => Promise<void>;
   /** Adds a level with no courses, and returns its id. */
   onAddLevel: (schoolId: string, name: string) => Promise<string>;
-  onSetLevel: (levelId: string, changes: { noCourse?: boolean; sections?: string[] }) => Promise<void>;
+  onSetLevel: (levelId: string, changes: { name?: string; noCourse?: boolean; sections?: string[] }) => Promise<void>;
   onClose: () => void;
 }
 
@@ -93,6 +93,23 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
     }
   };
   const free = !!activeLevel?.no_course;
+  const [newName, setNewName] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const renameLevel = async () => {
+    const next = tidy(newName ?? '');
+    if (!activeLevel || !next) return;
+    setRenaming(true);
+    try {
+      await onSetLevel(activeLevel.id, { name: next });
+      setActive({ id: activeLevel.id, name: next });
+      setNewName(null);
+      toast.success(`${activeLevel.name} is now ${next}.`);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Could not rename the level.');
+    } finally {
+      setRenaming(false);
+    }
+  };
   const [switching, setSwitching] = useState(false);
   // "Students pick a course / strand / grade": off for a new level saves it at once, with none.
   const setPicksCourse = async (picks: boolean) => {
@@ -318,12 +335,16 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
             <div>
               <h4 id="courses-title" className="m-0 flex items-center gap-2 text-[11px] font-black uppercase tracking-wider text-ink">
                 <span className={step}>2</span> {free ? 'Sections of' : `${wordLabel} for`} {activeName}
-                {activeLevel && (
+                {activeLevel && (<>
+                  <button type="button" onClick={() => setNewName(activeLevel.name)}
+                    className="btn-tactile ml-auto min-h-8 border border-line px-2.5 text-[10px] font-black uppercase cursor-pointer">
+                    Rename level
+                  </button>
                   <button type="button" onClick={() => setRemovingLevel(true)}
-                    className="btn-tactile ml-auto min-h-8 border border-red-600 px-2.5 text-[10px] font-black uppercase text-red-700 cursor-pointer">
+                    className="btn-tactile min-h-8 border border-red-600 px-2.5 text-[10px] font-black uppercase text-red-700 cursor-pointer">
                     Remove level
                   </button>
-                )}
+                </>)}
               </h4>
               <label className="mt-2 flex cursor-pointer items-center gap-2 text-[11px] font-bold text-ink">
                 <input type="checkbox" className="size-4 accent-gold" checked={!free}
@@ -402,6 +423,31 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
         </section>
       </div>
 
+      {newName !== null && activeLevel && (
+        <Modal title={`Rename ${activeLevel.name}`} subtitle={school.code || school.name} icon={GraduationCap} size="md"
+          busy={renaming} onClose={() => setNewName(null)}
+          footer={<>
+            <button type="button" onClick={() => setNewName(null)} className="btn-tactile min-h-10 border border-line px-4 text-xs font-black uppercase cursor-pointer">Cancel</button>
+            <button type="submit" form="rename-level-form" disabled={renaming || !newName.trim()}
+              className="btn-tactile min-h-10 bg-gold px-4 text-xs font-black uppercase text-on-gold cursor-pointer disabled:opacity-40">
+              {renaming ? 'Saving…' : 'Rename'}
+            </button>
+          </>}>
+          <form id="rename-level-form" onSubmit={(event) => { event.preventDefault(); void renameLevel(); }} className="space-y-3 font-sans text-xs">
+            <label className="block text-[11px] font-black uppercase">Level name
+              <input value={newName} onChange={(event) => setNewName(event.target.value)} maxLength={60} autoFocus
+                className="mt-1 block min-h-10 w-full border border-neutral-400 bg-panel px-2 text-sm normal-case" />
+            </label>
+            <p className="m-0 text-[11px] text-neutral-600">Its {courseWord(activeName)} and job orders stay with it.</p>
+            {newName.trim() && levelKey(newName) !== levelKey(activeLevel.name) && (
+              <p role="alert" className="m-0 border border-amber-400 bg-amber-50 p-2 text-[11px] text-amber-900">
+                StudioFlow treats “{tidy(newName)}” as a different level from “{activeLevel.name}”. Packages and add-ons limited to
+                {' '}{activeLevel.name} will no longer reach these students: check them in Packages &amp; Add-ons.
+              </p>
+            )}
+          </form>
+        </Modal>
+      )}
       {creating && (
         <Modal title={`New ${courseWord(activeName, 1)}`} subtitle={`${activeName} · ${school.code || school.name}`} icon={BookOpen} size="md"
           busy={adding} onClose={() => setCreating(false)}

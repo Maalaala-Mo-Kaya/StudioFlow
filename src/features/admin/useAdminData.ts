@@ -555,7 +555,7 @@ export function useAdminData() {
     return level.id;
   };
 
-  const handleSetLevel = async (levelId: string, changes: { noCourse?: boolean; sections?: string[] }) => {
+  const handleSetLevel = async (levelId: string, changes: { name?: string; noCourse?: boolean; sections?: string[] }) => {
     await pb.send(`/api/studioflow/levels/${encodeURIComponent(levelId)}/settings`, { method: 'POST', body: changes });
     await loadAllData();
   };

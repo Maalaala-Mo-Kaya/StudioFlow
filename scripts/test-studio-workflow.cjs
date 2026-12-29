@@ -4216,6 +4216,22 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
       body: { schoolId: second.id, levelName: 'SHS', name: collegeCourse.name, code: collegeCourse.code, courseId: course.id } });
     assert.match(otherKind.payload.message, /not available for the selected academic level/);
 
+    // A level can be renamed (also one with job orders, which can't be removed). School mode follows a new kind.
+    const rename = (id, name, status = 200) => send(`${api}/levels/${id}/settings`, { method: 'POST', token: admin, status, body: { name } })
+      .then((r) => r.payload);
+    const upper = await create('levels', { organization: renamed.id, name: 'Masteral' });
+    const tertiary = (await send(records('levels') + '?' + new URLSearchParams({ filter: `organization="${renamed.id}" && name="Tertiary"` }), { token: admin })).payload.items[0];
+    assert.match((await rename(upper.id, 'College', 400)).message, /already has that level: Tertiary/);
+    await rename(upper.id, '  ', 400);
+    await mode({ ids: [renamed.id], levels: { [renamed.id]: ['college'] } });
+    assert.equal((await rename(tertiary.id, '  Degree   Programs ')).name, 'Degree Programs');
+    const followed = (await send(records('studio_settings', settings.id), { token: admin })).payload.kiosk_schools;
+    assert.deepEqual(followed.levels[renamed.id], ['degree programs']);
+    assert.ok((await registrationCatalog()).levels.some((item) => item.id === tertiary.id));
+    await mode({ ids: [] });
+    await rename(level.id, 'College Level');
+    await rename(level.id, 'College');
+
     // A school with job orders or roster entries can't be deleted (their school would be blanked).
     const removeSchool = (id, status) => send(records('organizations', id), { method: 'DELETE', token: admin, status });
     assert.match((await removeSchool(school.id, 409)).payload.message, /job order.*Archive it instead/);

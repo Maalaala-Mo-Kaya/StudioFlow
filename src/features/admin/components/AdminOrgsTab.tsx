@@ -23,7 +23,7 @@ interface AdminOrgsTabProps {
   levels: Level[];
   courses: Course[];
   onAddLevel: (schoolId: string, name: string) => Promise<string>;
-  onSetLevel: (levelId: string, changes: { noCourse?: boolean; sections?: string[] }) => Promise<void>;
+  onSetLevel: (levelId: string, changes: { name?: string; noCourse?: boolean; sections?: string[] }) => Promise<void>;
   schoolCourses: SchoolCourse[];
   courseCatalogStatus: 'loading' | 'ready' | 'error';
   newOrgName: string;

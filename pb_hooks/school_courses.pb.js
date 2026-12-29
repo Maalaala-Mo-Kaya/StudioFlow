@@ -194,7 +194,7 @@ routerAdd("POST", "/api/studioflow/levels", (e) => {
   return e.json(201, level);
 }, $apis.requireAuth("users"));
 
-// Whether a level's students pick a course, and the sections of one that has none. Admin only.
+// A level's name, whether its students pick a course, and the sections of one that has none. Admin only.
 routerAdd("POST", "/api/studioflow/levels/{id}/settings", (e) => {
   if (e.auth.getString("role") !== "admin" || e.auth.getBool("disabled")) {
     throw new ForbiddenError("Only administrators can change a level.");
@@ -211,6 +211,30 @@ routerAdd("POST", "/api/studioflow/levels/{id}/settings", (e) => {
     level.set("no_course", body.noCourse);
   }
   if (body.sections !== undefined) level.set("sections", require(__hooks + "/studio_sections.js").cleanList(body.sections));
-  e.app.save(level);
+  e.app.runInTransaction((tx) => {
+    if (body.name !== undefined) {
+      const { levelKey } = require(__hooks + "/studio_levels.js");
+      const name = String(body.name).trim().replace(/\s+/g, " ");
+      if (!levelKey(name) || name.length > 60) throw new BadRequestError("Enter the level name, up to 60 characters.");
+      const school = level.getString("organization");
+      const taken = tx.findRecordsByFilter("levels", "organization = {:school} && id != {:id}", "", 0, 0, { school, id: level.id })
+        .find((other) => levelKey(other.getString("name")) === levelKey(name));
+      if (taken) throw new BadRequestError("This school already has that level: " + taken.getString("name") + ".");
+      // School mode lists a school's levels by kind: a new kind takes the old one's place there.
+      const before = levelKey(level.getString("name"));
+      const after = levelKey(name);
+      if (before !== after) {
+        const [settings] = tx.findRecordsByFilter("studio_settings", "key = 'main'", "", 1, 0);
+        const saved = settings && require(__hooks + "/studio_kiosk_schools.js").read(settings);
+        if (saved?.levels[school]?.includes(before)) {
+          saved.levels[school] = [...saved.levels[school].filter((key) => key !== before && key !== after), after];
+          settings.set("kiosk_schools", saved);
+          tx.save(settings);
+        }
+      }
+      level.set("name", name);
+    }
+    tx.save(level);
+  });
   return e.json(200, level);
 }, $apis.requireAuth("users"));
