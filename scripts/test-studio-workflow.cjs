@@ -3860,7 +3860,11 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     const disabled = await registrationCatalog();
     assert.notEqual(disabled.version, priced.version);
     assert.ok(!disabled.addOns.some(({ id }) => id === kioskAddOn.id));
-    assert.deepEqual((await submit()).payload, { id: registration.id });
+    // A resubmit (the first reply was lost) says what was saved, not what was sent this time.
+    form.set('family_name', 'Changed Since');
+    const again = (await submit()).payload;
+    assert.deepEqual([again.id, again.saved.family_name, again.saved.total_amount, again.saved.expand.package.name],
+      [registration.id, registration.family_name, registration.total_amount, standard.name]);
     form.set('registration_request_id', randomUUID());
     await submit(409);
     form.set('registration_version', disabled.version);
@@ -4133,6 +4137,11 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     const stamped = (await today([elsewhere.id, elsewhere.id])).payload.kiosk_schools;
     assert.deepEqual(stamped.ids, [elsewhere.id]);
     assert.ok(stamped.at);
+    // A small change sends the saved date back and keeps it; any other date is replaced.
+    const sendBack = (at) => send(records('studio_settings', settings.id), { method: 'PATCH', token: admin,
+      body: { kiosk_schools: { ids: [elsewhere.id], at, walkin: true } } }).then((r) => r.payload.kiosk_schools.at);
+    assert.equal(await sendBack(stamped.at), stamped.at);
+    assert.notEqual(await sendBack('2020-01-01T00:00:00.000Z'), '2020-01-01T00:00:00.000Z');
     // A school with nothing to pick: no school at all, not every school.
     let limited = await registrationCatalog();
     assert.deepEqual([limited.kioskSchools, limited.organizations.length, limited.schoolEnabled], [true, 0, false]);
@@ -4150,6 +4159,15 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.equal((await today([])).payload.kiosk_schools.at, '');
     assert.equal((await registrationCatalog()).kioskSchools, false);
     await register(standard);
+
+    // Server-owned fields a hand-made guest request sends are dropped.
+    const forged = await register(standard, [], 200, {
+      for_edits: JSON.stringify({ folder: '../../elsewhere' }), floor_visits: JSON.stringify([{ camera: 'x', shots: 9 }]),
+      ready_at: '2026-01-01 00:00:00.000Z', pickup_notified_at: '2026-01-01 00:00:00.000Z', pickup_notified_by: 'x', pickup_notify_count: '7',
+    });
+    const kept = (await registrations(forged)).payload;
+    assert.deepEqual([kept.for_edits, kept.floor_visits, kept.ready_at, kept.pickup_notified_at, kept.pickup_notified_by, kept.pickup_notify_count],
+      [null, null, '', '', '', 0]);
 
     // School mode: levels per school and the Walk-in choice (an old { ids } record keeps every level).
     const mode = (body) => send(records('studio_settings', settings.id), { method: 'PATCH', token: admin, body: { kiosk_schools: body } });

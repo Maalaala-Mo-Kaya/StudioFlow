@@ -510,6 +510,8 @@ export interface Registration {
   payment_type?: PaymentType;
   /** The downpayment the client said at the kiosk they will pay now (whole pesos; 0 = not said / full). */
   planned_downpayment?: number;
+  /** Kiosk only: Submit was answered with an order saved earlier (never stored). */
+  already_saved?: boolean;
   payment_status: PaymentStatus;
   status: RegistrationStatus;
   signature?: string;

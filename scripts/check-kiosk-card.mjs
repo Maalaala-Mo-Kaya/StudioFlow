@@ -1,4 +1,5 @@
-// Browser check of the kiosk package card: a package whose free makeup is made for one school level
+// Browser checks of the kiosk (package card, School mode reaching an idle kiosk, Start Over with a newer
+// form, a resubmit after a lost reply). The card: a package whose free makeup is made for one school level
 // must show "Free hair & makeup" before the client's level is known. Throwaway PocketBase (temp dir,
 // port 8097) + the kiosk dev server (port 5184) + headless Chromium (Playwright). Run: npm run check:kiosk
 import { spawn, execFileSync } from 'node:child_process';
@@ -92,6 +93,62 @@ try {
   const updated = await idle.getByText('Which school?').waitFor({ timeout: 30000 }).then(() => true, () => false);
   console.log(updated ? 'PASS: School mode reached the idle kiosk by itself.' : 'FAIL: the idle kiosk kept the old catalog.');
   failed ||= !untouched || !updated;
+
+  // Start Over while a newer form is waiting must reload the page, not keep the old code running.
+  await idle.getByRole('radio', { name: /Kiosk Academy/ }).click();
+  await idle.getByRole('button', { name: 'Start Over' }).waitFor({ timeout: 10000 });
+  await idle.evaluate(() => { window.__oldPage = true; });
+  await patch('packages', pkg.id, { amount: 2100, revenue_category: 'studio' });
+  await idle.getByText('Registration Form Updated').waitFor({ timeout: 30000 });
+  await idle.getByRole('button', { name: 'Start Over' }).click();
+  await idle.getByRole('dialog').getByRole('button', { name: 'Start Over' }).click();
+  const reloaded = await idle.waitForFunction(() => !window.__oldPage, null, { timeout: 15000 }).then(() => true, () => false);
+  console.log(reloaded ? 'PASS: Start Over reloaded the page for the newer form.' : 'FAIL: Start Over kept the old page.');
+
+  // The first reply is lost: Submit again must say what was saved.
+  await patch('studio_settings', (await list('studio_settings'))[0].id, { kiosk_schools: { ids: [] } });
+  const shop = await (await browser.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
+  await shop.goto(`http://127.0.0.1:${webPort}/`);
+  // Both packages are College only by now, so the one card is chosen for the client.
+  await shop.getByText('Plain Package').first().click();
+  const nextStep = () => shop.getByRole('button', { name: /^Next:/ }).click();
+  const choose = shop.getByRole('button', { name: /^(Select|Choose)/ }).first();
+  if (await choose.isVisible().catch(() => false)) await choose.click();
+  await nextStep();
+  await shop.locator('#registration-family_name').fill('LOST');
+  await shop.locator('#registration-given_name').fill('REPLY');
+  await shop.locator('#registration-gender').selectOption('female');
+  await shop.locator('#registration-mobile_number').fill('09170000000');
+  await nextStep();
+  const pick = async (id, text) => { await shop.locator('#registration-' + id).click(); await shop.getByRole('option', { name: text }).click(); };
+  await pick('organization', /Kiosk Academy/);
+  await pick('course', /KCHK/);
+  await shop.locator('#registration-section').fill('4A');
+  await nextStep();
+  await nextStep();
+  await shop.getByRole('checkbox').check();
+  const pad = await shop.locator('canvas').boundingBox();
+  await shop.mouse.move(pad.x + 20, pad.y + 20);
+  await shop.mouse.down();
+  await shop.mouse.move(pad.x + 120, pad.y + 60, { steps: 8 });
+  await shop.mouse.up();
+  let lost = false;
+  await shop.route('**/api/collections/registrations/records*', async (route) => {
+    if (lost) return route.continue();
+    lost = true;
+    await route.fetch(); // the server saves it
+    await route.abort(); // the kiosk never hears back
+  });
+  const submit = shop.getByRole('button', { name: 'Submit registration' });
+  await submit.click();
+  await shop.getByRole('button', { name: 'Submit registration', disabled: false }).waitFor();
+  await submit.click();
+  const told = await shop.getByText('had already reached the studio').waitFor({ timeout: 15000 }).then(() => true, () => false);
+  const screen = told ? await shop.locator('body').innerText() : '';
+  // The saved order is shown (name, a package, a price), not dashes and ₱0.
+  const named = /LOST, REPLY/.test(screen) && /PACKAGE\s+[^—\s]/i.test(screen) && /Full payment ₱[1-9]/.test(screen);
+  console.log(named ? 'PASS: a resubmit shows the saved order and says so.' : 'FAIL: a resubmit did not show the saved order.');
+  failed ||= !reloaded || !named;
   await browser.close();
 } catch (error) {
   console.error(error);

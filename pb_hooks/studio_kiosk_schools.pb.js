@@ -2,10 +2,14 @@
 // Saving School mode (studio_kiosk_schools.js) cleans it (schools, their levels, Walk-in) and stamps when it was set.
 onRecordUpdateRequest((e) => {
   if (Object.hasOwn(e.requestInfo().body || {}, "kiosk_schools")) {
-    const { ids, levels, walkin } = require(__hooks + "/studio_kiosk_schools.js").read(e.record);
+    const { read } = require(__hooks + "/studio_kiosk_schools.js");
+    const { ids, at, levels, walkin } = read(e.record);
+    // A small change (Walk-in, removing a school) sends the saved date back and keeps it, so the
+    // "still the same school?" reminder stays; choosing the schools again sends none.
+    const kept = at && at === read(e.record.original()).at;
     // Off (no schools): nothing else is kept.
     e.record.set("kiosk_schools", ids.length
-      ? { ids, at: new Date().toISOString(), levels, walkin }
+      ? { ids, at: kept ? at : new Date().toISOString(), levels, walkin }
       : { ids, at: "" });
   }
   e.next();

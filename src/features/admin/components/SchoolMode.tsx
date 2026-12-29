@@ -195,7 +195,7 @@ function SchoolModeModal({ mode, schools, levels, levelsOff, saving, onSave, onC
       if (own) limits[school.id] = own;
     }
     const names = schools.filter((school) => picked[school.id]).map(nameOf).join(', ');
-    void onSave({ ids, at: mode.at, levels: limits, walkin }, ids.length ? `School mode: ${names}.` : 'School mode is off: the kiosk takes every school.');
+    void onSave({ ids, at: '', levels: limits, walkin }, ids.length ? `School mode: ${names}.` : 'School mode is off: the kiosk takes every school.');
   };
 
   const count = ids.length;

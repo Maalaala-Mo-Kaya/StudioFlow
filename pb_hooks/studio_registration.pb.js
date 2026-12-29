@@ -14,7 +14,8 @@ onRecordCreateRequest((e) => {
     photo_selection: null, photo_pending: null, photo_last_request: null, photo_notes: null, photo_reshoots: null,
     refunded_amount: 0, cancelled_at: "", cancelled_by: "", cancel_reason: "", status_before_cancel: "",
     restored_at: "", restored_by: "", deleted_by_id: "", had_discount_credit: false, order_changes: null, photography: null,
-    priority_changes: null, release_history: null,
+    priority_changes: null, release_history: null, floor_visits: null, for_edits: null,
+    ready_at: "", pickup_notified_at: "", pickup_notified_by: "", pickup_notify_count: 0,
   })) e.record.set(field, value);
   // Other fees change the price: only an admin sets them (the kiosk is public, so it can't).
   if (!e.hasSuperuserAuth() && e.auth?.getString("role") !== "admin") e.record.set("other_fees", 0);

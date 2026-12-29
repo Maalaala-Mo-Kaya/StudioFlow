@@ -45,6 +45,13 @@ export const RegistrationConfirmation: React.FC<RegistrationConfirmationProps> =
           tell them your name, or show this screen, to pay. The cashier issues your official Job Order after payment.
         </p>
 
+        {record.already_saved && (
+          <p role="alert" className="mt-4 border-2 border-gold bg-obsidian-2 p-3 text-sm font-bold text-gold">
+            Your first Submit had already reached the studio, so this is what was saved. If you changed
+            anything after that, tell the cashier.
+          </p>
+        )}
+
         <dl className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-px border border-neutral-800 bg-neutral-800">
           {rows.map(([label, value]) => (
             <div key={label} className="bg-obsidian p-3">

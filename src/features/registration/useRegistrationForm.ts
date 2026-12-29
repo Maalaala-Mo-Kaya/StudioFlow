@@ -487,9 +487,11 @@ export function useRegistrationForm() {
       formData.append('terms_accepted', 'true');
       formData.append('signature', signatureBlob, 'signature.png');
 
-      const created = await pb.collection('registrations').create<Registration>(formData, {
+      // `saved`: this request had already arrived (the first reply was lost), so it is what the studio holds.
+      const { saved, ...reply } = await pb.collection('registrations').create<Registration & { saved?: Partial<Registration> }>(formData, {
         expand: 'organization,level,course,package,session_type',
       });
+      const created: Registration = saved ? { ...reply, ...saved, already_saved: true } : reply;
 
       if (signatureDataUrl) {
         created.signatureDataUrl = signatureDataUrl;
@@ -537,7 +539,7 @@ export function useRegistrationForm() {
     setReviewNeeded(false);
     setRefreshRequired(false);
     setDismissedVersion('');
-    if (published) setRegistrationCatalog(published);
+    // A newer form is left pending: reloadIdle then reloads the page, new code and all.
     setFamilyName('');
     setGivenName('');
     setMiddleName('');

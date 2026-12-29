@@ -27,7 +27,16 @@ onRecordCreateRequest((e) => {
         // Acquire the write lock before checking the published configuration or a retried submission.
         tx.db().newQuery("UPDATE studio_settings SET id = id WHERE key = 'main'").execute();
         const [existing] = tx.findRecordsByFilter("registrations", "kiosk_request_id = {:requestId}", "", 1, 0, { requestId });
-        if (existing) return e.json(200, { id: existing.id });
+        // A resubmit after a lost reply: say what was saved, since anything changed since then was not.
+        if (existing) {
+          const sold = require(__hooks + "/studio_workflow.js").json(existing, "package_snapshot");
+          return e.json(200, { id: existing.id, saved: {
+            family_name: existing.getString("family_name"), given_name: existing.getString("given_name"),
+            middle_name: existing.getString("middle_name"), total_amount: existing.getFloat("total_amount"),
+            payment_type: existing.getString("payment_type"), planned_downpayment: existing.getFloat("planned_downpayment"),
+            expand: { package: { name: sold?.name || "" } },
+          } });
+        }
         const version = require(__hooks + "/studio_registration_catalog.js").configuration(tx).version;
         if (body.registration_version !== version) {
           throw new ApiError(409, "The registration form was updated. Load the latest configuration and review your answers.");
