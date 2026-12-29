@@ -172,7 +172,8 @@ onRecordUpdateRequest((e) => {
       if (!pricing.offeredTo(record, clientKind, levelKind)) {
         throw new BadRequestError(`"${item.name}" is for ${levels.levelNames(e.app, levels.packageLevels(record))} clients only. Swap it for the add-on of the client's new level.`);
       }
-      if (!schoolOffer.offered(e.app, record, clientKind, school, { anyGeneral: true })) {
+      // The school is checked only when it changes: what was sold stays, even if it was limited since.
+      if (schoolChanged && !schoolOffer.offered(e.app, record, clientKind, school, { anyGeneral: true })) {
         throw new BadRequestError(`"${item.name}" is not offered to the client's new school. Remove or swap it first.`);
       }
     }
@@ -183,7 +184,7 @@ onRecordUpdateRequest((e) => {
     if (keptPackage && !levels.offeredToLevel(e.app, keptPackage, e.record.getString("level"))) {
       throw new BadRequestError(`"${keptPackage.getString("name")}" is for ${levels.levelNames(e.app, levels.packageLevels(keptPackage))} clients only. Choose a package for the client's new level.`);
     }
-    if (keptPackage && !schoolOffer.offered(e.app, keptPackage, clientKind, school)) {
+    if (keptPackage && schoolChanged && !schoolOffer.offered(e.app, keptPackage, clientKind, school)) {
       throw new BadRequestError(`"${keptPackage.getString("name")}" is not offered to the client's new school. Choose another package.`);
     }
   }

@@ -197,7 +197,9 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
         // Same package: a sold one stays even if it is no longer on sale.
         && (item.is_active || (next.packageId === reg.package && soldFree.some((free) => free.id === item.id)))
         && addOnOfferedTo(item, kind, nextLevel, next.gender)
-        && offeredToSchool(item, kind, organizations.find((org) => org.id === next.organizationId), false)
+        // Same school: a sold one stays even if it was limited to other schools since.
+        && ((next.organizationId === (reg.organization || '') && soldFree.some((free) => free.id === item.id))
+          || offeredToSchool(item, kind, organizations.find((org) => org.id === next.organizationId), false))
         && !(photosDone && item.requires_mua))
       .map((item) => savedAddOns.find((saved) => saved.id === item.id)
         ?? { id: item.id, code: item.code, name: item.name, amount: item.amount });
@@ -335,7 +337,7 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   const offLevel = levelChanged || genderChanged ? addOns.filter((item) => !isAuto(item) && !isLocked(item)).flatMap((item) => {
     const entry = addOnCatalog.find((catalogItem) => catalogItem.id === item.id);
     return entry && (!addOnOfferedTo(entry, walkIn ? 'walkin' : 'school', clientLevelName, gender)
-      || (levelChanged && !forSchool(entry, false))) ? [item.name] : [];
+      || (schoolChanged && !forSchool(entry, false))) ? [item.name] : [];
   }) : [];
   if (levelChanged && selectedPkg && (!forLevel(selectedPkg) || (schoolChanged && !forSchool(selectedPkg, true))) && !['released', 'cancelled'].includes(reg.status)) {
     offLevel.unshift(`Package: ${selectedPkg.name}`);

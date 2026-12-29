@@ -4241,6 +4241,23 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     await register(standard, [], 400);
     await register(mine);
     await send(records('organizations', school.id), { method: 'PATCH', token: admin, body: { own_packages_only: false } });
+
+    // Correcting only the level doesn't re-check the school: what was sold stays, even if limited since.
+    const keptMua = await create('add_ons', { code: 'KEPT-MUA', name: 'Kept makeup', amount: 50, is_active: true, revenue_category: 'mua', requires_mua: true });
+    const keptExtra = await create('add_ons', { code: 'KEPT-ADD', name: 'Kept extra', amount: 20, is_active: true, revenue_category: 'studio' });
+    const keptPackage = await create('packages', { code: 'KEPT-PKG', name: 'Kept package', amount: 1000, is_active: true,
+      revenue_category: 'studio', free_add_ons: [keptMua.id] });
+    const before = await register(keptPackage, [{ id: keptExtra.id }]);
+    for (const [collection, item] of [['add_ons', keptMua], ['add_ons', keptExtra], ['packages', keptPackage]]) {
+      await send(records(collection, item.id), { method: 'PATCH', token: admin, body: { schools: [other.id] } });
+    }
+    await send(records('organizations', school.id), { method: 'PATCH', token: admin, body: { own_packages_only: true } });
+    const relevelled = (await registrations(before, admin, { level: shs.id, course: strand })).payload;
+    assert.equal(relevelled.level, shs.id);
+    assert.deepEqual(relevelled.add_ons.map((item) => item.id).sort(), [keptMua.id, keptExtra.id].sort());
+    assert.equal(relevelled.total_amount, before.total_amount);
+    await send(records('organizations', school.id), { method: 'PATCH', token: admin, body: { own_packages_only: false } });
+    await send(records('packages', keptPackage.id), { method: 'PATCH', token: admin, body: { is_active: false } });
     await today([]);
 
     // Every level again: the restriction is cleared.

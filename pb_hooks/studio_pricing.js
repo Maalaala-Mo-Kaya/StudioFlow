@@ -135,7 +135,9 @@ function followPackage(app, record, items, clientKind) {
     let item = null;
     try { item = app.findRecordById("add_ons", line.id); } catch (_) { return true; }
     return offeredTo(item, clientKind, clientLevelKind(app, record), record.getString("gender"))
-      && require(__hooks + "/studio_school_offer.js").offered(app, item, clientKind, record.getString("organization"), { anyGeneral: true });
+      // Its school limit counts only when the school itself is corrected.
+      && (record.getString("organization") === original.getString("organization")
+        || require(__hooks + "/studio_school_offer.js").offered(app, item, clientKind, record.getString("organization"), { anyGeneral: true }));
   };
   const locked = started || !follow ? sold
     : sold.filter((line) => (packageChanged ? fitting.some((item) => item.id === line.id) : stillFor(line)));
