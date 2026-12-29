@@ -516,15 +516,10 @@ export function useAdminData() {
     }
   };
 
+  // Errors go to the caller, which shows the server's reason (e.g. the school has job orders).
   const handleDeleteOrg = async (id: string) => {
-    try {
-      await pb.collection('organizations').delete(id);
-      toast.success('Organization deleted.');
-      loadAllData();
-    } catch (err) {
-      console.error('Failed to delete organization:', err);
-      toast.error('Failed to delete organization.');
-    }
+    await pb.collection('organizations').delete(id);
+    loadAllData();
   };
 
   const handleAddCourse = async (assignment: AssignSchoolCourse) => {

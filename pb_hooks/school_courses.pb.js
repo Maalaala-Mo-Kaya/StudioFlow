@@ -118,6 +118,23 @@ routerAdd("POST", "/api/studioflow/school-courses/{id}/sections", (e) => {
   return e.json(200, assignment);
 }, $apis.requireAuth("users"));
 
+// A school that job orders or roster entries point at stays: deleting it would blank their school (and
+// cascade away its levels). Archiving (Active off) is the way to stop offering it.
+onRecordDeleteRequest((e) => {
+  const count = (table) => {
+    const row = new DynamicModel({ n: 0 });
+    e.app.db().newQuery("SELECT COUNT(*) AS n FROM " + table + " WHERE organization = {:id}").bind({ id: e.record.id }).one(row);
+    return row.n;
+  };
+  const orders = count("registrations");
+  const roster = count("master_lists");
+  if (orders || roster) {
+    const what = orders ? `${orders} job order${orders === 1 ? "" : "s"}` : `${roster} master roster entr${roster === 1 ? "y" : "ies"}`;
+    throw new ApiError(409, `Cannot delete ${e.record.getString("name")}: it has ${what}. Archive it instead (click Active).`);
+  }
+  return e.next();
+}, "organizations");
+
 // Remove a level from its school (Schools & Courses → Levels & courses). Its course links go with it.
 // Refused while a job order or a roster still points at the level, so nothing sold or listed loses it.
 routerAdd("POST", "/api/studioflow/levels/{id}/remove", (e) => {

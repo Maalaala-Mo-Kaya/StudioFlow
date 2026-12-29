@@ -4202,6 +4202,15 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     kinds = await keysOf();
     assert.ok(kinds.includes('college') && kinds.includes('shs'));
 
+    // A school with job orders or roster entries can't be deleted (their school would be blanked).
+    const removeSchool = (id, status) => send(records('organizations', id), { method: 'DELETE', token: admin, status });
+    assert.match((await removeSchool(school.id, 409)).payload.message, /job order.*Archive it instead/);
+    const listed = await create('organizations', { name: 'Roster Only School', code: 'ROST', is_active: true });
+    const entry = await create('master_lists', { organization: listed.id, full_name: 'DELA CRUZ, ROSTER' });
+    assert.match((await removeSchool(listed.id, 409)).payload.message, /1 master roster entry/);
+    await send(records('master_lists', entry.id), { method: 'DELETE', token: admin, status: 204 });
+    await removeSchool(listed.id, 204);
+
     // Packages and add-ons made for some schools only.
     const other = await create('organizations', { name: 'Other School', code: 'OTHR', is_active: true });
     const mine = await create('packages', { code: 'MINE-ONLY', name: 'Own school package', amount: 1000, is_active: true,

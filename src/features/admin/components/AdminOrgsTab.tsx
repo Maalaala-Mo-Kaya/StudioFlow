@@ -361,7 +361,7 @@ export const AdminOrgsTab: React.FC<AdminOrgsTabProps> = ({
       <ConfirmModal
         isOpen={deleting !== null}
         title={`Delete ${deleting?.name ?? 'school'}`}
-        message={`Delete "${deleting?.name}" (${deleting?.code || 'no code'})? It is removed from the system. To only hide it from the kiosk, click Active to archive it instead.`}
+        message={`Delete "${deleting?.name}" (${deleting?.code || 'no code'})? It is removed from the system. A school with job orders or roster entries can’t be deleted. To only hide it from the kiosk, click Active to archive it instead.`}
         confirmText="Delete school"
         isDestructive
         onConfirm={async () => {
