@@ -10,6 +10,7 @@ import { CourseAutocomplete } from './CourseAutocomplete';
 import { CourseQuickAdd, type QuickAddChoice } from './CourseQuickAdd';
 import { parseSectionList, SECTION_MAX, sectionProblem } from '../../../utils/sections';
 import { levelNoun } from '../../../utils/levelNoun';
+import { levelKey } from '../../../utils/levelKinds';
 import { LevelSections } from './LevelSections';
 
 const catalogKey = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -107,14 +108,14 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
   };
 
   // Which courses may be added to this level (a course already used at another level of any school
-  // under another level name stays with that level name).
-  const levelNamesById = new Map(levels.map((level) => [level.id, catalogKey(level.name)]));
+  // of another kind stays with that kind; College / Tertiary or SHS / Grade 12 are one, as on the server).
+  const levelKindById = new Map(levels.map((level) => [level.id, levelKey(level.name)]));
   const activeKey = catalogKey(activeName);
   const usedIds = new Set<string>();
   const eligible = new Set<string>();
   for (const assignment of schoolCourses) {
     usedIds.add(assignment.course_id);
-    if (levelNamesById.get(assignment.level) === activeKey) eligible.add(assignment.course_id);
+    if (levelKindById.get(assignment.level) === levelKey(activeName)) eligible.add(assignment.course_id);
   }
   // A course no school uses that belongs to another level's list (a "Grade 6" left from Elementary)
   // is not offered here: students of this level would see it at the kiosk.

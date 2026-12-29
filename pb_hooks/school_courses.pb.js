@@ -67,7 +67,9 @@ routerAdd("POST", "/api/studioflow/school-courses", (e) => {
       tx.db().newQuery(
         "SELECT DISTINCT levels.name FROM school_courses JOIN levels ON levels.id = school_courses.level WHERE course_id = {:course}",
       ).bind({ course: course.id }).all(assignedLevels);
-      if (assignedLevels.length && !assignedLevels.some((level) => nameKey(level.name) === nameKey(levelName))) {
+      // The same level under another name counts (College / Tertiary, SHS / Grade 12), as for packages.
+      const { levelKey } = require(__hooks + "/studio_levels.js");
+      if (assignedLevels.length && !assignedLevels.some((level) => levelKey(level.name) === levelKey(levelName))) {
         throw new BadRequestError("This course is not available for the selected academic level.");
       }
     } else {

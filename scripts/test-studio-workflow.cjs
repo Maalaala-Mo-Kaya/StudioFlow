@@ -4202,6 +4202,20 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     kinds = await keysOf();
     assert.ok(kinds.includes('college') && kinds.includes('shs'));
 
+    // A course may be offered under the same level named differently at another school, not at another level.
+    const renamed = await create('organizations', { name: 'Other Names School', code: 'NAMES', is_active: true });
+    const offer = (levelName, code, status, courseId = '', name = code + ' strand') => send(api + '/school-courses', {
+      method: 'POST', token: admin, status, body: { schoolId: renamed.id, levelName, name, code, courseId },
+    }).then((r) => r.payload);
+    const collegeCourse = (await send(records('courses', course.id), { token: admin })).payload;
+    await offer('Tertiary', collegeCourse.code, 201, course.id, collegeCourse.name);
+    const strandCourse = (await send(records('courses', strand), { token: admin })).payload;
+    await offer('SHS', strandCourse.code, 201, strand, strandCourse.name);
+    const second = await create('organizations', { name: 'Third Names School', code: 'NAM3', is_active: true });
+    const otherKind = await send(api + '/school-courses', { method: 'POST', token: admin, status: 400,
+      body: { schoolId: second.id, levelName: 'SHS', name: collegeCourse.name, code: collegeCourse.code, courseId: course.id } });
+    assert.match(otherKind.payload.message, /not available for the selected academic level/);
+
     // A school with job orders or roster entries can't be deleted (their school would be blanked).
     const removeSchool = (id, status) => send(records('organizations', id), { method: 'DELETE', token: admin, status });
     assert.match((await removeSchool(school.id, 409)).payload.message, /job order.*Archive it instead/);
