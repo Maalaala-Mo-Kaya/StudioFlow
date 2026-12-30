@@ -4228,6 +4228,13 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     const followed = (await send(records('studio_settings', settings.id), { token: admin })).payload.kiosk_schools;
     assert.deepEqual(followed.levels[renamed.id], ['degree programs']);
     assert.ok((await registrationCatalog()).levels.some((item) => item.id === tertiary.id));
+    // Renaming one of two levels of a kind keeps the other one in School mode.
+    const grade11 = await create('levels', { organization: renamed.id, name: 'Grade 11' });
+    await create('levels', { organization: renamed.id, name: 'Grade 12' });
+    await mode({ ids: [renamed.id], levels: { [renamed.id]: ['shs'] } });
+    await rename(grade11.id, 'Junior High School');
+    const both = (await send(records('studio_settings', settings.id), { token: admin })).payload.kiosk_schools;
+    assert.deepEqual(both.levels[renamed.id], ['shs', 'junior high school']);
     await mode({ ids: [] });
     await rename(level.id, 'College Level');
     await rename(level.id, 'College');

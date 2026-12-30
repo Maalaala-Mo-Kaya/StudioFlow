@@ -217,8 +217,8 @@ routerAdd("POST", "/api/studioflow/levels/{id}/settings", (e) => {
       const name = String(body.name).trim().replace(/\s+/g, " ");
       if (!levelKey(name) || name.length > 60) throw new BadRequestError("Enter the level name, up to 60 characters.");
       const school = level.getString("organization");
-      const taken = tx.findRecordsByFilter("levels", "organization = {:school} && id != {:id}", "", 0, 0, { school, id: level.id })
-        .find((other) => levelKey(other.getString("name")) === levelKey(name));
+      const others = tx.findRecordsByFilter("levels", "organization = {:school} && id != {:id}", "", 0, 0, { school, id: level.id });
+      const taken = others.find((other) => levelKey(other.getString("name")) === levelKey(name));
       if (taken) throw new BadRequestError("This school already has that level: " + taken.getString("name") + ".");
       // School mode lists a school's levels by kind: a new kind takes the old one's place there.
       const before = levelKey(level.getString("name"));
@@ -227,7 +227,9 @@ routerAdd("POST", "/api/studioflow/levels/{id}/settings", (e) => {
         const [settings] = tx.findRecordsByFilter("studio_settings", "key = 'main'", "", 1, 0);
         const saved = settings && require(__hooks + "/studio_kiosk_schools.js").read(settings);
         if (saved?.levels[school]?.includes(before)) {
-          saved.levels[school] = [...saved.levels[school].filter((key) => key !== before && key !== after), after];
+          // Another level of the old kind (Grade 12 beside Grade 11) stays listed.
+          const kept = others.some((other) => levelKey(other.getString("name")) === before);
+          saved.levels[school] = [...saved.levels[school].filter((key) => (key !== before || kept) && key !== after), after];
           settings.set("kiosk_schools", saved);
           tx.save(settings);
         }
