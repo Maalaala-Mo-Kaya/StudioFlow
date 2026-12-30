@@ -4371,6 +4371,23 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     const badCourse = await registrations(collegePlain, admin, { level: shs.id, course: course.id }, 400);
     assert.match(badCourse.payload.message, /course offered by the selected school and academic level/);
 
+    // A released or cancelled order keeps what was sold: its level can still be corrected.
+    const frameShs = await create('add_ons', { code: 'FRM-SHS', name: 'SHS frame', amount: 80, is_active: true,
+      revenue_category: 'studio', levels: ['Senior High'] });
+    const given = await register(standard, [{ id: frameShs.id }], 200, shsStudent);
+    await pay(given, given.total_amount);
+    await send(`${api}/photography-done/${given.id}`, { method: 'POST', token: admin, body: { done: true, reason: 'Level correction test' } });
+    await send(api + '/production-status', { method: 'POST', token: admin, body: { ids: [given.id], status: 'ready_for_pickup' } });
+    const sold = (await registrations(given, cashier, { status: 'released', framing_status: 'released', claimed_by: 'Client' })).payload;
+    const corrected = (await registrations(given, admin, { level: level.id, course: course.id })).payload;
+    assert.equal(corrected.level, level.id);
+    assert.deepEqual([corrected.add_ons, corrected.total_amount, corrected.balance], [sold.add_ons, sold.total_amount, sold.balance]);
+    const dropped = await register(standard, [{ id: frameShs.id }], 200, shsStudent);
+    await registrations(dropped, admin, { level: level.id, course: course.id }, 400);
+    await send(`${api}/registrations/${dropped.id}/cancel`, { method: 'POST', token: admin, body: { reason: 'level correction test' } });
+    assert.equal((await registrations(dropped, admin, { level: level.id, course: course.id })).payload.level, level.id);
+    await send(records('add_ons', frameShs.id), { method: 'PATCH', token: admin, body: { is_active: false } });
+
     // The MUA billing fix may charge another level's MUA add-on (correcting what was charged);
     // a normal admin edit may not (above).
     const fixed = (await registrations(counter, admin, {

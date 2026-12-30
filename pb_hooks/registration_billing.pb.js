@@ -150,9 +150,12 @@ onRecordUpdateRequest((e) => {
   const school = e.record.getString("organization");
   const schoolChanged = clientKind === "school" && school !== original.getString("organization");
   const schoolOffer = require(__hooks + "/studio_school_offer.js");
+  // A released or cancelled order keeps what it was sold with (nothing on it can be swapped), so
+  // correcting its client's gender, level or school is not checked against the items.
+  const closed = ["released", "cancelled"].includes(original.getString("status"));
   // The client's gender changed: an MUA add-on made for the other gender must be swapped first.
   const genderChanged = e.record.getString("gender") !== original.getString("gender");
-  if (genderChanged) {
+  if (genderChanged && !closed) {
     for (const item of addOns) {
       if (!item?.id || item.auto_applied || item.included) continue;
       let record = null;
@@ -162,7 +165,7 @@ onRecordUpdateRequest((e) => {
       }
     }
   }
-  if (levelChanged || schoolChanged) {
+  if ((levelChanged || schoolChanged) && !closed) {
     const levelKind = pricing.clientLevelKind(e.app, e.record);
     const levels = require(__hooks + "/studio_levels.js");
     for (const item of addOns) {
@@ -177,10 +180,8 @@ onRecordUpdateRequest((e) => {
         throw new BadRequestError(`"${item.name}" is not offered to the client's new school. Remove or swap it first.`);
       }
     }
-    // The same for the package kept on an open order (a changed package is checked below; a released
-    // or cancelled order keeps the package it was sold with).
-    const keptPackage = !packageChanged && packageId && !["released", "cancelled"].includes(original.getString("status"))
-      ? e.app.findRecordById("packages", packageId) : null;
+    // The same for the package kept on the order (a changed package is checked below).
+    const keptPackage = !packageChanged && packageId ? e.app.findRecordById("packages", packageId) : null;
     if (keptPackage && !levels.offeredToLevel(e.app, keptPackage, e.record.getString("level"))) {
       throw new BadRequestError(`"${keptPackage.getString("name")}" is for ${levels.levelNames(e.app, levels.packageLevels(keptPackage))} clients only. Choose a package for the client's new level.`);
     }

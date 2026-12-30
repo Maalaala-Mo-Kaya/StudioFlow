@@ -334,12 +334,14 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   const schoolChanged = !walkIn && organizationId !== (reg.organization || '');
   const levelChanged = !walkIn && !!levelId && (levelId !== (reg.level || '') || schoolChanged);
   const genderChanged = gender !== (reg.gender || '');
-  const offLevel = levelChanged || genderChanged ? addOns.filter((item) => !isAuto(item) && !isLocked(item)).flatMap((item) => {
+  // A released or cancelled order keeps what it was sold with: nothing to swap.
+  const closed = ['released', 'cancelled'].includes(reg.status);
+  const offLevel = !closed && (levelChanged || genderChanged) ? addOns.filter((item) => !isAuto(item) && !isLocked(item)).flatMap((item) => {
     const entry = addOnCatalog.find((catalogItem) => catalogItem.id === item.id);
     return entry && (!addOnOfferedTo(entry, walkIn ? 'walkin' : 'school', clientLevelName, gender)
       || (schoolChanged && !forSchool(entry, false))) ? [item.name] : [];
   }) : [];
-  if (levelChanged && selectedPkg && (!forLevel(selectedPkg) || (schoolChanged && !forSchool(selectedPkg, true))) && !['released', 'cancelled'].includes(reg.status)) {
+  if (levelChanged && selectedPkg && (!forLevel(selectedPkg) || (schoolChanged && !forSchool(selectedPkg, true))) && !closed) {
     offLevel.unshift(`Package: ${selectedPkg.name}`);
   }
   const session = sessionTypes.find((type) => type.id === sessionTypeId);
