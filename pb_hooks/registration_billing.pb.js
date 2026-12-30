@@ -251,7 +251,8 @@ onRecordUpdateRequest((e) => {
   // Makeup included in the package follows the package (a new one, or the one sold).
   const soldPackage = pkg ? pricing.snapshotPackage(pkg) : require(__hooks + "/studio_workflow.js").json(original, "package_snapshot");
   const withIncluded = pricing.markIncluded(addOns, soldPackage);
-  if (key(withIncluded) !== key(addOns) || JSON.stringify(withIncluded) !== JSON.stringify(addOns)) {
+  // Only the free mark counts: saved lines have their fields in another order, which is not a change.
+  if (withIncluded.some((item, index) => !!item.included !== !!addOns[index].included)) {
     addOns = withIncluded;
     addOnsChanged = JSON.stringify(addOns) !== JSON.stringify(previousAddOns);
     e.record.set("add_ons", addOns);

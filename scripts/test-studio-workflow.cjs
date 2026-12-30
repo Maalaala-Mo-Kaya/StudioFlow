@@ -4423,11 +4423,14 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
         await send(`${api}/registrations/${order.id}/cancel`, { method: 'POST', token: admin, body: { reason: 'correction test' } });
       }
       const before = (await registrations(order)).payload;
+      // Releasing (or cancelling) changes no items: nothing goes into the order's history.
+      assert.ok(!before.order_changes?.length, end + ' history');
       const money = (item) => [item.add_ons, item.total_amount, item.balance];
       assert.deepEqual(money((await registrations(order, admin, { gender: 'male' })).payload), money(before), end + ' gender');
       const moved = (await registrations(order, admin, { organization: corrSchool.id, level: corrCourse.level, course: corrCourse.course_id })).payload;
       assert.equal(moved.organization, corrSchool.id);
       assert.deepEqual(money(moved), money(before), end + ' school');
+      assert.ok(!moved.order_changes?.length, end + ' corrections are not item changes');
       await send(records('add_ons', ownFrame.id), { method: 'PATCH', token: admin, body: { schools: [] } });
     }
     for (const item of [freePkg, ownFrame, freeShs]) {
