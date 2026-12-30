@@ -4388,6 +4388,41 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     assert.equal((await registrations(dropped, admin, { level: level.id, course: course.id })).payload.level, level.id);
     await send(records('add_ons', frameShs.id), { method: 'PATCH', token: admin, body: { is_active: false } });
 
+    // The same with a free add-on limited to one level and gender, and with the school or gender corrected.
+    const freeShs = await create('add_ons', { code: 'FREE-SHS-F', name: 'Free SHS female touch-up', amount: 60, is_active: true,
+      revenue_category: 'mua', requires_mua: false, gender: 'female', levels: ['Senior High'] });
+    const freePkg = await create('packages', { code: 'FREE-SHS', name: 'SHS with a free touch-up', amount: 900, is_active: true,
+      revenue_category: 'studio', levels: ['Senior High', 'College'], free_add_ons: [freeShs.id] });
+    const ownFrame = await create('add_ons', { code: 'FRM-OWN', name: 'Own school frame', amount: 70, is_active: true,
+      revenue_category: 'studio' });
+    const corrSchool = await create('organizations', { name: 'Correction School', code: 'CORR', is_active: true });
+    const corrCourse = (await send(api + '/school-courses', { method: 'POST', token: admin, status: 201,
+      body: { schoolId: corrSchool.id, levelName: 'College', name: 'Correction course', code: 'CORRC' } })).payload;
+    for (const end of ['released', 'cancelled']) {
+      const order = await register(freePkg, [{ id: ownFrame.id }], 200, { ...shsStudent, gender: 'female' });
+      assert.ok(order.add_ons.some((item) => item.id === freeShs.id && item.included));
+      // Limited to this school after the sale, so the school correction has something to get past.
+      await send(records('add_ons', ownFrame.id), { method: 'PATCH', token: admin, body: { schools: [school.id] } });
+      await pay(order, order.total_amount);
+      if (end === 'released') {
+        await send(`${api}/photography-done/${order.id}`, { method: 'POST', token: admin, body: { done: true, reason: 'Correction test' } });
+        await send(api + '/production-status', { method: 'POST', token: admin, body: { ids: [order.id], status: 'ready_for_pickup' } });
+        await registrations(order, cashier, { status: 'released', framing_status: 'released', claimed_by: 'Client' });
+      } else {
+        await send(`${api}/registrations/${order.id}/cancel`, { method: 'POST', token: admin, body: { reason: 'correction test' } });
+      }
+      const before = (await registrations(order)).payload;
+      const money = (item) => [item.add_ons, item.total_amount, item.balance];
+      assert.deepEqual(money((await registrations(order, admin, { gender: 'male' })).payload), money(before), end + ' gender');
+      const moved = (await registrations(order, admin, { organization: corrSchool.id, level: corrCourse.level, course: corrCourse.course_id })).payload;
+      assert.equal(moved.organization, corrSchool.id);
+      assert.deepEqual(money(moved), money(before), end + ' school');
+      await send(records('add_ons', ownFrame.id), { method: 'PATCH', token: admin, body: { schools: [] } });
+    }
+    for (const item of [freePkg, ownFrame, freeShs]) {
+      await send(records(item === freePkg ? 'packages' : 'add_ons', item.id), { method: 'PATCH', token: admin, body: { is_active: false } });
+    }
+
     // The MUA billing fix may charge another level's MUA add-on (correcting what was charged);
     // a normal admin edit may not (above).
     const fixed = (await registrations(counter, admin, {
