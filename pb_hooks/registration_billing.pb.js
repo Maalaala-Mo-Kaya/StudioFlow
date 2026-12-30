@@ -524,6 +524,16 @@ onRecordDeleteRequest((e) => {
   if (used.n) {
     throw new ApiError(409, `${used.n} job order${used.n === 1 ? " uses" : "s use"} this add-on. Deactivate it instead of deleting it.`);
   }
+  // A package that gives it free would silently stop doing so.
+  const givers = arrayOf(new DynamicModel({ name: "" }));
+  e.app.db().newQuery(`SELECT name FROM packages
+    WHERE json_valid(free_add_ons) AND json_type(free_add_ons) = 'array'
+      AND EXISTS (SELECT 1 FROM json_each(packages.free_add_ons) WHERE value = {:id}) ORDER BY name`)
+    .bind({ id: e.record.id }).all(givers);
+  if (givers.length) {
+    const names = givers.slice(0, 3).map((item) => item.name).join(", ") + (givers.length > 3 ? "…" : "");
+    throw new ApiError(409, `"${e.record.getString("name")}" is free with ${names}. Untick it in the package first.`);
+  }
   return e.next();
 }, "add_ons");
 

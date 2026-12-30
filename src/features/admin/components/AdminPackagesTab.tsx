@@ -165,6 +165,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
     isOpen: boolean;
     title: string;
     message: string;
+    confirmText?: string;
     action: () => Promise<void>;
   }>({
     isOpen: false,
@@ -234,6 +235,24 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
     }
   };
 
+  // Switching off a package's free add-on takes it away from new clients, who may then be charged the
+  // automatic add-on instead: ask first.
+  const toggleAddOn = (add: AddOn) => {
+    const active = add.is_active !== false;
+    const givers = active ? packages.filter((pkg) => pkg.is_active && pkg.free_add_ons?.includes(add.id)) : [];
+    if (!givers.length) {
+      void onToggleAddOnActive(add.id, active);
+      return;
+    }
+    setConfirmModalState({
+      isOpen: true,
+      title: `Switch off ${add.name}?`,
+      message: `It is free with ${givers.map((pkg) => pkg.name).join(', ')}. While it is off, new clients of ${givers.length === 1 ? 'that package' : 'those packages'} don't get it, and may be charged the automatic add-on instead.`,
+      confirmText: 'Switch off',
+      action: () => onToggleAddOnActive(add.id, active),
+    });
+  };
+
   const promptDeleteAddOn = (add: AddOn) => {
     setConfirmModalState({
       isOpen: true,
@@ -286,7 +305,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
     {schoolNote(add, organizations) && <span className="ml-1 font-bold text-gold-soft">· {schoolNote(add, organizations)}</span>}
   </>;
   const addOnStatus = (add: AddOn) => (
-    <button type="button" onClick={() => onToggleAddOnActive(add.id, add.is_active !== false)}
+    <button type="button" onClick={() => toggleAddOn(add)}
       title={add.is_active !== false ? 'Offered: click to switch it off' : 'Off: click to offer it again'}
       className={`px-1.5 py-0.5 text-[9px] font-bold uppercase border cursor-pointer ${
         add.is_active !== false ? 'bg-emerald-100 text-emerald-800 border-emerald-400' : 'bg-neutral-200 text-neutral-600'
@@ -560,7 +579,7 @@ export const AdminPackagesTab: React.FC<AdminPackagesTabProps> = ({
         isOpen={confirmModalState.isOpen}
         title={confirmModalState.title}
         message={confirmModalState.message}
-        confirmText="Confirm Delete"
+        confirmText={confirmModalState.confirmText ?? 'Confirm Delete'}
         isDestructive={true}
         onConfirm={confirmModalState.action}
         onClose={() => setConfirmModalState((prev) => ({ ...prev, isOpen: false }))}

@@ -4477,6 +4477,11 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
       revenue_category: 'mua', requires_mua: true, gender: 'female' });
     const free = await create('packages', { code: 'INC-PKG', name: 'Package with free makeup', amount: 3000, is_active: true,
       revenue_category: 'studio', requires_mua: false, free_add_ons: [groom.id, glam.id] });
+    // An add-on a package gives free can't be deleted (the package would silently stop giving it).
+    const inUse = await send(records('add_ons', glam.id), { method: 'DELETE', token: admin, status: 409 });
+    assert.match(inUse.payload.message, /free with Package with free makeup/);
+    const unused = await create('add_ons', { code: 'INC-U', name: 'Unused free', amount: 10, is_active: true, revenue_category: 'mua' });
+    await send(records('add_ons', unused.id), { method: 'DELETE', token: admin, status: 204 });
     // Male takes it: the client pays the package price only; 50 of it is MUA money (20 studio share).
     const taken = await register(free, [{ id: groom.id }]);
     assert.equal(taken.total_amount, 3000);
