@@ -249,7 +249,9 @@ onRecordUpdateRequest((e) => {
   const changed = (field) => e.record.getString(field) !== before.getString(field);
   const packageChanged = changed("package");
   const body = e.requestInfo().body || {};
-  const cashierGenderChanged = Object.hasOwn(body, "cashier_edit_version") && changed("gender");
+  // A released order keeps the options it was sold with: correcting its gender does not re-check them.
+  const cashierGenderChanged = Object.hasOwn(body, "cashier_edit_version") && changed("gender")
+    && before.getString("status") !== "released";
   if (!packageChanged && !changed("package_options") && !cashierGenderChanged) return e.next();
   const status = before.getString("status");
   if (["released", "cancelled"].includes(status)) {

@@ -235,7 +235,9 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   // sale stay as they are, even if the package's options were edited since.
   const groups = optionGroups(selectedPkg);
   const validPicks = keepValidPicks(groups, gender, optionPicks);
-  const sendOptions = packageChanged || optionsTouched || (!!cashierCatalog && groups.length > 0 && gender !== (reg.gender || ''));
+  // A released order keeps the options sold, so a corrected gender doesn't send them again.
+  const sendOptions = packageChanged || optionsTouched
+    || (!!cashierCatalog && reg.status !== 'released' && groups.length > 0 && gender !== (reg.gender || ''));
   const optionsProblem = sendOptions && gender ? missingPicks(groups, gender, validPicks)
     : cashierCatalog && sendOptions && groups.length ? 'Select a gender to choose the package options.' : null;
   const savedOptionLines = chosenOptionLines(reg.package_options);

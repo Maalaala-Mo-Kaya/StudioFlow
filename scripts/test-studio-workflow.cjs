@@ -3781,6 +3781,17 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     await edit(lowered, { paid_amount: 1 }, 403);
     assert.equal((await registrations(lowered, admin, { notes: 'Admin correction' })).payload.notes, 'Admin correction');
 
+    // A released order's gender can be corrected at the counter too; the options sold stay as they were.
+    await send(`${api}/photography-done/${lowered.id}`, { method: 'POST', token: admin, body: { done: true, reason: 'Gender correction test' } });
+    await send(api + '/production-status', { method: 'POST', token: admin, body: { ids: [lowered.id], status: 'ready_for_pickup' } });
+    await registrations(lowered, cashier, { status: 'released', framing_status: 'released', claimed_by: 'Client' });
+    const sold = await load(lowered);
+    const otherGender = sold.gender === 'male' ? 'female' : 'male';
+    const regendered = await edit(sold, { gender: otherGender });
+    assert.deepEqual([regendered.gender, regendered.package_options, regendered.total_amount], [otherGender, sold.package_options, sold.total_amount]);
+    // The options themselves still can't change after release.
+    await edit(regendered, { package_options: [{ group: 'attire', choices: ['formal'] }] }, 400);
+
     const partial = await load(await register(standard));
     await pay(partial, Math.round(partial.balance / 2), 'initial');
     const partiallyPaid = await load(partial);
