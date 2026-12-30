@@ -579,15 +579,10 @@ export function useAdminData() {
     }
   };
 
+  // Deletes let a refusal reach the screen, which says whether it worked (AdminPackagesTab).
   const handleDeletePackage = async (id: string) => {
-    try {
-      await pb.collection('packages').delete(id);
-      toast.success('Package deleted.');
-      loadAllData();
-    } catch (err) {
-      console.error('Failed to delete package:', err);
-      toast.error(err instanceof Error && err.message ? err.message : 'Failed to delete package.');
-    }
+    await pb.collection('packages').delete(id);
+    loadAllData();
   };
 
   const handleAddAddOn = async (
@@ -670,14 +665,8 @@ export function useAdminData() {
   };
 
   const handleDeleteAddOn = async (id: string) => {
-    try {
-      await pb.collection('add_ons').delete(id);
-      toast.success('Add-on deleted.');
-      loadAllData();
-    } catch (err) {
-      console.error('Failed to delete add-on:', err);
-      toast.error(err instanceof Error && err.message ? err.message : 'Failed to delete add-on.');
-    }
+    await pb.collection('add_ons').delete(id);
+    loadAllData();
   };
 
   /**
