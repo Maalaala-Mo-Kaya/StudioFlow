@@ -4228,6 +4228,21 @@ test('StudioFlow staff workflow on PocketBase and real photo folders', { timeout
     const followed = (await send(records('studio_settings', settings.id), { token: admin })).payload.kiosk_schools;
     assert.deepEqual(followed.levels[renamed.id], ['degree programs']);
     assert.ok((await registrationCatalog()).levels.some((item) => item.id === tertiary.id));
+    // One level under two names is refused (Tertiary is College); Grade 11 and Grade 12 are two levels.
+    const addLevel = (name, status) => send(api + '/levels', { method: 'POST', token: admin, status, body: { schoolId: second.id, name } });
+    await addLevel('College', 201);
+    assert.match((await addLevel('Tertiary', 400)).payload.message, /already has that level: College/);
+    const twinCourse = await send(api + '/school-courses', { method: 'POST', token: admin, status: 400,
+      body: { schoolId: second.id, levelName: 'Tertiary', name: 'Twin course', code: 'TWIN' } });
+    assert.match(twinCourse.payload.message, /already has that level: College/);
+    await addLevel('Grade 11', 201);
+    await addLevel('Grade 12', 201);
+    await addLevel('Senior High School', 400);
+    // A pair made before this rule can still have its capitals fixed.
+    const old = await create('levels', { organization: second.id, name: 'tertiary' });
+    assert.equal((await rename(old.id, 'Tertiary')).name, 'Tertiary');
+    await rename(old.id, 'College', 400);
+
     // Renaming one of two levels of a kind keeps the other one in School mode.
     const grade11 = await create('levels', { organization: renamed.id, name: 'Grade 11' });
     await create('levels', { organization: renamed.id, name: 'Grade 12' });

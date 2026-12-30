@@ -89,6 +89,11 @@ routerAdd("POST", "/api/studioflow/school-courses", (e) => {
       if (localLevel && localLevel.getBool("no_course")) {
         throw new BadRequestError(`${localLevel.getString("name")} has no courses: its students pick only a section.`);
       }
+      const twin = !localLevel && schoolLevels.find((record) =>
+        require(__hooks + "/studio_levels.js").sameLevel(record.getString("name"), levelName));
+      if (twin) {
+        throw new BadRequestError(`This school already has that level: ${twin.getString("name")}. Add the course there.`);
+      }
       level = localLevel || new Record(tx.findCollectionByNameOrId("levels"), {
         organization: school.id, name: levelName, order,
       });
@@ -182,9 +187,10 @@ routerAdd("POST", "/api/studioflow/levels", (e) => {
     const [school] = tx.findRecordsByFilter("organizations", "id = {:id}", "", 1, 0, { id: String(body.schoolId || "") });
     if (!school) throw new BadRequestError("Choose an available school.");
     const levels = tx.findRecordsByFilter("levels", "organization = {:school}", "order,id", 0, 0, { school: school.id });
-    if (levels.some((item) => item.getString("name").trim().toLowerCase() === name.toLowerCase())) {
-      throw new BadRequestError("This school already has that level.");
-    }
+    const { sameLevel } = require(__hooks + "/studio_levels.js");
+    const twin = levels.find((item) => item.getString("name").trim().toLowerCase() === name.toLowerCase()
+      || sameLevel(item.getString("name"), name));
+    if (twin) throw new BadRequestError(`This school already has that level: ${twin.getString("name")}.`);
     level = new Record(tx.findCollectionByNameOrId("levels"), {
       organization: school.id, name, no_course: true,
       order: levels.reduce((max, record) => Math.max(max, record.getInt("order")), 0) + 1,
@@ -213,12 +219,14 @@ routerAdd("POST", "/api/studioflow/levels/{id}/settings", (e) => {
   if (body.sections !== undefined) level.set("sections", require(__hooks + "/studio_sections.js").cleanList(body.sections));
   e.app.runInTransaction((tx) => {
     if (body.name !== undefined) {
-      const { levelKey } = require(__hooks + "/studio_levels.js");
+      const { levelKey, sameLevel } = require(__hooks + "/studio_levels.js");
       const name = String(body.name).trim().replace(/\s+/g, " ");
       if (!levelKey(name) || name.length > 60) throw new BadRequestError("Enter the level name, up to 60 characters.");
       const school = level.getString("organization");
       const others = tx.findRecordsByFilter("levels", "organization = {:school} && id != {:id}", "", 0, 0, { school, id: level.id });
-      const taken = others.find((other) => levelKey(other.getString("name")) === levelKey(name));
+      // A pair that already clashed (made before this rule) may still have its capitals fixed.
+      const taken = others.find((other) => other.getString("name").trim().toLowerCase() === name.toLowerCase()
+        || (sameLevel(other.getString("name"), name) && !sameLevel(other.getString("name"), level.getString("name"))));
       if (taken) throw new BadRequestError("This school already has that level: " + taken.getString("name") + ".");
       // School mode lists a school's levels by kind: a new kind takes the old one's place there.
       const before = levelKey(level.getString("name"));

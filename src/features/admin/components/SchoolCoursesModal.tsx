@@ -10,7 +10,7 @@ import { CourseAutocomplete } from './CourseAutocomplete';
 import { CourseQuickAdd, type QuickAddChoice } from './CourseQuickAdd';
 import { parseSectionList, SECTION_MAX, sectionProblem } from '../../../utils/sections';
 import { levelNoun } from '../../../utils/levelNoun';
-import { levelKey } from '../../../utils/levelKinds';
+import { levelKey, sameLevel } from '../../../utils/levelKinds';
 import { LevelSections } from './LevelSections';
 
 const catalogKey = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -71,12 +71,14 @@ export const SchoolCoursesModal: React.FC<SchoolCoursesModalProps> = ({
   const suggestions: string[] = [];
   for (const name of [...STANDARD_LEVELS, ...levels.map((level) => level.name)]) {
     const key = catalogKey(name);
-    if (!taken.has(key) && !suggestions.some((item) => catalogKey(item) === key)) suggestions.push(tidy(name));
+    if (!taken.has(key) && !schoolLevels.some((level) => sameLevel(level.name, name)) && !suggestions.some((item) => catalogKey(item) === key)) suggestions.push(tidy(name));
   }
   const chooseNewLevel = (name: string) => {
     const clean = tidy(name);
     if (!clean) return;
-    const existing = schoolLevels.find((level) => catalogKey(level.name) === catalogKey(clean));
+    const existing = schoolLevels.find((level) => catalogKey(level.name) === catalogKey(clean))
+      ?? schoolLevels.find((level) => sameLevel(level.name, clean));
+    if (existing && catalogKey(existing.name) !== catalogKey(clean)) toast.info(`${clean} is this school’s ${existing.name} level.`);
     setPicking(false);
     setOtherName('');
     if (existing) setActive({ id: existing.id, name: existing.name });

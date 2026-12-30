@@ -14,6 +14,14 @@ export function levelKey(name: string | undefined | null): string {
   return key;
 }
 
+/** Mirrors sameLevel in studio_levels.js: one level under two names (different grade numbers never are). */
+export function sameLevel(a: string, b: string) {
+  const key = levelKey(a);
+  if (!key || key !== levelKey(b)) return false;
+  const grade = (name: string) => name.match(/\d+/)?.[0];
+  return !grade(a) || !grade(b) || grade(a) === grade(b);
+}
+
 /** The level kinds of these levels, in their order, each named as most schools name it. */
 export function levelKindsOf(levels: readonly Pick<Level, 'name' | 'order'>[]): LevelKind[] {
   const kinds = new Map<string, Map<string, number>>();

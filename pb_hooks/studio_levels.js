@@ -15,6 +15,17 @@ function levelKey(name) {
   return key;
 }
 
+/**
+ * Whether two level names mean the same level at one school ("College" / "Tertiary"). "Grade 11" and
+ * "Grade 12" are both Senior High but are two levels: different grade numbers never clash.
+ */
+function sameLevel(a, b) {
+  const key = levelKey(a);
+  if (!key || key !== levelKey(b)) return false;
+  const grade = (name) => (String(name).match(/\d+/) || [])[0];
+  return !grade(a) || !grade(b) || grade(a) === grade(b);
+}
+
 /** The level kinds a package (or add-on) is for ([] = every level). */
 function packageLevels(pkg) {
   let value = [];
@@ -75,4 +86,4 @@ function levelNames(app, keys) {
   return keys.map((key) => names.get(key) || key).join(" or ");
 }
 
-module.exports = { cleanLevels, cleanRecord, kindOf, levelKey, levelNames, levelsOff, offeredToLevel, packageLevels };
+module.exports = { cleanLevels, cleanRecord, kindOf, levelKey, levelNames, levelsOff, offeredToLevel, packageLevels, sameLevel };
